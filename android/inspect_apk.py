@@ -1,4 +1,4 @@
-"""Release checks for the complete, permission-free Android package."""
+"""Release checks for the complete, signed Android package."""
 import re
 import subprocess
 import sys
@@ -14,17 +14,39 @@ for value in ("package: name='app.ntucool.companion'", "sdkVersion:'26'",
               "targetSdkVersion:'36'", "launchable-activity: name='app.ntucool.companion.StudentActivity'"):
     assert value in badging, (value, badging[:1200])
 assert "application-debuggable" not in badging
-assert "uses-permission" not in info("permissions"), "This build should need no permissions."
+assert "versionCode='3'" in badging and "versionName='1.2.0'" in badging
+assert re.findall(r"uses-permission: name='([^']+)'", info("permissions")) == ["android.permission.INTERNET"]
+manifest = subprocess.check_output([aapt, "dump", "xmltree", apk, "AndroidManifest.xml"], text=True)
+assert re.search(r"android:usesCleartextTraffic\(.*?\)=\(type 0x12\)0x0\b", manifest)
+assert re.search(r"android:allowBackup\(.*?\)=\(type 0x12\)0x0\b", manifest)
+activities = manifest.split("E: activity (")[1:]
+assert len(activities) == 3
+for name in ["CampusActivity", "PlannerActivity"]:
+    entry = next(item for item in activities if name in item)
+    assert re.search(r"android:exported\(.*?\)=\(type 0x12\)0x0\b", entry), entry
+assert ":campus" in manifest
+assert "android:networkSecurityConfig" not in manifest, "Release must use Android's system trust store"
 with ZipFile(apk) as archive:
     files = set(archive.namelist())
     assert len(files) == len(archive.namelist())
     assert archive.testzip() is None
     assert "assets/mobile/demo.json" in files and "assets/mobile/DM-Sans.ttf" in files
     assert len([name for name in files if name.startswith("assets/mobile/") and name.endswith(".png")]) >= 40
-    assert archive.read("classes.dex").startswith(b"dex\n")
+    assert {"META-INF/mailcap", "META-INF/javamail.default.providers", "META-INF/mailcap.default"} <= files
+    dex = archive.read("classes.dex")
+    assert dex.startswith(b"dex\n")
+    for text in (b"android.intent.action.VIEW", b"android.intent.action.SENDTO",
+                 b"addJavascriptInterface", b"setWebContentsDebuggingEnabled",
+                 b"setHostnameVerifier", b"localportal", b"cloudproxy"):
+        assert text not in dex, text
+    for text in (b"android.intent.action.OPEN_DOCUMENT", b"android.intent.action.CREATE_DOCUMENT",
+                 b"https://cool.ntu.edu.tw/", b"https://webmail2.ntu.edu.tw/",
+                 b"msa.ntu.edu.tw", b"ccms.ntu.edu.tw", b"smtps.ntu.edu.tw",
+                 b"Lcom/sun/mail/pop3/POP3SSLStore;", b"Lcom/sun/mail/smtp/SMTPSSLTransport;"):
+        assert text in dex, text
     assert not any(name.startswith("lib/") for name in files), "Unexpected ABI restriction."
     for name in files:
-        assert not name.lower().endswith((".env", ".jks", ".keystore", ".p12", ".pem", ".map"))
+        assert name in {"META-INF/javamail.charset.map", "META-INF/javamail.default.address.map"} or not name.lower().endswith((".env", ".jks", ".keystore", ".p12", ".pem", ".map"))
     assets = {n.removeprefix("assets/planner/") for n in files if n.startswith("assets/planner/")}
     assert {"index.html", "icon.svg", "campus.png", "alex.svg", "notices.txt"}.issubset(assets)
     assert len([n for n in assets if n.startswith("covers/")]) == 6
@@ -37,4 +59,4 @@ with ZipFile(apk) as archive:
     script = archive.read("assets/planner/" + bundle)
     assert b"NTU_COOL_EXPORT_V1" in script
     assert b"/api/status" not in script, "Unexpected startup request in Android edition"
-    print(f"Verified {Path(apk).name} with {len(assets)} offline assets. Min API 26, target 36, no permissions.")
+    print(f"Verified {Path(apk).name} with {len(assets)} offline assets. Min API 26, target 36, INTERNET only.")

@@ -7,13 +7,20 @@ import android.content.ActivityNotFoundException;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.net.Uri;
+import android.text.InputType;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+
+import javax.net.ssl.HttpsURLConnection;
 
 /** Android grants read or write access only to the one selected document. */
 final class Documents {
@@ -32,6 +39,103 @@ final class Documents {
 
     void openCalendar() {
         pick(false);
+    }
+
+    void feedEntry() {
+        LinearLayout p = a.sheet(t("COOL calendar feed", "COOL 行事曆摘要"));
+        a.dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        a.add(
+                p,
+                a.note(
+                        t(
+                                "Paste the private .ics link from Calendar Feed. It is used once to"
+                                        + " preview events and is never saved in your planner.",
+                                "請貼上行事曆摘要中的私人 .ics 連結。只用於本次預覽，不會儲存在計畫中。")));
+        a.space(p, 14);
+        EditText url =
+                a.field(
+                        p,
+                        t("Private calendar link", "私人行事曆連結"),
+                        "",
+                        "https://cool.ntu.edu.tw/feeds/…",
+                        false,
+                        750);
+        url.setInputType(
+                InputType.TYPE_CLASS_TEXT
+                        | InputType.TYPE_TEXT_VARIATION_URI
+                        | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        url.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        url.setSaveEnabled(false);
+        a.add(
+                p,
+                a.button(
+                        t("Preview calendar", "預覽行事曆"),
+                        true,
+                        () -> {
+                            String entered =
+                                    url.getText()
+                                            .toString()
+                                            .trim()
+                                            .replaceFirst("^webcal://", "https://");
+                            if (!CampusUrls.feed(entered)) {
+                                url.setError(
+                                        t(
+                                                "Use a COOL calendar feed ending in .ics.",
+                                                "請使用結尾為 .ics 的 COOL 行事曆連結。"));
+                                return;
+                            }
+                            url.getText().clear();
+                            a.closeSheet();
+                            feed(entered);
+                        }));
+    }
+
+    void feed(String url) {
+        if (!CampusUrls.feed(url)) return;
+        a.toast(t("Reading COOL calendar…", "正在讀取 COOL 行事曆…"));
+        io.execute(
+                () -> {
+                    HttpsURLConnection connection = null;
+                    try {
+                        connection = (HttpsURLConnection) new URL(url).openConnection();
+                        connection.setConnectTimeout(14000);
+                        connection.setReadTimeout(18000);
+                        connection.setUseCaches(false);
+                        connection.setInstanceFollowRedirects(false);
+                        connection.setRequestProperty(
+                                "Accept", "text/calendar, application/octet-stream");
+                        if (connection.getResponseCode() != 200
+                                || connection.getContentLengthLong() > PlannerCalendar.MAX)
+                            throw new IOException();
+                        String calendar =
+                                Board.text(connection.getInputStream(), PlannerCalendar.MAX);
+                        PlannerCalendar file =
+                                new PlannerCalendar(calendar, Board.now().toLocalDate());
+                        if (file.data.size() == 0) throw new IOException();
+                        a.runOnUiThread(
+                                () -> {
+                                    if (!a.isDestroyed() && !a.isFinishing())
+                                        preview(file.data, file);
+                                });
+                    } catch (Exception failed) {
+                        a.runOnUiThread(
+                                () -> {
+                                    if (!a.isDestroyed() && !a.isFinishing())
+                                        a.confirm(
+                                                t("Calendar unavailable", "無法讀取行事曆"),
+                                                t(
+                                                        "Check the private link and your"
+                                                            + " connection. You can also choose a"
+                                                            + " saved .ics file up to 2 MB.",
+                                                        "請確認私人連結及網路連線，或選擇已儲存且小於 2 MB 的 .ics 檔案。"),
+                                                t("Choose .ics file", "選擇 .ics 檔案"),
+                                                false,
+                                                this::openCalendar);
+                                });
+                    } finally {
+                        if (connection != null) connection.disconnect();
+                    }
+                });
     }
 
     void restore() {
@@ -83,7 +187,7 @@ final class Documents {
                 t("Download backup", "下載備份"),
                 t(
                         "This file includes private notes and grades. Save it somewhere only you"
-                            + " can access.",
+                                + " can access.",
                         "這份檔案包含私人筆記和成績，請儲存在只有你能存取的位置。"),
                 t("Choose location", "選擇位置"),
                 false,
@@ -187,14 +291,14 @@ final class Documents {
                                                                         + " up to 16 MB. Your data"
                                                                         + " is unchanged.",
                                                                     "請選擇 16 MB 以下的有效 JSON"
-                                                                        + " 計畫備份，原有資料未變更。")
+                                                                            + " 計畫備份，原有資料未變更。")
                                                             : t(
                                                                     "Choose an .ics calendar up to"
                                                                         + " 2 MB with classes or"
                                                                         + " deadlines. Your data is"
                                                                         + " unchanged.",
                                                                     "請選擇 2 MB 以下、有課程或待辦的 .ics"
-                                                                        + " 行事曆，原有資料未變更。")));
+                                                                            + " 行事曆，原有資料未變更。")));
                                     a.space(p, 18);
                                     a.add(
                                             p,
@@ -217,12 +321,12 @@ final class Documents {
                         restore
                                 ? t(
                                         "Restoring replaces your personal courses, tasks, events"
-                                            + " and grades on this device.",
+                                                + " and grades on this device.",
                                         "還原會取代此裝置上個人計畫的課程、待辦、行程與成績。")
                                 : t(
                                         "Add to your personal planner. Matching entries will be"
-                                            + " updated. Your completion status and notes stay"
-                                            + " intact.",
+                                                + " updated. Your completion status and notes stay"
+                                                + " intact.",
                                         "加入個人計畫，更新相同項目，保留完成狀態與私人筆記。")));
         a.space(p, 14);
         String[] names = {
@@ -256,7 +360,7 @@ final class Documents {
                         a.note(
                                 t(
                                         "This is a partial import. Review the counts before"
-                                            + " continuing.",
+                                                + " continuing.",
                                         "本次僅可匯入部分項目，請先確認數量。")));
         }
         a.space(p, 19);
@@ -279,7 +383,7 @@ final class Documents {
                                 a.toast(
                                         t(
                                                 "Could not save this file. Existing data is"
-                                                    + " unchanged.",
+                                                        + " unchanged.",
                                                 "無法儲存，原有資料未變更。"));
                             }
                         }));

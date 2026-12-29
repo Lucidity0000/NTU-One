@@ -5,7 +5,6 @@
     <string name="native_planner">返回 Android 版計畫</string>
     <string name="retry">重試</string>
     <string name="open_portal">開啟 NTU COOL</string>
-    <string name="no_browser">找不到可開啟此連結的應用程式。</string>
     <string name="no_picker">無法開啟裝置的檔案選擇器。</string>
     <string name="save_failed">無法儲存檔案。請選擇其他位置，再試一次。</string>
     <string name="file_saved">已儲存檔案</string>

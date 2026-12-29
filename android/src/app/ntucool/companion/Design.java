@@ -2,8 +2,6 @@ package app.ntucool.companion;
 
 import android.app.Activity;
 import android.app.Dialog;
-import android.content.ActivityNotFoundException;
-import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -13,7 +11,6 @@ import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.net.Uri;
 import android.os.Build;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -427,6 +424,8 @@ abstract class Design extends Activity {
                     if (dialog == d) dialog = null;
                 });
         Window w = d.getWindow();
+        if ((getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0)
+            w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         w.setDimAmount(0.35f);
         w.setGravity(narrow ? Gravity.BOTTOM : Gravity.CENTER);
@@ -477,21 +476,6 @@ abstract class Design extends Activity {
 
     void toast(String msg) {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
-    }
-
-    void external(String url) {
-        String address = Board.link(url);
-        if (address.isEmpty()
-                && !"https://www.dlc.ntu.edu.tw/".equals(url)
-                && !"mailto:ntucool@ntu.edu.tw".equals(url)) return;
-        try {
-            startActivity(
-                    new Intent(
-                            url.startsWith("mailto:") ? Intent.ACTION_SENDTO : Intent.ACTION_VIEW,
-                            Uri.parse(url)));
-        } catch (ActivityNotFoundException | SecurityException e) {
-            toast(getString(R.string.no_browser));
-        }
     }
 
     void confirm(String title, String explanation, String yes, boolean warning, Runnable accept) {

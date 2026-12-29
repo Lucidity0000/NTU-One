@@ -18,7 +18,10 @@ for (const name of `House BookOpen ListChecks CalendarDays Ellipsis Search Bell 
   ChevronLeft ArrowLeft ArrowRight Star Clock Plus X Check Calendar CheckCheck Download Upload
   MapPin Pencil Settings Megaphone GraduationCap ExternalLink User Languages CircleHelp
   BookMarked Bookmark RotateCcw Trash2 CheckCircle2 FolderOpen CalendarPlus NotepadText
-  ClipboardList AlignLeft Circle ChevronDown Save FileText ArrowUpRight`.split(/\s+/)) {
+  ClipboardList AlignLeft Circle ChevronDown Save FileText ArrowUpRight
+  Mail MailOpen MailCheck Inbox Send Reply Paperclip ShieldCheck LockKeyhole Globe RefreshCw
+  LogIn LogOut SquarePen WifiOff PanelsTopLeft CircleAlert ShieldAlert CloudDownload
+  LibraryBig FileDown ArrowDownToLine KeyRound`.split(/\s+/)) {
   if (!icons[name]) throw new Error('Missing icon ' + name)
   raster(
     name,
@@ -26,6 +29,7 @@ for (const name of `House BookOpen ListChecks CalendarDays Ellipsis Search Bell 
     92,
   )
 }
+raster("mail-art", readFileSync("android/mail-art.svg"), 560)
 for (const name of covers) raster(name, readFileSync('public/covers/' + name + '.svg'), 780)
 for (const name of ['icon', 'alex']) raster(name, readFileSync('public/' + name + '.svg'), 160)
 // The device shifts every timestamp relative to this anchor on first use.

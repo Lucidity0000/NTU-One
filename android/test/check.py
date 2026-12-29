@@ -38,7 +38,8 @@ with TemporaryDirectory() as temp:
         (dest / (name + ".java")).write_text(text)
     run("node", "--experimental-strip-types", "android/assets.mjs", dest)
     run("java", "-m", "jdk.compiler/com.sun.tools.javac.Main", "-encoding", "UTF-8", "-d", dest,
-        *dest.glob("*.java"), JAVA / "Board.java", JAVA / "PlannerCalendar.java",
-        ROOT / "android/test/PlannerTest.java")
+        *dest.glob("*.java"), JAVA / "Board.java", JAVA / "PlannerCalendar.java", JAVA / "CampusUrls.java",
+        ROOT / "android/test/PlannerTest.java", ROOT / "android/test/CampusTest.java")
+    run("java", "-classpath", dest, "app.ntucool.companion.CampusTest")
     run("java", "-classpath", dest, "app.ntucool.companion.PlannerTest", dest / "mobile/demo.json", dest)
     run("node", "--experimental-strip-types", "android/test/interoperability.mjs", dest)

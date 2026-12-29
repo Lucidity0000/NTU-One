@@ -1,0 +1,243 @@
+package app.ntucool.companion;
+
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.Intent;
+import android.net.Uri;
+import android.webkit.CookieManager;
+import android.webkit.URLUtil;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebView;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import javax.net.ssl.HttpsURLConnection;
+
+/** Access only user-selected content URIs. Never send an authenticated URL to another app. */
+final class CampusFiles {
+    private static final int PICK = 431, SAVE = 432;
+    private static final long MAX = 100L * 1024 * 1024;
+    private final CampusActivity a;
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private WebView owner;
+    private ValueCallback<Uri[]> selected;
+    private String file, origin;
+    private volatile HttpsURLConnection transfer;
+    private volatile boolean stopped;
+
+    CampusFiles(CampusActivity activity) {
+        a = activity;
+    }
+
+    boolean choose(
+            WebView view, ValueCallback<Uri[]> answer, WebChromeClient.FileChooserParams params) {
+        if (owner != null || stopped) {
+            answer.onReceiveValue(null);
+            return true;
+        }
+        selected = answer;
+        owner = view;
+        origin = CampusUrls.host(view.getUrl());
+        Intent picker =
+                new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("*/*")
+                        .putExtra(
+                                Intent.EXTRA_ALLOW_MULTIPLE,
+                                params.getMode()
+                                        == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE);
+        ArrayList<String> types = new ArrayList<>();
+        for (String type : params.getAcceptTypes()) {
+            if (type != null && type.matches("[a-zA-Z0-9.+-]+/[a-zA-Z0-9.*+-]+")) types.add(type);
+        }
+        if (!types.isEmpty())
+            picker.putExtra(Intent.EXTRA_MIME_TYPES, types.toArray(new String[0]));
+        try {
+            a.startActivityForResult(picker, PICK);
+        } catch (RuntimeException error) {
+            clearPending();
+            a.toast(a.getString(R.string.no_picker));
+        }
+        return true;
+    }
+
+    private boolean document(Uri uri) {
+        return uri != null && "content".equals(uri.getScheme()) && uri.getAuthority() != null;
+    }
+
+    void download(WebView view, String url, String disposition, String mime, long length) {
+        if (owner != null || stopped || transfer != null) {
+            a.toast(a.t("Finish the current file first.", "請先完成目前的檔案操作。"));
+            return;
+        }
+        if (!a.active(view) || !CampusUrls.canDownload(view.getUrl(), url)) {
+            a.toast(
+                    a.t(
+                            "Only files from this NTU service can be saved here.",
+                            "在此僅能儲存目前臺大服務提供的檔案。"));
+            return;
+        }
+        if (length > MAX) {
+            a.toast(a.t("Choose a file smaller than 100 MB.", "請選擇小於 100 MB 的檔案。"));
+            return;
+        }
+        String type =
+                mime != null && mime.matches("[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+")
+                        ? mime
+                        : "application/octet-stream";
+        String name =
+                URLUtil.guessFileName(url, disposition, type)
+                        .replaceAll("[\\p{Cc}\\p{Cf}/\\\\]", "_");
+        if (name.startsWith(".") || name.length() > 150 || name.contains("?"))
+            name = "NTU-document";
+        if ("application/vnd.android.package-archive".equals(type)
+                || name.toLowerCase(Locale.ROOT).endsWith(".apk")) {
+            a.unsupported();
+            return;
+        }
+        final String safe = name;
+        a.confirm(
+                a.t("Save this file?", "儲存檔案？"),
+                safe + "\n" + CampusUrls.host(url),
+                a.t("Choose location", "選擇儲存位置"),
+                false,
+                () -> {
+                    if (!a.active(view) || !CampusUrls.canDownload(view.getUrl(), url)) return;
+                    file = url;
+                    owner = view;
+                    origin = CampusUrls.host(view.getUrl());
+                    Intent save =
+                            new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                                    .addCategory(Intent.CATEGORY_OPENABLE)
+                                    .setType(type)
+                                    .putExtra(Intent.EXTRA_TITLE, safe);
+                    try {
+                        a.startActivityForResult(save, SAVE);
+                    } catch (RuntimeException error) {
+                        clearPending();
+                        a.toast(a.getString(R.string.no_picker));
+                    }
+                });
+    }
+
+    void result(int request, int code, Intent data) {
+        if (request != PICK && request != SAVE) return;
+        if (owner == null
+                || !a.active(owner)
+                || !origin.equals(CampusUrls.host(owner.getUrl()))
+                || code != Activity.RESULT_OK
+                || data == null) {
+            clearPending();
+            return;
+        }
+        if (request == PICK && selected != null && CampusUrls.uploadAllowed(owner.getUrl())) {
+            ArrayList<Uri> list = new ArrayList<>();
+            ClipData clip = data.getClipData();
+            if (clip != null) {
+                for (int i = 0; i < clip.getItemCount() && i < 50; i++) {
+                    Uri uri = clip.getItemAt(i).getUri();
+                    if (document(uri)) list.add(uri);
+                }
+            } else if (document(data.getData())) list.add(data.getData());
+            ValueCallback<Uri[]> reply = selected;
+            selected = null;
+            clearPending();
+            reply.onReceiveValue(list.isEmpty() ? null : list.toArray(new Uri[0]));
+        } else if (request == SAVE
+                && document(data.getData())
+                && CampusUrls.canDownload(owner.getUrl(), file)) {
+            String source = file;
+            Uri dest = data.getData();
+            clearPending();
+            a.toast(a.t("Saving file…", "正在儲存檔案…"));
+            io.execute(() -> save(source, dest));
+        } else clearPending();
+    }
+
+    private void save(String url, Uri uri) {
+        boolean success = false;
+        HttpsURLConnection c = null;
+        try {
+            if (stopped) return;
+            c = (HttpsURLConnection) new URL(url).openConnection();
+            transfer = c;
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(25000);
+            c.setUseCaches(false);
+            c.setInstanceFollowRedirects(false);
+            // Same origin only, after both confirmations. Do not forward cookies on redirects,
+            // persist them in DownloadManager, or read the identity provider's cookie jar.
+            String session = CookieManager.getInstance().getCookie(url);
+            if (session != null && !session.isEmpty()) c.setRequestProperty("Cookie", session);
+            if (stopped || c.getResponseCode() != 200 || c.getContentLengthLong() > MAX)
+                throw new IOException();
+            String type = c.getContentType();
+            if (type != null
+                    && (type.toLowerCase(Locale.ROOT).startsWith("text/html")
+                            || type.startsWith("application/vnd.android.package-archive")))
+                throw new IOException();
+            long n = 0;
+            try (InputStream in = c.getInputStream();
+                    OutputStream out = a.getContentResolver().openOutputStream(uri, "wt")) {
+                if (out == null) throw new IOException();
+                byte[] buf = new byte[16384];
+                for (int r; (r = in.read(buf)) != -1; ) {
+                    n += r;
+                    if (n > MAX || stopped) throw new IOException();
+                    out.write(buf, 0, r);
+                }
+            }
+            success = n > 0 && (c.getContentLengthLong() < 0 || n == c.getContentLengthLong());
+        } catch (IOException | RuntimeException error) {
+            // Never reveal request URLs or response contents in logs or error messages.
+        } finally {
+            if (c != null) c.disconnect();
+            transfer = null;
+        }
+        final boolean ok = success;
+        a.runOnUiThread(
+                () -> {
+                    if (!a.isDestroyed() && !a.isFinishing() && !stopped)
+                        a.toast(
+                                ok
+                                        ? a.getString(R.string.file_saved)
+                                        : a.t(
+                                                "Download failed. Discard any incomplete file and"
+                                                        + " check your sign-in.",
+                                                "下載失敗，請刪除未完成的檔案並確認登入狀態。"));
+                });
+    }
+
+    private void clearPending() {
+        ValueCallback<Uri[]> pending = selected;
+        selected = null;
+        file = null;
+        owner = null;
+        origin = null;
+        if (pending != null) pending.onReceiveValue(null);
+    }
+
+    void detach(WebView view) {
+        if (owner == view) clearPending();
+    }
+
+    void cancel() {
+        stopped = true;
+        clearPending();
+        HttpsURLConnection c = transfer;
+        if (c != null) c.disconnect();
+    }
+
+    void close() {
+        cancel();
+        io.shutdownNow();
+    }
+}

@@ -32,7 +32,7 @@ Use [NTU COOL](https://cool.ntu.edu.tw/) for submissions, course materials and o
 
 ## Choose how to run it
 
-**Android APK.** Install `release/NTU-COOL.apk` on Android 8.0 or newer. The native planner runs offline and keeps personal data on the device. See the [Android guide](android/README.md) for installation, backup transfer, signing and build instructions.
+**Android APK.** Install `release/NTU-COOL.apk` on Android 8.0 or newer. The native Android edition opens NTU COOL and Webmail sign-in inside the app. It also includes a native POP3S inbox and SMTP composer for supported Webmail accounts. The planner works offline. The Android app connects directly to NTU and needs no companion server. See the [Android guide](android/README.md) for installation, backup transfer, signing and build instructions.
 
 **Install on a phone or desktop.** Open the hosted app over HTTPS in its own browser tab. In Safari on iPhone or iPad, choose **Share → Add to Home Screen**. In Chrome or Edge, use **Install app** or **Add to Home screen** where supported. After the first successful online visit, the installed web app caches its static files for offline planning. Accessing university pages and refreshing a connected account require internet access.
 
@@ -50,7 +50,7 @@ npm start
 
 Use `npm run dev` for frontend development. Run `npm run portable` to rebuild both the hosted app and the single HTML file. The production server uses Node built-ins and serves the app at the origin root. Third-party notices are included in `dist/notices.txt` and in the standalone file.
 
-## Optional read-only NTU COOL connection
+## Optional read-only NTU COOL connection for the hosted web app
 
 The default build works without credentials. Live synchronization requires an NTU-approved Canvas OAuth developer key and compatible endpoints at `cool.ntu.edu.tw`. The connection has been tested with simulated responses. It has not been verified against a live student account.
 

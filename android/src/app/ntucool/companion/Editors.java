@@ -87,12 +87,12 @@ final class Editors {
                                     group.equals(COURSES)
                                             ? t(
                                                     "This removes the course and all of its tasks,"
-                                                        + " classes, grades and notes from this"
-                                                        + " planner.",
+                                                            + " classes, grades and notes from this"
+                                                            + " planner.",
                                                     "將從此計畫移除課程與所有相關待辦、上課行程、成績及筆記。")
                                             : t(
                                                     "Remove this item from the planner on this"
-                                                        + " device?",
+                                                            + " device?",
                                                     "要從此裝置的計畫中移除此項目嗎？");
                             if (group.equals(EVENTS) && before.has("weeklyUntil"))
                                 msg =
@@ -240,6 +240,10 @@ final class Editors {
     }
 
     void course(JSONObject old) {
+        course(old, "", "");
+    }
+
+    void course(JSONObject old, String suggestedTitle, String suggestedUrl) {
         boolean fresh = old == null;
         JSONObject draft = copy(old);
         String add = t("Add course", "新增課程");
@@ -248,7 +252,7 @@ final class Editors {
                 a.field(
                         p,
                         t("Course name", "課程名稱"),
-                        a.label(old),
+                        fresh ? suggestedTitle : a.label(old),
                         t("e.g. Data Structures", "例如資料結構"),
                         false,
                         200);
@@ -315,7 +319,7 @@ final class Editors {
                 a.field(
                         p,
                         t("NTU COOL course URL", "NTU COOL 課程網址"),
-                        str(old, "url"),
+                        fresh ? suggestedUrl : str(old, "url"),
                         PORTAL + "/courses/…",
                         false,
                         2048);
@@ -351,6 +355,15 @@ final class Editors {
     }
 
     void task(JSONObject old, String course, LocalDate date) {
+        task(old, course, date, "", "");
+    }
+
+    void task(
+            JSONObject old,
+            String course,
+            LocalDate date,
+            String suggestedTitle,
+            String suggestedUrl) {
         boolean fresh = old == null;
         String add = t("Add task", "新增待辦");
         LinearLayout p = a.sheet(fresh ? add : t("Edit task", "編輯待辦"));
@@ -358,7 +371,7 @@ final class Editors {
                 a.field(
                         p,
                         t("Task name", "待辦名稱"),
-                        a.label(old),
+                        fresh ? suggestedTitle : a.label(old),
                         t("What needs doing?", "要完成什麼？"),
                         false,
                         500);
@@ -396,7 +409,10 @@ final class Editors {
                     write(o, "body", body);
                     put(o, "courseId", who.id);
                     put(o, "due", none.isChecked() ? "" : deadline.stamp());
-                    if (fresh) put(o, "done", false);
+                    if (fresh) {
+                        put(o, "done", false);
+                        if (!suggestedUrl.isEmpty()) put(o, "url", suggestedUrl);
+                    }
                     if (TASKS.equals(a.page) && fresh) {
                         a.filter = "open";
                         a.courseFilter = "";
@@ -437,7 +453,7 @@ final class Editors {
                     a.button(
                             t("View on NTU COOL", "前往 NTU COOL"),
                             false,
-                            () -> a.external(str(o, "url"))));
+                            () -> a.university(str(o, "url"))));
         }
         a.space(p, 19);
     }
@@ -491,7 +507,7 @@ final class Editors {
                 a.note(
                         t(
                                 "Marking a task complete only updates this planner. Submit work on"
-                                    + " NTU COOL.",
+                                        + " NTU COOL.",
                                 "標記完成只會更新計畫，作業請至 NTU COOL 繳交。")));
     }
 

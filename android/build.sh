@@ -12,12 +12,22 @@ if [[ -z "$sdk" || ! -r "$platform" || ! -x "$tools/apksigner" ]]; then
   exit 1
 fi
 mkdir -p android/build release
+bash android/mail-deps.sh
+deps="${NTU_MAIL_LIBS:-$PWD/android/build/mail}"
+mail="$deps/android-mail.jar"
+activation="$deps/android-activation.jar"
 work="$(mktemp -d "$PWD/android/build/compile-XXXXXXXX")"
 out="${APK_OUT:-$PWD/release/NTU-COOL.apk}"
 mkdir -p "$work"/{classes,dex,generated,assets}
 node_modules/.bin/tsc --noEmit
 node_modules/.bin/vite build --mode android --outDir "$work/assets/planner" --target chrome96
 NOTICES_DIR="$work/assets/planner" node scripts/notices.mjs
+# The two Android artifacts contain the same EPL license and notices.
+{
+  printf '\n\nJakarta Mail and Activation for Android 1.6.7 (EPL-2.0)\n'
+  printf 'Sources: https://github.com/eclipse-ee4j/mail/tree/1.6.7\n'
+  unzip -p "$mail" META-INF/NOTICE.md META-INF/LICENSE.md
+} >> "$work/assets/planner/notices.txt"
 node --experimental-strip-types android/assets.mjs "$work/assets"
 "$tools/aapt2" compile --dir android/res -o "$work/resources.zip"
 "$tools/aapt2" link -I "$platform" --manifest android/AndroidManifest.xml \
@@ -29,11 +39,16 @@ else
   compiler=(java -m jdk.compiler/com.sun.tools.javac.Main)
 fi
 mapfile -d '' -t sources < <(find android/src "$work/generated" -name '*.java' -print0)
-"${compiler[@]}" -source 8 -target 8 -encoding UTF-8 -Xlint:-options -classpath "$platform" \
+"${compiler[@]}" -source 8 -target 8 -encoding UTF-8 -Xlint:-options -classpath "$platform:$mail:$activation" \
     -g:none -d "$work/classes" "${sources[@]}"
 mapfile -d '' -t classes < <(find "$work/classes" -name '*.class' -print0)
-"$tools/d8" --release --min-api 26 --lib "$platform" --output "$work/dex" "${classes[@]}"
+"$tools/d8" --release --min-api 26 --lib "$platform" --output "$work/dex" "$mail" "$activation" "${classes[@]}"
 (cd "$work/dex" && zip -q -0 "$work/base.apk" classes*.dex)
+# D8 converts classes. The Android class loader also needs these MIME/transport resources.
+unzip -q "$mail" META-INF/mailcap META-INF/javamail.default.providers META-INF/javamail.default.address.map \
+    META-INF/javamail.charset.map META-INF/services/javax.mail.Provider -d "$work/mail-data"
+unzip -q "$activation" META-INF/mailcap.default META-INF/mimetypes.default -d "$work/mail-data"
+(cd "$work/mail-data" && zip -q -r "$work/base.apk" META-INF)
 "$tools/zipalign" -P 16 4 "$work/base.apk" "$work/aligned.apk"
 
 # A new private identity is generated only for the first build in a new workspace.

@@ -92,19 +92,17 @@ final class Sections {
     }
 
     private void calendarButton(LinearLayout root) {
-        a.menu(root, "Upload", t("Import calendar", "匯入行事曆"), a.files::openCalendar);
+        a.menu(root, "Upload", t("Import calendar", "匯入行事曆"), a.campus::calendar);
     }
 
     private void portal(LinearLayout root) {
         a.menu(
                 root,
-                "ExternalLink",
-                t("Open NTU COOL", "開啟 NTU COOL"),
+                "BookOpen",
+                t("NTU COOL", "NTU COOL"),
                 "cool.ntu.edu.tw",
-                () -> {
-                    a.closeSheet();
-                    a.external(PORTAL + "/");
-                });
+                () -> a.university(CampusUrls.COOL));
+        a.menu(root, "Mail", t("NTU Webmail", "臺大信箱"), () -> a.go(MAIL));
     }
 
     void profile() {
@@ -115,6 +113,7 @@ final class Sections {
         calendarButton(links);
         language(links);
         a.menu(links, "Settings", t("Settings", "設定"), () -> a.go(SETTINGS));
+        a.menu(links, "Ellipsis", t("More tools", "更多工具"), () -> a.go(MORE));
         portal(links);
     }
 
@@ -146,6 +145,8 @@ final class Sections {
         if (!a.demo) a.menu(prefs, "Pencil", t("Edit display name", "編輯顯示名稱"), this::changeName);
         switchMode(prefs);
         language(prefs);
+        LinearLayout university = group(t("University accounts", "臺大帳號"));
+        a.campus.accountRows(university);
         LinearLayout planner = group(t("Calendar", "行事曆"));
         calendarButton(planner);
         a.menu(
@@ -189,10 +190,9 @@ final class Sections {
                 a.note(
                         t(
                                 "Saved on this device. Back up before uninstalling or switching"
-                                    + " phones. Times use Asia/Taipei.",
+                                        + " phones. Times use Asia/Taipei.",
                                 "資料儲存在此裝置，請在解除安裝或更換手機前先備份。時間以台北時區為準。")));
         LinearLayout about = group(t("NTU COOL Companion", "NTU COOL 學習助手"));
-        portal(about);
         a.menu(about, "CircleHelp", t("Help and support", "使用說明與支援"), this::help);
         a.menu(about, "FileText", t("Open-source licenses", "開放原始碼授權"), this::licenses);
         if (a.demo)
@@ -205,7 +205,7 @@ final class Sections {
                                     t("Reset demo?", "重設範例？"),
                                     t(
                                             "This resets sample data only. Your personal planner"
-                                                + " stays intact.",
+                                                    + " stays intact.",
                                             "只會重設範例，個人計畫不受影響。"),
                                     t("Reset demo", "重設範例"),
                                     true,
@@ -216,7 +216,7 @@ final class Sections {
         a.space(a.main, 18);
         a.add(
                 a.main,
-                a.note(t("Independent Android app · Version 1.1.0", "非官方 Android 版 · 1.1.0")));
+                a.note(t("Independent Android app · Version 1.2.0", "非官方 Android 版 · 1.2.0")));
     }
 
     void help() {
@@ -238,32 +238,39 @@ final class Sections {
                 p,
                 a.note(
                         t(
-                                "Open the official calendar in a browser. Use Calendar Feed if"
-                                    + " available, then download the linked file. Keep the private"
-                                    + " feed URL to yourself. Reimport an updated file to refresh"
-                                    + " deadlines.",
-                                "在瀏覽器開啟校方行事曆，若有「行事曆摘要」功能可下載連結中的檔案。請妥善保管私人訂閱網址。再次匯入最新檔案即可更新截止時間。")));
+                                "Open NTU COOL calendar below. Use Calendar Feed if available, then"
+                                    + " download the linked file. Keep the private feed URL to"
+                                    + " yourself. Reimport an updated file to refresh deadlines.",
+                                "點選下方「開啟 NTU COOL"
+                                    + " 行事曆」，若有「行事曆摘要」功能可下載連結中的檔案。請妥善保管私人訂閱網址。再次匯入最新檔案即可更新截止時間。")));
         a.space(p, 15);
         a.add(
                 p,
                 a.note(
                         t(
-                                "This independent planner stores your entries locally. It does not"
-                                    + " sync automatically. Use the official site for sign-in,"
-                                    + " assignment submissions and final grades.",
-                                "這是獨立的離線計畫工具，不會自動同步。登入、繳交作業與查看正式成績請使用校方網站。")));
+                                "Open NTU COOL or Webmail from Home to sign in here. Your planner"
+                                        + " stays separate. Use the official pages in the app for"
+                                        + " submissions, grades and full mailbox access. To clear"
+                                        + " sessions, open Settings and choose Clear sign-ins.",
+                                "從首頁開啟 NTU COOL 或臺大信箱即可在 App"
+                                        + " 內登入。個人計畫獨立儲存。請在內建的校方網頁繳交作業、查看成績或管理信箱。可至「設定」清除登入紀錄。")));
         a.space(p, 20);
         LinearLayout links = a.add(p, a.card());
         a.menu(
                 links,
+                "Mail",
+                t("NTU Mail help", "臺大信箱說明"),
+                () -> a.university(CampusUrls.MAIL_HELP));
+        a.menu(
+                links,
                 "CalendarDays",
                 t("Open NTU COOL calendar", "開啟 NTU COOL 行事曆"),
-                () -> a.external(PORTAL + "/calendar"));
+                () -> a.university(PORTAL + "/calendar"));
         a.menu(
                 links,
                 "CircleHelp",
                 t("Teaching and learning support", "數位教學支援"),
-                () -> a.external("https://www.dlc.ntu.edu.tw/"));
+                () -> a.university("https://www.dlc.ntu.edu.tw/"));
     }
 
     void licenses() {
@@ -425,7 +432,7 @@ final class Sections {
             a.loadMore(Math.max(tasks.size(), events.size()));
         }
         a.space(a.main, 12);
-        a.add(a.main, a.linkButton(t("Import calendar", "匯入行事曆"), a.files::openCalendar));
+        a.add(a.main, a.linkButton(t("Import calendar", "匯入行事曆"), a.campus::calendar));
     }
 
     void day(LocalDate date) {
@@ -468,7 +475,7 @@ final class Sections {
                             "See the latest messages from your instructors on NTU COOL.",
                             "前往 NTU COOL 查看老師的最新公告。"),
                     t("Open NTU COOL", "開啟 NTU COOL"),
-                    () -> a.external(PORTAL + "/"));
+                    () -> a.university(PORTAL + "/"));
             return;
         }
         LinearLayout filters = a.add(a.main, a.row());
@@ -594,7 +601,8 @@ final class Sections {
         a.add(
                 a.main,
                 a.linkButton(
-                        t("View official grades", "查看正式成績"), () -> a.external(PORTAL + "/grades")));
+                        t("View official grades", "查看正式成績"),
+                        () -> a.university(PORTAL + "/grades")));
     }
 
     void gradeRows(LinearLayout root, List<JSONObject> list, int limit) {

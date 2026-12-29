@@ -1,0 +1,182 @@
+"""Exercise the shipped client code with a synthetic inbox and a loopback-only TLS mail server."""
+import base64
+from email import policy
+from email.message import EmailMessage
+from email.parser import BytesParser
+import os
+from pathlib import Path
+import re
+import socketserver
+import ssl
+import subprocess
+import sys
+import tempfile
+import threading
+
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE = ROOT / "android/src/app/ntucool/companion/MailClient.java"
+DEPS = Path(os.getenv("NTU_MAIL_LIBS",ROOT / "android/build/mail"))
+LIBS = os.pathsep.join(str(DEPS / (name + ".jar")) for name in ["android-mail","android-activation"])
+TEST = ROOT / "android/test/MailClientTest.java"
+subprocess.run(["bash", "android/mail-deps.sh"], cwd=ROOT, check=True)
+
+
+def fixture(ordinal):
+    mail = EmailMessage(policy=policy.SMTP)
+    mail["From"] = "Lab Team <team@example.org>"
+    mail["Reply-To"] = "office@example.org"
+    mail["To"] = "fixture@example.org"
+    mail["Message-ID"] = f"<test-{ordinal}@example.org>"
+    mail["Date"] = "Tue, 29 Dec 2026 17:12:00 +0800"
+    mail["Subject"] = "台大課程" if ordinal == 2 else "First"
+    mail.set_content("第一行\n.Thank you!\n", cte="base64")
+    mail.add_alternative('<p>Calendar</p><img src="https://example.invalid/pixel">',subtype="html")
+    mail.add_attachment(b"not displayed",maintype="application",subtype="octet-stream",filename="private.bin")
+    return mail.as_bytes()
+
+
+messages = {1:fixture(1),2:fixture(2)}
+received = []
+reads = []
+errors = []
+
+
+class TLSBox(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+
+    def get_request(self):
+        sock, address = super().get_request()
+        sock.settimeout(15)
+        return self.ctx.wrap_socket(sock, server_side=True),address
+
+    def handle_error(self, request, address):
+        errors.append(str(sys.exc_info()[1]))
+
+
+class Service(socketserver.StreamRequestHandler):
+    def line(self, text):
+        self.wfile.write(text.encode("ascii")+b"\r\n")
+
+    def read(self):
+        return self.rfile.readline(240000).rstrip(b"\r\n")
+
+    def handle(self):
+        if self.server.pop:
+            self.pop()
+        else:
+            self.smtp()
+
+    def pop(self):
+        self.line("+OK test server ready")
+        admitted = False
+        while raw := self.read():
+            cmd,*args = raw.decode().split(" ")
+            if cmd == "CAPA":
+                self.line("+OK\r\nUSER\r\nTOP\r\nUIDL\r\n.")
+            elif cmd == "USER":
+                assert args == ["fixture"]
+                self.line("+OK")
+            elif cmd == "PASS":
+                admitted = args == ["test-only"]
+                self.line("+OK" if admitted else "-ERR authentication failed")
+                if not admitted:
+                    return
+            elif cmd == "QUIT":
+                self.line("+OK")
+                return
+            elif admitted and cmd in ("STAT","NOOP"):
+                self.line("+OK 2 3500")
+            elif admitted and cmd in ("TOP","RETR","LIST"):
+                i = int(args[0])
+                data = messages[i]
+                reads.append((cmd,i))
+                if cmd == "LIST":
+                    self.line(f"+OK {i} {len(data)}")
+                else:
+                    if cmd == "TOP":
+                        assert args[1] == "0"
+                        data = data.split(b"\r\n\r\n")[0]+b"\r\n\r\n"
+                    self.line(f"+OK {len(data)} octets")
+                    self.wfile.write(data.replace(b"\r\n.",b"\r\n..")+b".\r\n")
+            else:
+                raise ValueError("unexpected command or non-read-only access")
+
+    def smtp(self):
+        self.line("220 localhost fake service")
+        admitted = False
+        while raw := self.read():
+            cmd,*args = raw.decode().split(" ")
+            if cmd == "EHLO":
+                self.line("250-localhost\r\n250-AUTH PLAIN LOGIN\r\n250 HELP")
+            elif cmd == "AUTH" and args[0] == "PLAIN":
+                args = base64.b64decode(args[1]).split(b"\0")
+                assert args[-2:] == [b"fixture",b"test-only"]
+                admitted = True
+                self.line("235 2.7.0 OK")
+            elif admitted and cmd in ("MAIL","RCPT"):
+                self.line("250 OK")
+            elif admitted and cmd == "DATA":
+                self.line("354 ready")
+                data = []
+                while True:
+                    raw = self.rfile.readline(240000)
+                    assert raw
+                    if raw == b".\r\n":
+                        break
+                    data.append(raw[1:] if raw.startswith(b"..") else raw)
+                received.append(BytesParser(policy=policy.default).parsebytes(b"".join(data)))
+                self.line("250 accepted for local test")
+            elif cmd == "QUIT":
+                self.line("221 Bye")
+                return
+            else:
+                raise ValueError("unexpected SMTP test command")
+
+
+def run(*args):
+    subprocess.run(args, cwd=ROOT, check=True, timeout=80)
+
+
+def compile_client(folder, source):
+    run("java","-m","jdk.compiler/com.sun.tools.javac.Main","-d",folder,"-encoding","UTF-8","-classpath",LIBS,source,TEST)
+
+
+with tempfile.TemporaryDirectory() as root:
+    temp=Path(root)
+    classpath = str(temp)+os.pathsep+LIBS
+    main = "app.ntucool.companion.MailClientTest"
+    compile_client(temp,SOURCE)
+    run("java","-cp",classpath,main)
+    if "--unit" in sys.argv:
+        sys.exit(0)
+    cert, key, trust = temp / "cert.pem",temp / "key.pem",temp / "local.p12"
+    run("openssl","req","-new","-newkey","rsa:2048","-quiet","-x509","-nodes","-days","1","-subj",
+        "/CN=localhost","-addext","subjectAltName=DNS:localhost","-out",cert,"-keyout",key)
+    run("keytool","-importcert","-noprompt","-file",cert,"-keystore",trust,"-storepass","local-test")
+    ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(cert,key)
+    with TLSBox(("127.0.0.1",0),Service) as mailbox,TLSBox(("127.0.0.1",0),Service) as smtp:
+        for box in [mailbox,smtp]:
+            box.ctx,box.pop=ctx,box is mailbox
+            threading.Thread(target=box.serve_forever,daemon=True).start()
+        # Substitute only endpoint constants in a temporary JVM build. There are no test routes in the APK.
+        pop_port,smtp_port=mailbox.server_address[1],smtp.server_address[1]
+        code=SOURCE.read_text().replace('msa.ntu.edu.tw','localhost').replace('ccms.ntu.edu.tw','127.0.0.1').replace('smtps.ntu.edu.tw','localhost')
+        for name,port in [('RECEIVE_PORT',pop_port),('SEND_PORT',smtp_port)]:
+            code, edits = re.subn(name+r"\s*=\s*\d+", name+"="+str(port),code)
+            assert edits == 1
+        java=temp/"MailClient.java"
+        java.write_text(code)
+        compile_client(temp,java)
+        run("java","-Djava.net.preferIPv4Stack=true","-Djavax.net.ssl.trustStore="+str(trust),
+            "-Djavax.net.ssl.trustStorePassword=local-test","-cp",classpath,main,"local")
+        for box in [mailbox,smtp]:
+            box.shutdown()
+        assert not errors,errors
+        assert len(received)==1
+        reply=received[0]
+        assert reply["From"]=="fixture@ntu.edu.tw" and reply["To"]=="office@example.org"
+        assert reply["Subject"]=="Re: 台大課程" and reply["In-Reply-To"]=="<test-2@example.org>"
+        assert ".hello" in reply.get_content() and "謝謝" in reply.get_content()
+        assert [i for cmd,i in reads if cmd=="RETR"] == [2], reads
+        print("PASS  only requested content fetched, no deletion, one confirmed delivery to the test server")

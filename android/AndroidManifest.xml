@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="app.ntucool.companion"
-    android:versionCode="2"
-    android:versionName="1.1.0">
+    android:versionCode="3"
+    android:versionName="1.2.0">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
-    <!-- This app has no network or storage permissions. Files go through the system picker. -->
+    <!-- Official NTU pages and the optional native mail client. Files use the system picker. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
+        android:name=".CompanionApp"
         android:allowBackup="false"
         android:appCategory="productivity"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -17,6 +19,12 @@
         android:roundIcon="@drawable/ic_launcher"
         android:theme="@style/Theme.Planner"
         android:usesCleartextTraffic="false">
+        <activity
+            android:name=".CampusActivity"
+            android:process=":campus"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
         <!-- Only opened from Settings to retrieve a local backup after upgrading from 1.0. -->
         <activity android:name=".PlannerActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout|uiMode"

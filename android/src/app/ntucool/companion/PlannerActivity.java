@@ -1,7 +1,6 @@
 package app.ntucool.companion;
 
 import android.app.Activity;
-import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.graphics.Color;
@@ -29,7 +28,6 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
 public final class PlannerActivity extends Activity {
@@ -130,7 +128,7 @@ public final class PlannerActivity extends Activity {
             Uri uri = request.getUrl();
             if (!request.isForMainFrame()) return true;
             if (PlannerContent.isPlanner(uri)) return false;
-            if (request.hasGesture() && PlannerContent.isExternal(uri)) openExternal(uri);
+            if (request.hasGesture() && PlannerContent.isExternal(uri)) openUniversityPage(uri);
             return true;
         }
 
@@ -157,13 +155,12 @@ public final class PlannerActivity extends Activity {
         }
     }
 
-    private void openExternal(Uri uri) {
-        String action = "mailto".equals(uri.getScheme()) ? Intent.ACTION_SENDTO : Intent.ACTION_VIEW;
-        try {
-            startActivity(new Intent(action, uri));
-        } catch (ActivityNotFoundException | SecurityException e) {
-            Toast.makeText(this, R.string.no_browser, Toast.LENGTH_LONG).show();
-        }
+    private void openUniversityPage(Uri uri) {
+        String url = CampusUrls.plannerLink(uri.toString());
+        if (url.isEmpty()) return;
+        boolean zh = getSharedPreferences("planner-v2", MODE_PRIVATE).getBoolean(
+                "zh", "zh".equals(java.util.Locale.getDefault().getLanguage()));
+        startActivity(CampusActivity.intent(this, url, zh, 0, false));
     }
 
     private void showRecovery() {
@@ -183,7 +180,7 @@ public final class PlannerActivity extends Activity {
         panel.addView(retry);
         Button open = new Button(this);
         open.setText(R.string.open_portal);
-        open.setOnClickListener(view -> openExternal(Uri.parse("https://cool.ntu.edu.tw/")));
+        open.setOnClickListener(view -> openUniversityPage(Uri.parse("https://cool.ntu.edu.tw/")));
         panel.addView(open);
         Button main = new Button(this);
         main.setText(R.string.native_planner);

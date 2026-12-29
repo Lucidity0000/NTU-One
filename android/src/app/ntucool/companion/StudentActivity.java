@@ -43,15 +43,14 @@ public final class StudentActivity extends Design {
             TASKS = "tasks",
             CALENDAR = "calendar",
             MORE = "more",
+            MAIL = "mail",
             SINGLE = "course",
             NEWS = "announcements",
             GRADES = "grades",
             SETTINGS = "settings",
             EVENTS = "events";
-    static final String[] TABS = {HOME, COURSES, TASKS, CALENDAR, MORE};
-    static final String[] NAV_ICONS = {
-        "House", "BookOpen", "ListChecks", "CalendarDays", "Ellipsis"
-    };
+    static final String[] TABS = {HOME, COURSES, TASKS, CALENDAR, MAIL};
+    static final String[] NAV_ICONS = {"House", "BookOpen", "ListChecks", "CalendarDays", "Mail"};
     static final int[] PALETTE = {
         0xff7045ce, 0xff087c67, 0xffb25720, 0xffba467c, 0xff477d31, 0xff376dc4
     };
@@ -68,6 +67,8 @@ public final class StudentActivity extends Design {
     Editors edit;
     Documents files;
     Sections sections;
+    Campus campus;
+    Mailbox mailbox;
     private final Runnable clockUpdate =
             new Runnable() {
                 @Override
@@ -103,10 +104,12 @@ public final class StudentActivity extends Design {
         selected = today();
         zh = prefs.getBoolean("zh", "zh".equals(Locale.getDefault().getLanguage()));
         name = prefs.getString("name", "");
-        demo = prefs.getBoolean("demo", true);
+        demo = prefs.getBoolean("demo", prefs.contains("sample"));
         edit = new Editors(this);
         sections = new Sections(this);
         files = new Documents(this);
+        campus = new Campus(this);
+        mailbox = new Mailbox(this);
         load();
         if (saved != null) {
             page = saved.getString("page", HOME);
@@ -124,6 +127,7 @@ public final class StudentActivity extends Design {
     protected void onResume() {
         super.onResume();
         if (shell != null) {
+            if (mailbox != null) mailbox.resume();
             shell.removeCallbacks(clockUpdate);
             clockUpdate.run();
         }
@@ -132,6 +136,7 @@ public final class StudentActivity extends Design {
     @Override
     protected void onPause() {
         shell.removeCallbacks(clockUpdate);
+        if (mailbox != null) mailbox.pause();
         super.onPause();
     }
 
@@ -156,12 +161,14 @@ public final class StudentActivity extends Design {
     @Override
     protected void onActivityResult(int req, int result, Intent data) {
         super.onActivityResult(req, result, data);
-        files.result(req, result, data);
+        if (req == Campus.REQUEST) campus.result(result, data);
+        else files.result(req, result, data);
     }
 
     @Override
     protected void onDestroy() {
         closeSheet();
+        if (mailbox != null) mailbox.close();
         if (files != null) files.close();
         super.onDestroy();
     }
@@ -174,6 +181,7 @@ public final class StudentActivity extends Design {
 
     private void back() {
         if (dialog != null) closeSheet();
+        else if (MAIL.equals(page) && mailbox.back()) return;
         else if (SINGLE.equals(page)) go(COURSES);
         else if (SETTINGS.equals(page) || GRADES.equals(page) || NEWS.equals(page)) go(MORE);
         else if (!HOME.equals(page)) go(HOME);
@@ -248,6 +256,10 @@ public final class StudentActivity extends Design {
         render(false);
     }
 
+    void university(String url) {
+        campus.open(url);
+    }
+
     void course(String id) {
         courseId = id;
         go(SINGLE);
@@ -312,6 +324,7 @@ public final class StudentActivity extends Design {
     void render(boolean keepScroll) {
         int y = keepScroll && scroll != null ? scroll.getScrollY() : 0;
         if (SINGLE.equals(page) && board.find(COURSES, courseId) == null) page = COURSES;
+        mailbox.privacy(MAIL.equals(page));
         shell.removeAllViews();
         LinearLayout base = place(shell, column(), MATCH, MATCH, Gravity.CENTER, 0, 0);
         base.setBackgroundColor(FAINT);
@@ -336,6 +349,9 @@ public final class StudentActivity extends Design {
                 break;
             case CALENDAR:
                 sections.calendar();
+                break;
+            case MAIL:
+                mailbox.draw();
                 break;
             case MORE:
                 sections.more();
@@ -432,7 +448,7 @@ public final class StudentActivity extends Design {
             t("Courses", "課程"),
             t("Tasks", "待辦"),
             t("Calendar", "行事曆"),
-            t("More", "更多")
+            t("Mail", "信箱")
         };
         String active =
                 SINGLE.equals(page)
@@ -487,9 +503,9 @@ public final class StudentActivity extends Design {
         int w = contentWidth() - 2 * gutter();
         FrameLayout hero = round(new FrameLayout(this), 0xffd4edff, 18, 0);
         int artWidth = Math.min(w, 580), artH = Math.round(artWidth / 3f);
-        ImageView campus = picture("campus");
-        campus.setScaleType(ImageView.ScaleType.FIT_XY);
-        place(hero, campus, artWidth, artH, Gravity.BOTTOM | Gravity.RIGHT, 0, 0);
+        ImageView heroArt = picture("campus");
+        heroArt.setScaleType(ImageView.ScaleType.FIT_XY);
+        place(hero, heroArt, artWidth, artH, Gravity.BOTTOM | Gravity.RIGHT, 0, 0);
         GradientDrawable fade =
                 new GradientDrawable(
                         GradientDrawable.Orientation.TOP_BOTTOM,
@@ -527,29 +543,23 @@ public final class StudentActivity extends Design {
         space(info, 7);
         int n = todayEvents.size();
         String summary =
-                t(
-                        n
-                                + (n == 1 ? " class" : " classes")
-                                + " today · "
-                                + week
-                                + (week == 1 ? " task" : " tasks")
-                                + " due within 7 days",
-                        "今天 " + n + " 堂課 · 7 天內有 " + week + " 項待辦到期");
+                !demo && board.size() == 0
+                        ? t("Choose a service below to sign in.", "點選下方服務，即可在 App 內登入。")
+                        : t(
+                                n
+                                        + (n == 1 ? " class" : " classes")
+                                        + " today · "
+                                        + week
+                                        + (week == 1 ? " task" : " tasks")
+                                        + " due within 7 days",
+                                "今天 " + n + " 堂課 · 7 天內有 " + week + " 項待辦到期");
         add(info, text(summary, 12.7f, 650, 0xff214d82));
         place(hero, info, MATCH, WRAP, Gravity.TOP, 0, 0);
         add(main, hero);
-        space(main, 17);
+        campus.home();
         if (!demo && board.size() == 0) {
-            empty(
-                    main,
-                    "CalendarPlus",
-                    t("Set up your planner", "建立你的計畫"),
-                    t(
-                            "Import a calendar file from NTU COOL or start with a course.",
-                            "可從 NTU COOL 匯入行事曆檔案，或自行新增課程。"),
-                    t("Import calendar", "匯入行事曆"),
-                    files::openCalendar);
-            space(main, 8);
+            campus.startPlanner();
+            return;
         }
         LinearLayout viewAll = row();
         fit(viewAll, text(t("View all", "查看全部"), 13.5f, 650, BLUE));
@@ -605,8 +615,6 @@ public final class StudentActivity extends Design {
                     linkButton(t("View all", "查看全部"), () -> go(NEWS)));
             sections.posts(main, board.rows(NEWS, null), 3);
         }
-        space(main, 18);
-        add(main, button(t("Open NTU COOL", "開啟 NTU COOL"), false, () -> external(PORTAL + "/")));
     }
 
     void courseCard(LinearLayout parent, JSONObject c, int width) {
@@ -680,6 +688,16 @@ public final class StudentActivity extends Design {
 
     void courses() {
         pageTitle(t("Courses", "課程"), plus(t("Add course", "新增課程"), () -> edit.course(null)));
+        LinearLayout official = add(main, card());
+        menu(
+                official,
+                "LibraryBig",
+                t("My courses on NTU COOL", "NTU COOL 上的課程"),
+                t(
+                        "Open a course, then choose Save this course from the menu.",
+                        "開啟課程後，可從選單選擇「儲存此課程」。"),
+                () -> university(CampusUrls.COOL + "courses"));
+        space(main, 14);
         List<JSONObject> all = board.rows(COURSES, null);
         if (all.isEmpty()) {
             empty(
@@ -690,7 +708,7 @@ public final class StudentActivity extends Design {
                     t("Add course", "新增課程"),
                     () -> edit.course(null));
             space(main, 9);
-            add(main, linkButton(t("Import calendar", "匯入行事曆"), files::openCalendar));
+            add(main, linkButton(t("Import calendar", "匯入行事曆"), campus::calendar));
             return;
         }
         int cols = contentWidth() < 353 ? 1 : contentWidth() < 610 ? 2 : 3;
@@ -734,7 +752,7 @@ public final class StudentActivity extends Design {
                     button(
                             t("View on NTU COOL", "前往 NTU COOL"),
                             false,
-                            () -> external(str(c, "url"))));
+                            () -> university(str(c, "url"))));
         }
         List<JSONObject> items = board.rows(TASKS, courseId);
         space(main, 15);
