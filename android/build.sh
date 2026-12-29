@@ -13,11 +13,12 @@ if [[ -z "$sdk" || ! -r "$platform" || ! -x "$tools/apksigner" ]]; then
 fi
 mkdir -p android/build release
 work="$(mktemp -d "$PWD/android/build/compile-XXXXXXXX")"
-out="$PWD/release/NTU-COOL.apk"
+out="${APK_OUT:-$PWD/release/NTU-COOL.apk}"
 mkdir -p "$work"/{classes,dex,generated,assets}
 node_modules/.bin/tsc --noEmit
 node_modules/.bin/vite build --mode android --outDir "$work/assets/planner" --target chrome96
 NOTICES_DIR="$work/assets/planner" node scripts/notices.mjs
+node --experimental-strip-types android/assets.mjs "$work/assets"
 "$tools/aapt2" compile --dir android/res -o "$work/resources.zip"
 "$tools/aapt2" link -I "$platform" --manifest android/AndroidManifest.xml \
     --java "$work/generated" -A "$work/assets" -o "$work/base.apk" "$work/resources.zip"
@@ -58,5 +59,5 @@ fi
 "$tools/zipalign" -c -P 16 4 "$work/signed.apk"
 python3 android/inspect_apk.py "$work/signed.apk" "$tools/aapt"
 cp "$work/signed.apk" "$out"
-(cd release && sha256sum NTU-COOL.apk > NTU-COOL.apk.sha256)
+(cd "$(dirname "$out")" && sha256sum "$(basename "$out")" > "$(basename "$out").sha256")
 echo "Ready at $out"

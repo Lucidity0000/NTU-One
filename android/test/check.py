@@ -1,0 +1,44 @@
+"""Run Android's JSON implementation and the planner core on the host JVM."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+import os
+import re
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+SDK = Path(os.getenv("ANDROID_HOME") or os.getenv("ANDROID_SDK_ROOT") or ".")
+SDK_SOURCES = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else SDK / "sources"
+JAVA = ROOT / "android/src/app/ntucool/companion"
+NAMES = ["JSON", "JSONObject", "JSONArray", "JSONException", "JSONTokener", "JSONStringer"]
+
+
+def run(*command):
+    subprocess.run(command, cwd=ROOT, check=True)
+
+
+def sources():
+    # Only the six org.json files are used. Never modify the SDK.
+    if SDK_SOURCES.is_file():
+        with ZipFile(SDK_SOURCES) as archive:
+            return {k: archive.read(f"src/org/json/{k}.java").decode() for k in NAMES}
+    files = sorted(SDK_SOURCES.glob("**/org/json/JSONObject.java"), reverse=True)
+    if not files:
+        raise SystemExit("Install Android SDK sources (API 35) or pass the Google sources ZIP path.")
+    return {k: (files[0].parent / (k + ".java")).read_text() for k in NAMES}
+
+
+with TemporaryDirectory() as temp:
+    dest = Path(temp)
+    for name, text in sources().items():
+        # System and nullability annotations are private to the Android OS compile.
+        text = re.sub(r"^import (static android|android\.|libcore\.).*?;\s*$", "", text, flags=re.M)
+        text = re.sub(r"@(UnsupportedAppUsage|SystemApi\(client = MODULE_LIBRARIES\)|NonNull|Nullable)\s*", "", text)
+        (dest / (name + ".java")).write_text(text)
+    run("node", "--experimental-strip-types", "android/assets.mjs", dest)
+    run("java", "-m", "jdk.compiler/com.sun.tools.javac.Main", "-encoding", "UTF-8", "-d", dest,
+        *dest.glob("*.java"), JAVA / "Board.java", JAVA / "PlannerCalendar.java",
+        ROOT / "android/test/PlannerTest.java")
+    run("java", "-classpath", dest, "app.ntucool.companion.PlannerTest", dest / "mobile/demo.json", dest)
+    run("node", "--experimental-strip-types", "android/test/interoperability.mjs", dest)

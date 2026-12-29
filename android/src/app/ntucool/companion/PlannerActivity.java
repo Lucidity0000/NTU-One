@@ -185,6 +185,10 @@ public final class PlannerActivity extends Activity {
         open.setText(R.string.open_portal);
         open.setOnClickListener(view -> openExternal(Uri.parse("https://cool.ntu.edu.tw/")));
         panel.addView(open);
+        Button main = new Button(this);
+        main.setText(R.string.native_planner);
+        main.setOnClickListener(view -> finish());
+        panel.addView(main);
         root.addView(panel, new FrameLayout.LayoutParams(-1, -1));
     }
 
@@ -210,7 +214,7 @@ public final class PlannerActivity extends Activity {
             if ("true".equals(handled) || web == null) return;
             String url = web.getUrl();
             String route = url == null ? null : Uri.parse(url).getFragment();
-            if (route == null || route.isEmpty() || "/dashboard".equals(route)) moveTaskToBack(true);
+            if (route == null || route.isEmpty() || "/dashboard".equals(route)) finish();
             else if (web.canGoBack()) web.goBack();
             else web.evaluateJavascript("location.hash='/dashboard'", null);
         });

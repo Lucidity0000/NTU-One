@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="app.ntucool.companion"
-    android:versionCode="1"
-    android:versionName="1.0.0">
+    android:versionCode="2"
+    android:versionName="1.1.0">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
     <!-- This app has no network or storage permissions. Files go through the system picker. -->
     <application
@@ -17,8 +17,12 @@
         android:roundIcon="@drawable/ic_launcher"
         android:theme="@style/Theme.Planner"
         android:usesCleartextTraffic="false">
+        <!-- Only opened from Settings to retrieve a local backup after upgrading from 1.0. -->
+        <activity android:name=".PlannerActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity
-            android:name=".PlannerActivity"
+            android:name=".StudentActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">

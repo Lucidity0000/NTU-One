@@ -11,7 +11,7 @@ def info(command):
 
 badging = info("badging")
 for value in ("package: name='app.ntucool.companion'", "sdkVersion:'26'",
-              "targetSdkVersion:'36'", "launchable-activity: name='app.ntucool.companion.PlannerActivity'"):
+              "targetSdkVersion:'36'", "launchable-activity: name='app.ntucool.companion.StudentActivity'"):
     assert value in badging, (value, badging[:1200])
 assert "application-debuggable" not in badging
 assert "uses-permission" not in info("permissions"), "This build should need no permissions."
@@ -19,6 +19,8 @@ with ZipFile(apk) as archive:
     files = set(archive.namelist())
     assert len(files) == len(archive.namelist())
     assert archive.testzip() is None
+    assert "assets/mobile/demo.json" in files and "assets/mobile/DM-Sans.ttf" in files
+    assert len([name for name in files if name.startswith("assets/mobile/") and name.endswith(".png")]) >= 40
     assert archive.read("classes.dex").startswith(b"dex\n")
     assert not any(name.startswith("lib/") for name in files), "Unexpected ABI restriction."
     for name in files:
