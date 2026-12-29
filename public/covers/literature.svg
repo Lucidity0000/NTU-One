@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 120" fill="none">
+ <path fill="#DDEEFF" d="M0 0h260v120H0z"/>
+ <path d="M0 18h260M0 36h260M0 54h260M0 72h260M0 90h260M0 108h260" stroke="#BBD6F6"/>
+ <ellipse cx="133" cy="96" rx="77" ry="11" fill="#B5D5F2"/>
+ <g stroke="#32558C" stroke-linejoin="round" stroke-width="1.55">
+  <path d="M63 45q43-9 68 4 30-12 64-5v49q-36-6-64 5-27-11-68-4Z" fill="#528ADF"/>
+  <path d="M69 37q45-7 62 7 27-12 58-7v51q-41-5-58 6-27-10-62-6Z" fill="#F4FBFF"/>
+  <path d="M75 29q33-4 56 12 25-16 52-11v54q-35-3-52 10-26-13-56-10Z" fill="#fff"/>
+  <path d="M131 41v53" />
+  <path d="M83 41q23-2 40 7M83 51q23-2 40 7M83 61q23-2 40 7M83 71q16-1 27 3m29-25q15-9 36-9m-36 19q15-9 36-9m-36 19q15-9 36-9m-36 19q10-6 23-8" stroke="#98BADF"/>
+  <path d="m107 81 2-15 32-51q6-7 12-2t2 11l-34 51z" fill="#FFBC6C"/>
+  <path d="m107 81 2-15 12 9z" fill="#fff"/><path d="m138 20 13 8 4-4q5-6-2-11t-12 2z" fill="#FE9379"/><path d="M134 26l13 8m-32 35 24-39"/>
+ </g>
+ <path d="M58 19q1 8 9 9-8 1-9 9-1-8-9-9 8-1 9-9M203 44q1 7 8 8-7 1-8 8-1-7-8-8 7-1 8-8" fill="#fff"/>
+</svg>

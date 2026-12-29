@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 120" fill="none">
+ <defs>
+  <pattern id="dots" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".8" fill="#FFBC8E"/></pattern>
+  <linearGradient id="coin" x2=".2" y2="1"><stop stop-color="#FFF2A0"/><stop offset="1" stop-color="#FFB341"/></linearGradient>
+  <g id="stack" stroke="#BD6C32" stroke-width="1.15" stroke-linejoin="round">
+   <path d="M-21 0v6c0 8 42 8 42 0V0" fill="#FFB233"/><path d="M-16 4v5m5-4v5m6-4v5M2 6v5m7-6v5m6-6v5" stroke="#D7842E"/>
+   <ellipse rx="21" ry="6.4" fill="url(#coin)"/><ellipse rx="16" ry="4" stroke="#E58D2D" fill="#FFA731"/>
+  </g>
+ </defs>
+ <path fill="#FFE8D6" d="M0 0h260v120H0z"/>
+ <path fill="url(#dots)" opacity=".85" d="M0 57h68v53H0zM187 15h76v40h-76z"/>
+ <g stroke="#F7B388" stroke-width="1.25" stroke-linejoin="round"><path d="M-5 60h28l19-20 12 7 27-31 11 12M192 48l11-9 14 12 27-27 15 5" stroke-dasharray="4 4"/><circle cx="42" cy="40" r="2.5"/><circle cx="217" cy="51" r="2.5"/></g>
+ <ellipse cx="138" cy="96" rx="80" ry="11" fill="#FACAA5"/>
+ <g stroke-linejoin="round" stroke-width="1.4" stroke="#B9653A">
+  <path fill="#FFC575" d="m90 71 15-5 13 5v24l-14 5-14-5z"/>
+  <path fill="#F49F4A" d="m104 76 14-5v24l-14 5z"/>
+  <path fill="#FFF2BA" d="m90 71 15-5 13 5-14 5z"/>
+  <path fill="#FF985D" d="m124 54 14-5 13 5v38l-14 5-13-5z"/>
+  <path fill="#ED7442" d="m137 59 14-5v38l-14 5z"/>
+  <path fill="#FFCE92" d="m124 54 14-5 13 5-14 5z"/>
+  <path fill="#FA7954" d="m158 38 14-5 13 5v50l-14 5-13-5z"/>
+  <path fill="#DF5945" d="m171 43 14-5v50l-14 5z"/>
+  <path fill="#FFB492" d="m158 38 14-5 13 5-14 5z"/>
+  <path d="m64 56 43-31 19 9 38-23-4 15-5-6-29 22-19-9-39 29z" fill="#ED7B49"/>
+  <path d="m63 53 43-31 19 9 27-17-7-4 21-1-5 18-4-8-31 20-20-10-39 30z" fill="#FF9351"/>
+ </g>
+ <g transform="translate(83 91)">
+  <use href="#stack"/><use href="#stack" y="-6"/><use href="#stack" y="-12"/><use href="#stack" y="-18"/>
+ </g>
+ <g transform="translate(115 98) scale(.82)"><use href="#stack"/><use href="#stack" y="-6"/></g>
+ <g transform="translate(184 83) rotate(16)" stroke="#BD6C32" stroke-width="1.35">
+  <ellipse rx="19" ry="22" fill="#EA912F"/><ellipse cx="-4" rx="19" ry="22" fill="url(#coin)"/><ellipse cx="-4" rx="14" ry="17" stroke="#E39732" fill="#FFC953"/>
+  <path d="M1-7c-7-5-14 3-6 6l3 1c8 3 1 12-8 7M-4-11v22" stroke="#B5662F" stroke-width="3" stroke-linecap="round"/>
+ </g>
+ <path d="M52 30c0 6 1 7 7 8-6 1-7 2-7 8-1-6-2-7-8-8 6-1 7-2 8-8M211 51q0 6 6 7-6 .5-6 7-.5-6.5-7-7 6.5-1 7-7" fill="#fff"/>
+ <g stroke="#E79953" stroke-width="2" stroke-linecap="round"><path d="M47 73v8m-4-4h8M197 25v6m-3-3h6M109 44v8m-4-4h8"/></g>
+</svg>

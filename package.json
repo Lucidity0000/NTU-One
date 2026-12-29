@@ -1,0 +1,39 @@
+{
+  "name": "ntu-cool-companion",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A bilingual, installable student dashboard for NTU COOL.",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node scripts/notices.mjs && node scripts/offline.mjs",
+    "portable": "npm run build && node scripts/portable.mjs",
+    "start": "node server/start.mjs",
+    "preview": "node server/start.mjs",
+    "test": "node --experimental-strip-types --test --test-isolation=none tests/*.test.*",
+    "test:e2e": "playwright test",
+    "check": "npm test && npm run portable && npm run test:e2e"
+  },
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "^6.0.1",
+    "ical.js": "^2.2.1",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
+    "@resvg/resvg-js": "^2.6.2",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
