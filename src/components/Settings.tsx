@@ -1,4 +1,5 @@
 import { asset, portable } from '../lib/assets'
+import { android } from '../lib/android'
 import { useState } from 'react'
 import {
   ArrowUpRight,
@@ -52,7 +53,9 @@ export function ProfileMenu() {
               ? t('Demo · Sample courses', '示範 · 範例課程')
               : workspace === 'connected'
                 ? t('NTU COOL · Connected', 'NTU COOL · 已連線')
-                : t('Personal · This browser', '個人 · 此瀏覽器')}
+                : android
+                  ? t('Personal · This device', '個人 · 此裝置')
+                  : t('Personal · This browser', '個人 · 此瀏覽器')}
           </p>
         </div>
       </div>
@@ -190,8 +193,12 @@ export function SettingsPage() {
                   '此帳號的計畫筆記將儲存於此分頁，直到登出。同步僅讀取 NTU COOL 課程資料。',
                 )
               : t(
-                  'Demo and personal data stay separate and are saved in this browser. Clearing site data removes both planners.',
-                  '示範與個人資料分開儲存在此瀏覽器。清除網站資料會刪除這兩份計畫。',
+                  android
+                    ? 'Demo and personal data stay separate on this device. Back up your planner before clearing app data or uninstalling.'
+                    : 'Demo and personal data stay separate and are saved in this browser. Clearing site data removes both planners.',
+                  android
+                    ? '示範與個人資料分開儲存在此裝置。清除資料或解除安裝前，請先備份計畫。'
+                    : '示範與個人資料分開儲存在此瀏覽器。清除網站資料會刪除這兩份計畫。',
                 )}
           </p>
           {demo && (
@@ -282,7 +289,9 @@ export function SettingsPage() {
               '專為國立臺灣大學學生打造的非官方學習計畫表。',
             )}
           </p>
-          {portable ? (
+          {android ? (
+            <p>{t('Android app · Saved on this device', 'Android 版 · 僅儲存於此裝置')}</p>
+          ) : portable ? (
             <p>{t('Standalone copy · Saved on this device', '單機版 · 僅儲存於此裝置')}</p>
           ) : installed ? (
             <p>{t('Installed on this device', '已安裝於此裝置')}</p>

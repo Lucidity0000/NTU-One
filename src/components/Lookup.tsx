@@ -47,7 +47,8 @@ export function SearchDialog() {
     run: () => navigate('course', c.id),
   }))
   const tasks: Result[] = board.tasks
-    .toSorted(taskSort)
+    .slice()
+    .sort(taskSort)
     .map((task) => ({
       key: task.id,
       name: title(task),

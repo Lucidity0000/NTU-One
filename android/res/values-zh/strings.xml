@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NTU COOL 學習助手</string>
+    <string name="missing_webview">請啟用或更新 Android System WebView 或 Chrome，然後重新開啟 NTU COOL 學習助手。</string>
+    <string name="retry">重試</string>
+    <string name="open_portal">開啟 NTU COOL</string>
+    <string name="no_browser">找不到可開啟此連結的應用程式。</string>
+    <string name="no_picker">無法開啟裝置的檔案選擇器。</string>
+    <string name="save_failed">無法儲存檔案。請選擇其他位置，再試一次。</string>
+    <string name="file_saved">已儲存檔案</string>
+    <string name="choose_document">請從檔案中選擇行事曆或計畫備份。</string>
+</resources>

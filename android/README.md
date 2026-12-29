@@ -1,0 +1,49 @@
+# NTU COOL Companion for Android
+
+## Install
+
+1. Download **NTU-COOL.apk** on Android 8.0 or later. Use an up-to-date Android System WebView or Chrome.
+2. Open the APK in Downloads and tap **Install**. If Android asks for permission to install from this source, you can allow it for that browser or file manager and turn it off afterward. Keep Google Play Protect enabled.
+3. Open **NTU COOL Companion**. It starts with sample classes. Tap the avatar and choose **Use personal planner** or **Import calendar**. The avatar menu also switches between English and 繁體中文.
+
+The APK is an independent, locally signed build for direct installation. It includes the planner, its fonts and artwork, and a calendar importer. It requests no Android permissions and works without a server or internet connection. University links and sign-in open outside the planner. Submit assignments and check official grades at [NTU COOL](https://cool.ntu.edu.tw/). This edition does not automatically sync a university account.
+
+## Keep your data
+
+Use **Settings → Planner backup → Download backup** in the personal planner before uninstalling, clearing app data or changing devices. The JSON backup includes your private notes and grades. Move it privately to your new device. Select **Use personal planner → Settings → Restore backup** and review the item counts before confirming. Restoring replaces existing personal planner data.
+
+The Android app and the web app have separate storage. You can use the same backup to move between them. The calendar export is a separate `.ics` file and omits private notes and grades. Updated `.ics` files from NTU COOL can refresh deadlines when you import them again.
+
+## 安裝與匯入
+
+在 Android 8.0 以上的手機下載並開啟 **NTU-COOL.apk**，點選「安裝」。如果系統要求授權，可以只允許目前使用的瀏覽器或檔案管理員安裝應用程式，完成後再關閉此權限。請將 Android System WebView 或 Chrome 更新至最新版本。
+
+點選右上角頭像即可切換「繁體中文」、選擇「使用個人計畫」或「匯入行事曆」。此為非官方離線版，不會自動同步校方帳號。請在 [NTU COOL](https://cool.ntu.edu.tw/) 繳交作業及確認正式成績。
+
+網頁版與 Android 版資料分開儲存。若要移轉資料，請在個人計畫中開啟「設定 → 計畫備份 → 下載備份」。在另一個裝置或版本選擇「還原備份」。備份檔包含筆記與成績，請妥善保管。還原會取代原有的個人計畫。解除安裝前請先備份。
+
+## Build and verify
+
+The app ID is `app.ntucool.companion`. Version 1.0.0 targets Android 16 (API 36) with a minimum of API 26. The package uses Android's WebView to display a dedicated local build of the planner. There are no ABI-specific libraries. The native activity handles Back, system bars, cutouts, the keyboard, approved external links and Android's document picker. Native code gives only the packaged web origin an export message port. The package declares no internet or storage permissions.
+
+Use Node.js 24 with npm, JDK 21, Python 3.10+, Bash 4+, zip, unzip, sha256sum and an Android SDK with the Android 36 platform and build tools 36.0.0. Set `ANDROID_HOME` to the SDK directory. From the project root, run
+
+```sh
+npm ci
+npm run apk
+(cd release && sha256sum -c NTU-COOL.apk.sha256)
+```
+
+The build checks signing, alignment, package identity, launch activity, API levels, permissions, archive integrity and offline resources. The resulting files are `release/NTU-COOL.apk` and `release/NTU-COOL.apk.sha256`.
+
+On the first build, the script creates a private signing identity under `android/signing/` or an explicit `NTU_SIGNING_DIR`. Both the key and its password file are required for future releases. Keep them private, back them up securely, and leave them out of source archives. A fresh source checkout generates a different signer. Android accepts in-place updates only when the application ID and signing identity match. Increase the version code in `AndroidManifest.xml` for new releases.
+
+The optional package UI test uses Playwright Chromium or `CHROMIUM_PATH`. The test reads the APK directly and checks both languages, offline startup, calendar files, task notes, reload and export messaging. To install on a connected test device, use Android SDK Platform-Tools.
+
+```sh
+node android/check-assets.mjs
+adb install -r release/NTU-COOL.apk
+adb shell am start -W -n app.ntucool.companion/.PlannerActivity
+```
+
+On the device, check that the dashboard loads offline, Back dismisses a dialog first, and the Android document picker opens for imports and exports. Reopen the app and confirm the planner retains changes.

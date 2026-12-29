@@ -15,6 +15,7 @@ import type {
 } from './lib/model'
 import { dayOf, taipeiTime } from './lib/time'
 import { sampleBoard } from './lib/sample'
+import { android } from './lib/android'
 
 const pages: Page[] = [
   'dashboard',
@@ -66,7 +67,7 @@ function clearAccounts(except?: string) {
 }
 function initProfile(): Profile {
   const p = read<Profile>('localStorage', 'profile', () => ({
-    language: 'en',
+    language: android && navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en',
     name: '',
     workspace: 'demo',
   }))
@@ -93,7 +94,9 @@ export function useStudentApp() {
   const [lastSync, setLastSync] = useState('')
   const [syncing, setSyncing] = useState(false)
   const [syncIssue, setSyncIssue] = useState<'partial' | 'failed' | ''>('')
-  const [installed, setInstalled] = useState(() => window.matchMedia('(display-mode: standalone)').matches)
+  const [installed, setInstalled] = useState(
+    () => android || window.matchMedia('(display-mode: standalone)').matches,
+  )
   const [installEvent, setInstallEvent] = useState<InstallPrompt>()
   const [online, setOnline] = useState(navigator.onLine)
   const syncGeneration = useRef(0)
@@ -321,7 +324,7 @@ export function useStudentApp() {
   )
   const startup = useRef({ sync, t })
   useEffect(() => {
-    if (window.__coolAssets) return
+    if (android || window.__coolAssets) return
     const controller = new AbortController()
     const auth = new URLSearchParams(location.search).get('auth')
     const { sync, t } = startup.current

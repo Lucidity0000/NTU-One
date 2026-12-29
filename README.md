@@ -32,6 +32,8 @@ Use [NTU COOL](https://cool.ntu.edu.tw/) for submissions, course materials and o
 
 ## Choose how to run it
 
+**Android APK.** Install `release/NTU-COOL.apk` on Android 8.0 or newer with a current WebView. This offline edition saves personal data on-device. See the [Android guide](android/README.md) for installation, backup transfer, signing and build instructions.
+
 **Install on a phone or desktop.** Open the hosted app over HTTPS in its own browser tab. In Safari on iPhone or iPad, choose **Share → Add to Home Screen**. In Chrome or Edge, use **Install app** or **Add to Home screen** where supported. After the first successful online visit, the installed web app caches its static files for offline planning. Accessing university pages and refreshing a connected account require internet access.
 
 **Use the standalone file.** Open `release/NTU-COOL.html` from the download in a modern desktop browser. It contains its own artwork, fonts, code and calendar importer. It supports local planning and backups. Installation and university sign-in require the hosted version. Some browsers or managed devices restrict local HTML or its storage. If that happens, use the prebuilt server below.

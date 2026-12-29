@@ -15,7 +15,8 @@
     "preview": "node server/start.mjs",
     "test": "node --experimental-strip-types --test --test-isolation=none tests/*.test.*",
     "test:e2e": "playwright test",
-    "check": "npm test && npm run portable && npm run test:e2e"
+    "check": "npm test && npm run portable && npm run test:e2e",
+    "apk": "bash android/build.sh"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^6.0.1",

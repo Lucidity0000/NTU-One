@@ -11,3 +11,10 @@ test-results
 coverage
 .DS_Store
 release/
+android/build/
+android/signing/
+*.jks
+*.p12
+*.keystore
+*.apk
+*.idsig

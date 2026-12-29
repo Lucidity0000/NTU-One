@@ -190,7 +190,10 @@ function TodaySchedule() {
 
 export function Home() {
   const { t, board, navigate, open } = useApp()
-  const courses = board.courses.toSorted((a, b) => Number(b.pinned) - Number(a.pinned)).slice(0, 3)
+  const courses = board.courses
+    .slice()
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned))
+    .slice(0, 3)
   const tasks = board.tasks.filter((task) => !task.done).sort(taskSort)
   const posts = board.announcements.slice(0, 4)
   return (

@@ -23,7 +23,7 @@ const notices = packages.map((pkg) => {
   )
 })
 writeFileSync(
-  'dist/notices.txt',
+  (process.env.NOTICES_DIR || 'dist') + '/notices.txt',
   'NTU COOL Companion\nThird-party software and fonts\n\nThe source for ical.js is available under MPL 2.0 at https://github.com/kewisch/ical.js and in the versioned npm package below.\n\n' +
     notices.join('\n\n--------------------\n\n') +
     '\n',

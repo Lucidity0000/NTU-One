@@ -73,8 +73,8 @@ export function ImportCalendar() {
     if (!importPersonal(merged)) {
       setError(
         t(
-          'Could not save this calendar. Check browser storage or try a smaller file.',
-          '無法儲存行事曆。請檢查瀏覽器的儲存空間，或選擇較小的檔案。',
+          'Could not save this calendar. Check available storage or try a smaller file.',
+          '無法儲存行事曆。請檢查可用儲存空間，或選擇較小的檔案。',
         ),
       )
       return
