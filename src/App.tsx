@@ -81,7 +81,12 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
           >
             <Icon size={20} />
             {pageTitle(page)}
-            {page === 'assignments' && todo > 0 && <span className="count">{todo}</span>}
+            {page === 'assignments' && todo > 0 && (
+              <span className="count" title={String(todo)}>
+                <span aria-hidden="true">{todo > 99 ? '99+' : todo}</span>
+                <span className="sr-only">{todo}</span>
+              </span>
+            )}
           </button>
         ))}
       </nav>

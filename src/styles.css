@@ -386,6 +386,7 @@ p {
 }
 .nav-item .count {
   margin-left: auto;
+  flex-shrink: 0;
 }
 .favorites,
 .side-bottom {
@@ -1104,6 +1105,19 @@ main {
 @media (min-width: 1650px) {
   :root {
     font-size: 16px;
+  }
+}
+@media (min-width: 1100px) and (max-width: 1439px) {
+  .sidebar .side-nav .nav-item {
+    padding-inline: 12px 8px;
+    gap: 5px;
+  }
+  .sidebar .side-nav .nav-item svg {
+    margin-right: 5px;
+  }
+  .sidebar .nav-item .count {
+    padding-inline: 4px;
+    font-size: 0.77rem;
   }
 }
 @media (max-width: 1199px) {

@@ -114,3 +114,45 @@ test('mobile menus, dialogs and forms remain usable by keyboard and assistive te
   }
   expect(issues).toEqual([])
 })
+
+test('the active assignment label and count fit narrow desktop sidebars with a long task list', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const tasks = Array.from({ length: 120 }, (_, i) => ({
+      id: 'task-' + i,
+      title: 'Task ' + i,
+      body: '',
+      courseId: '',
+      due: '',
+      done: false,
+    }))
+    localStorage.setItem(
+      'cool-v1:profile',
+      JSON.stringify({ workspace: 'personal', language: 'en', name: '' }),
+    )
+    localStorage.setItem(
+      'cool-v1:personal',
+      JSON.stringify({ courses: [], events: [], announcements: [], grades: [], tasks }),
+    )
+  })
+  await page.goto('/#/assignments')
+  const selected = page.locator('.side-nav [aria-current=page]')
+  await expect(selected).toHaveAccessibleName('Assignments 120')
+  await expect(selected.locator('.count [aria-hidden]')).toHaveText('99+')
+  await page.evaluate(() => document.fonts.ready)
+  for (const width of [1100, 1199, 1200, 1280, 1350, 1439, 1440, 1650]) {
+    await page.setViewportSize({ width, height: 540 })
+    const layout = await selected.evaluate((button) => {
+      const pill = button.querySelector('.count')
+      return {
+        fits: button.scrollWidth - button.clientWidth <= 2,
+        margin: button.getBoundingClientRect().right - pill.getBoundingClientRect().right,
+        count: pill.scrollWidth - pill.clientWidth <= 1,
+      }
+    })
+    expect(layout.fits, String(width)).toBe(true)
+    expect(layout.margin, String(width)).toBeGreaterThanOrEqual(6)
+    expect(layout.count, String(width)).toBe(true)
+  }
+})
