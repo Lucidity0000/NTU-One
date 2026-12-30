@@ -100,6 +100,7 @@ final class Mailbox {
     }
 
     void signOut() {
+        pausedAt = 0;
         a.shell.removeCallbacks(expire);
         if (confirmation != null) {
             confirmation.dismiss();

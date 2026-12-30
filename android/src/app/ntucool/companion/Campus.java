@@ -69,7 +69,9 @@ final class Campus {
         LinearLayout bar = a.add(box, a.row());
         FrameLayout mark = a.add(bar, a.round(new FrameLayout(a), bg, 11, 0), 36, 36);
         a.place(mark, a.icon(glyph, accent), 21, 21, Gravity.CENTER, 0, 0);
-        a.fill(bar, new View(a));
+        // An empty View with WRAP_CONTENT height can consume the full viewport when
+        // ScrollView measures its children again after an inset or font-size change.
+        a.add(bar, new View(a), 0, 1, 1);
         a.add(bar, a.icon("ChevronRight", MUTED), 16, 16);
         a.space(box, 9);
         a.add(box, a.text(label, a.typeSize(16), 735, INK));
