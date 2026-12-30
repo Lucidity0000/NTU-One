@@ -15,7 +15,8 @@ import org.json.JSONObject;
 
 /** Native entry points, account choice and the narrow handoff into the offline planner. */
 final class Campus {
-    static final int REQUEST = 827;
+    // Keep only which service to retry. Never put a sign-in URL or form in saved state.
+    private static final int OPEN_COOL = 827, OPEN_MAIL = 828, CLEAR_SESSIONS = 829;
     static final int TEAL = 0xff087565, MINT = 0xffdef7f1;
     private final StudentActivity a;
 
@@ -53,7 +54,9 @@ final class Campus {
             return;
         }
         a.closeSheet();
-        a.startActivityForResult(CampusActivity.intent(a, url, a.zh, provider(), true), REQUEST);
+        a.startActivityForResult(
+                CampusActivity.intent(a, url, a.zh, provider(), true),
+                CampusUrls.mail(url) ? OPEN_MAIL : OPEN_COOL);
     }
 
     private void tile(
@@ -214,19 +217,78 @@ final class Campus {
                         "登出原生信箱並移除 App 內的臺大網站 Cookie 和網站資料。個人計畫與伺服器上的郵件會保留。"),
                 t("Clear sign-ins", "清除登入紀錄"),
                 true,
-                () -> {
-                    a.mailbox.signOut();
-                    a.startActivityForResult(CampusActivity.erase(a, a.zh), REQUEST);
-                });
+                this::clearSessions);
     }
 
-    void result(int code, Intent result) {
-        if (code != Activity.RESULT_OK || result == null) return;
-        if (result.getBooleanExtra("cleared", false)) {
-            a.mailbox.signOut();
-            a.render(true);
-            a.toast(t("Sign-ins cleared on this device.", "已清除此裝置上的登入紀錄。"));
-        } else if (result.hasExtra("feed")) {
+    private void clearSessions() {
+        a.closeSheet();
+        a.mailbox.signOut();
+        // Remove messages from the visible hierarchy even if the web process never returns.
+        a.render(true);
+        a.startActivityForResult(CampusActivity.erase(a, a.zh), CLEAR_SESSIONS);
+    }
+
+    boolean handleResult(int request, int code, Intent data) {
+        if (request == CLEAR_SESSIONS) {
+            if (code == Activity.RESULT_OK
+                    && data != null
+                    && data.getBooleanExtra("cleared", false))
+                a.toast(t("Sign-ins cleared on this device.", "已清除此裝置上的登入紀錄。"));
+            else interrupted(request);
+            return true;
+        }
+        if (request != OPEN_COOL && request != OPEN_MAIL) return false;
+        if (code != Activity.RESULT_OK) interrupted(request);
+        else if (data != null) handoff(data);
+        return true;
+    }
+
+    // This screen lives in the native activity, so it also works if Android closes :campus.
+    private void interrupted(int request) {
+        if (a.isFinishing() || a.isDestroyed()) return;
+        boolean erase = request == CLEAR_SESSIONS, mail = request == OPEN_MAIL;
+        String heading =
+                erase
+                        ? t("Check website sign-ins", "請確認網頁登入狀態")
+                        : t("University page closed", "校方網頁已關閉");
+        String note =
+                erase
+                        ? t(
+                                "Native mail signed out. The app couldn’t confirm that the website"
+                                    + " sign-ins were cleared. Please try again.",
+                                "原生信箱已登出，但無法確認網頁登入紀錄是否已清除。請再試一次。")
+                        : t(
+                                "The page closed unexpectedly. If this happens again, update"
+                                    + " Android System WebView or Chrome on your device.",
+                                "網頁意外關閉。若再次發生，請更新裝置上的 Android System WebView 或 Chrome。");
+        LinearLayout content = a.sheet(heading);
+        a.add(content, a.note(note));
+        a.space(content, 16);
+        String retry =
+                erase
+                        ? t("Clear website sign-ins", "清除網頁登入紀錄")
+                        : mail
+                                ? t("Retry Webmail", "重新開啟網頁信箱")
+                                : t("Retry NTU COOL", "重新開啟 NTU COOL");
+        a.add(
+                content,
+                a.button(
+                        retry,
+                        true,
+                        () -> {
+                            if (erase) clearSessions();
+                            else open(mail ? mailUrl() : CampusUrls.SSO);
+                        }));
+        if (!erase && provider() != 2) {
+            a.space(content, 8);
+            a.add(content, a.button(t("Open native mail", "使用原生信箱"), false, () -> a.go(MAIL)));
+        }
+        a.space(content, 6);
+        a.add(content, a.linkButton(t("Close", "關閉"), a::closeSheet));
+    }
+
+    private void handoff(Intent result) {
+        if (result.hasExtra("feed")) {
             String url = result.getStringExtra("feed");
             if (CampusUrls.feed(url)) a.files.feed(url);
         } else if (result.getBooleanExtra("nativeMail", false)) {

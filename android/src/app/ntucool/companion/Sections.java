@@ -216,7 +216,7 @@ final class Sections {
         a.space(a.main, 18);
         a.add(
                 a.main,
-                a.note(t("Independent Android app · Version 1.2.1", "非官方 Android 版 · 1.2.1")));
+                a.note(t("Independent Android app · Version 1.2.2", "非官方 Android 版 · 1.2.2")));
     }
 
     void help() {

@@ -161,8 +161,7 @@ public final class StudentActivity extends Design {
     @Override
     protected void onActivityResult(int req, int result, Intent data) {
         super.onActivityResult(req, result, data);
-        if (req == Campus.REQUEST) campus.result(result, data);
-        else files.result(req, result, data);
+        if (!campus.handleResult(req, result, data)) files.result(req, result, data);
     }
 
     @Override

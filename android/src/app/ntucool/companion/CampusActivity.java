@@ -378,7 +378,7 @@ public final class CampusActivity extends Design {
     }
 
     private void closePortal() {
-        if (!clearing) finish();
+        if (!clearing) complete(null);
     }
 
     private boolean offerFeed(String raw) {
@@ -800,10 +800,7 @@ public final class CampusActivity extends Design {
                             complete(new Intent().putExtra("cleared", true));
                     });
         } catch (RuntimeException | LinkageError unavailable) {
-            toast(
-                    t(
-                            "Couldn’t clear website sign-ins. Update WebView and try again.",
-                            "無法清除網站登入紀錄，請更新 WebView 後重試。"));
+            // The native caller distinguishes an interrupted clear from a confirmed one.
             finish();
         }
     }

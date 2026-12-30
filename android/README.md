@@ -7,7 +7,7 @@
 3. Tap **NTU Webmail** on Home for the university’s sign-in page. Use **Mail → Mailbox type** to change the default from student ID to a name-based account or Exchange. You can switch between COOL and Webmail at the top of either page. Each service may ask you to sign in separately.
 4. For a native inbox, choose **Mail → Sign in to native mail**. The direct mail option supports the university’s student ID and name-based Webmail accounts. Exchange uses the in-app website. Tap the profile picture to change language or open Settings.
 
-This is an independent Android app. It requests Internet access. The native planner and the native mail client run without a browser. The official university websites run inside a separate Android System WebView screen. Keep WebView up to date. The app never sends a sign-in to an external browser. NTU controls sign-in requirements, additional verification and session expiration.
+This is an independent Android app. It requests Internet access. The native planner and the native mail client run without a browser. The official university websites run inside a separate Android System WebView screen. Keep WebView up to date. If a university page closes unexpectedly, you can retry from the recovery screen. The app does not resubmit a form or message automatically. The app never sends a sign-in to an external browser. NTU controls sign-in requirements, additional verification and session expiration.
 
 ## Sign-in and privacy
 
@@ -31,7 +31,7 @@ On a new installation the planner starts empty. If you see sample classes, tap t
 ## 安裝與登入
 
 1. 在 Android 8.0 以上的裝置開啟 **NTU-COOL.apk**，點選「安裝」或「更新」。請直接更新以保留原有資料。若系統要求授權，可暫時允許目前的檔案管理員安裝應用程式。
-2. 在首頁點選 **NTU COOL** 即可在 App 內進入臺大單一登入頁面。點選 **NTU Webmail** 即可開啟臺大網頁信箱。可使用上方頁籤切換服務，按「×」返回計畫。兩項服務可能需要分別登入。校方網頁需要最新的 Android System WebView，App 不會另開瀏覽器登入。
+2. 在首頁點選 **NTU COOL** 即可在 App 內進入臺大單一登入頁面。點選 **NTU Webmail** 即可開啟臺大網頁信箱。可使用上方頁籤切換服務，按「×」返回計畫。兩項服務可能需要分別登入。校方網頁需要最新的 Android System WebView，App 不會另開瀏覽器登入。若網頁意外關閉，可在提示畫面重新開啟。App 不會自動重送表單或信件。
 3. 點選 **信箱 → 信箱類型** 可切換學號信箱、醫院員工與非學號校友信箱，或 Exchange。學號與非學號的 Webmail 帳號也可選擇 **登入原生信箱**。Exchange 請在 App 內使用網頁信箱。
 4. 點選右上角頭像可以切換語言、開啟個人計畫或設定。此為非官方 App，請在校方登入頁確認網域。校方決定驗證方式與登入效期，請勿向他人提供密碼或驗證碼。
 
@@ -41,7 +41,7 @@ On a new installation the planner starts empty. If you see sample classes, tap t
 
 ## Build and verify
 
-The app ID is `app.ntucool.companion`. Version 1.2.1 (code 4) targets Android 16 (API 36) with a minimum of API 26. The launcher is StudentActivity. It uses standard Android views and the Android document picker, with no ABI-specific libraries, storage permissions or companion server. The non-exported CampusActivity hosts NTU pages in a separate process. On Android 9 and newer it uses a dedicated WebView data directory. The non-exported PlannerActivity is retained for upgrades from 1.0 so students can retrieve a backup from the original WebView storage.
+The app ID is `app.ntucool.companion`. Version 1.2.2 (code 5) targets Android 16 (API 36) with a minimum of API 26. The launcher is StudentActivity. It uses standard Android views and the Android document picker, with no ABI-specific libraries, storage permissions or companion server. The non-exported CampusActivity hosts NTU pages in a separate process. On Android 9 and newer it uses a dedicated WebView data directory. The non-exported PlannerActivity is retained for upgrades from 1.0 so students can retrieve a backup from the original WebView storage.
 
 Calendar imports support up to 2 MB and 2,000 items. Weekly, daily and common monthly and annual repeats are expanded across the past year and next two years. Unsupported entries are reported at preview. The JSON backup limit is 16 MB. Time-zone identifiers use the device IANA database. The native UI uses the same sample courses, campus image, icons and covers as the web edition. The included DM Sans TTF is the Latin variable-weight file from @fontsource-variable/dm-sans, decompressed with fontTools. Its license accompanies the font.
 
