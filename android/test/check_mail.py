@@ -28,14 +28,17 @@ def fixture(ordinal):
     mail["To"] = "fixture@example.org"
     mail["Message-ID"] = f"<test-{ordinal}@example.org>"
     mail["Date"] = "Tue, 29 Dec 2026 17:12:00 +0800"
-    mail["Subject"] = "台大課程" if ordinal == 2 else "First"
+    mail["Subject"] = "台大課程" if ordinal == 17 else f"Notice {ordinal}"
     mail.set_content("第一行\n.Thank you!\n", cte="base64")
     mail.add_alternative('<p>Calendar</p><img src="https://example.invalid/pixel">',subtype="html")
     mail.add_attachment(b"not displayed",maintype="application",subtype="octet-stream",filename="private.bin")
     return mail.as_bytes()
 
 
-messages = {1:fixture(1),2:fixture(2)}
+# More than one batch. Message 16 advertises a body too large to preview.
+messages = {i: fixture(i) for i in range(1, 18)}
+sizes = {i: len(data) for i, data in messages.items()}
+sizes[16] = 8 * 1024 * 1024
 received = []
 reads = []
 errors = []
@@ -85,13 +88,13 @@ class Service(socketserver.StreamRequestHandler):
                 self.line("+OK")
                 return
             elif admitted and cmd in ("STAT","NOOP"):
-                self.line("+OK 2 3500")
+                self.line(f"+OK {len(messages)} {sum(sizes.values())}")
             elif admitted and cmd in ("TOP","RETR","LIST"):
                 i = int(args[0])
                 data = messages[i]
                 reads.append((cmd,i))
                 if cmd == "LIST":
-                    self.line(f"+OK {i} {len(data)}")
+                    self.line(f"+OK {i} {sizes[i]}")
                 else:
                     if cmd == "TOP":
                         assert args[1] == "0"
@@ -113,7 +116,9 @@ class Service(socketserver.StreamRequestHandler):
                 assert args[-2:] == [b"fixture",b"test-only"]
                 admitted = True
                 self.line("235 2.7.0 OK")
-            elif admitted and cmd in ("MAIL","RCPT"):
+            elif admitted and cmd == "RCPT" and "rejected@example.org" in raw.decode():
+                self.line("550 unknown test recipient")
+            elif admitted and cmd in ("MAIL","RCPT","RSET"):
                 self.line("250 OK")
             elif admitted and cmd == "DATA":
                 self.line("354 ready")
@@ -176,7 +181,8 @@ with tempfile.TemporaryDirectory() as root:
         assert len(received)==1
         reply=received[0]
         assert reply["From"]=="fixture@ntu.edu.tw" and reply["To"]=="office@example.org"
-        assert reply["Subject"]=="Re: 台大課程" and reply["In-Reply-To"]=="<test-2@example.org>"
+        assert reply["Subject"]=="Re: 台大課程" and reply["In-Reply-To"]=="<test-17@example.org>"
         assert ".hello" in reply.get_content() and "謝謝" in reply.get_content()
-        assert [i for cmd,i in reads if cmd=="RETR"] == [2], reads
-        print("PASS  only requested content fetched, no deletion, one confirmed delivery to the test server")
+        assert [i for cmd,i in reads if cmd=="RETR"] == [17], reads
+        assert ("LIST",16) in reads and ("RETR",16) not in reads
+        print("PASS  only selected content fetched, oversized body skipped, no deletion, one test delivery")

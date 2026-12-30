@@ -95,6 +95,16 @@ final class MailClientTest {
                                 Session.getInstance(new Properties()),
                                 new ByteArrayInputStream(raw.getBytes(StandardCharsets.UTF_8))));
         check(body.plain.isEmpty() && body.html.contains("<b>Sample</b>"));
+        String traditional =
+                "Subject: =?Big5?B?vdK1e7Nxqr4=?=\r\n"
+                        + "Content-Type: text/plain; charset=Big5\r\n"
+                        + "Content-Transfer-Encoding: base64\r\n\r\nqfqk0aRXvdI=\r\n";
+        MimeMessage notice =
+                new MimeMessage(
+                        Session.getInstance(new Properties()),
+                        new ByteArrayInputStream(traditional.getBytes(StandardCharsets.US_ASCII)));
+        equal("課程通知", MailClient.header(notice, 5).subject);
+        equal("明天上課", MailClient.body(notice).plain);
         String big = "Content-Type: text/plain\r\n\r\n" + "x".repeat(175000);
         body =
                 MailClient.body(
@@ -109,8 +119,8 @@ final class MailClientTest {
         } catch (IOException expected) {
         }
         System.out.println(
-                "PASS  mail validation, recipient checks, UTF-8, reply headers, HTML isolation,"
-                        + " size limits, logout");
+                "PASS  mail validation, recipient checks, Big5 and UTF-8, reply headers, HTML"
+                    + " isolation, size limits, logout");
     }
 
     public static void main(String[] args) throws Exception {
@@ -121,15 +131,25 @@ final class MailClientTest {
         check(MailClient.RECEIVE_PORT > 1024 && MailClient.SEND_PORT > 1024);
         try (MailClient student = new MailClient("fixture", "test-only".toCharArray(), 0)) {
             MailClient.Batch batch = student.recent(0);
-            equal(2, batch.total);
-            equal(2, batch.letters.size());
+            equal(17, batch.total);
+            equal(15, batch.letters.size());
+            for (int i = 0; i < 15; i++) equal(17 - i, batch.letters.get(i).number);
             MailClient.Letter newest = batch.letters.get(0);
-            equal(2, newest.number);
+            equal(17, newest.number);
             equal("台大課程", newest.subject);
             equal("Lab Team", newest.from);
             equal("team@example.org", newest.address);
             equal("office@example.org", newest.reply);
-            equal(1, student.recent(2).letters.size());
+            MailClient.Batch older = student.recent(batch.letters.get(14).number);
+            equal(2, older.letters.size());
+            equal(2, older.letters.get(0).number);
+            equal(1, older.letters.get(1).number);
+            check(student.recent(1).letters.isEmpty());
+            try {
+                student.read(batch.letters.get(1));
+                fail("Large message downloaded");
+            } catch (MailClient.Large expected) {
+            }
             MailClient.Body body = student.read(newest);
             equal("第一行\r\n.Thank you!", body.plain);
             check(body.attachments && body.html.contains("example.invalid"));
@@ -137,6 +157,11 @@ final class MailClientTest {
                 student.read(new MailClient.Letter(1, "wrong", "a", "x", "", "d", 0));
                 fail("Wrong message identity");
             } catch (MailClient.RefreshNeeded expected) {
+            }
+            try {
+                student.send("rejected@example.org", "Test", "Body", "");
+                fail("Server rejection reported as success");
+            } catch (javax.mail.SendFailedException expected) {
             }
             student.send("office@example.org", "Re: 台大課程", "Thanks!\r\n.hello\r\n謝謝", newest.id);
         }
@@ -157,6 +182,6 @@ final class MailClientTest {
         }
         System.out.println(
                 "PASS  isolated POP3S/SMTPS server, TLS verification, message order, pagination,"
-                        + " MIME, reply and rejected login");
+                        + " MIME, reply, rejected recipient and rejected login");
     }
 }
