@@ -2,7 +2,9 @@
 
 An independent Android app for National Taiwan University students. See your courses, grades, mail, and myNTU services in English or Traditional Chinese. NTU One is a student project and has no official affiliation with the university.
 
-**[Download NTU One 2.0.2 for Android](https://github.com/Lucidity0000/NTU-One/releases/download/v2.0.2/NTU-One-2.0.2.apk)** · [SHA-256 checksum](https://github.com/Lucidity0000/NTU-One/releases/download/v2.0.2/NTU-One-2.0.2.apk.sha256) · [All downloads](https://github.com/Lucidity0000/NTU-One/releases/latest)
+**[Download NTU One 2.0.2 for Android](https://raw.githubusercontent.com/Lucidity0000/NTU-One/f9ff31aeaa2c67a1ec5806267210de46063c127e/v2.0.2/NTU-One-2.0.2.apk)** · [SHA-256 checksum](https://raw.githubusercontent.com/Lucidity0000/NTU-One/f9ff31aeaa2c67a1ec5806267210de46063c127e/v2.0.2/NTU-One-2.0.2.apk.sha256) · [All downloads](https://github.com/Lucidity0000/NTU-One/releases/latest)
+
+The [downloads branch](https://github.com/Lucidity0000/NTU-One/tree/downloads/v2.0.2) contains the verified APK, both web packages and their checksums. GitHub source archives contain the code and tests.
 
 ## Android
 
@@ -16,7 +18,7 @@ Read the [Android guide](android/README.md) for mail setup, account privacy, gra
 
 ## Web planner · NTU COOL Companion
 
-The separate web edition supports planning on phones and computers. Both editions use Taipei time (UTC+8). For a local planner, download [the standalone HTML file](https://github.com/Lucidity0000/NTU-One/releases/download/v2.0.2/NTU-COOL.html). For a hosted installation, download [the prebuilt web server](https://github.com/Lucidity0000/NTU-One/releases/download/v2.0.2/NTU-COOL.zip).
+The separate web edition supports planning on phones and computers. Both editions use Taipei time (UTC+8). For a local planner, use **Save link as** on [the standalone HTML file](https://raw.githubusercontent.com/Lucidity0000/NTU-One/f9ff31aeaa2c67a1ec5806267210de46063c127e/v2.0.2/NTU-COOL.html). For a hosted installation, download [the prebuilt web server](https://raw.githubusercontent.com/Lucidity0000/NTU-One/f9ff31aeaa2c67a1ec5806267210de46063c127e/v2.0.2/NTU-COOL.zip).
 
 1. Open the web app. **Demo student** shows fictional courses, grades and announcements. Try the calendar, star a course, or search with **Ctrl+K** or **⌘K**.
 2. Open the avatar menu and choose **Use personal planner**. Add your courses, class times, tasks, notes and points. Set your display name in **Settings**.
