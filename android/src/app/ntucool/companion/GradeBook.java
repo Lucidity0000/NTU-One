@@ -120,7 +120,7 @@ final class GradeBook {
                     a.text(
                             t(
                                     "Choose a course to set category and item weights, add grades"
-                                        + " or try what-if scores.",
+                                            + " or try what-if scores.",
                                     "選擇課程後可設定類別和項目權重、新增成績或試算分數。"),
                             13,
                             510,
@@ -202,7 +202,7 @@ final class GradeBook {
                     a.text(
                             t(
                                     "Weights exceed the course or category limit. Adjust them to"
-                                        + " calculate an estimate.",
+                                            + " calculate an estimate.",
                                     "權重超過課程或類別的上限。請先調整權重再進行試算。"),
                             14,
                             650,
@@ -295,7 +295,7 @@ final class GradeBook {
                                 percent(plan.unassigned)
                                         + t(
                                                 " has no allocation. Check category totals and"
-                                                    + " missing points.",
+                                                        + " missing points.",
                                                 " 尚未分配，請檢查類別權重與各項滿分。"),
                                 13,
                                 620,
@@ -338,7 +338,7 @@ final class GradeBook {
                 a.note(
                         t(
                                 "Tap an item to adjust its share or estimate a missing score. Local"
-                                    + " estimates may differ from COOL.",
+                                        + " estimates may differ from COOL.",
                                 "點選項目即可調整佔比或試算未公布的成績。本機試算可能與 COOL 不同。")));
         if (course.optBoolean("gradeDropRules")) {
             a.space(a.main, 8);
@@ -347,13 +347,20 @@ final class GradeBook {
                     a.note(
                             t(
                                     "This course has drop rules. Exclude dropped scores in item"
-                                        + " settings when COOL does not mark them.",
+                                            + " settings when COOL does not mark them.",
                                     "此課程設有捨棄成績規則。若 COOL 未標示，請在項目設定中自行排除。")));
         }
         a.space(a.main, 14);
     }
 
     void course(JSONObject course, List<JSONObject> list) {
+        String cid = GradeRefresh.scope(course);
+        if (a.sync.active() && !cid.isEmpty()) {
+            LinearLayout row = a.add(a.main, a.row());
+            a.fill(row, a.text(a.sync.gradeMessage(cid), 12, 560, MUTED));
+            a.fit(row, a.linkButton(t("Refresh grades", "更新成績"), a.sync::refresh));
+            a.space(a.main, 5);
+        }
         GradeStats stats = GradeStats.of(list);
         GradePlan plan = new GradePlan(course, list);
         summary(course, plan, stats);
@@ -379,11 +386,17 @@ final class GradeBook {
                 row(rows, list.get(i), plan.items.get(GradePlan.key(list.get(i))), plan.valid());
             }
         }
-        if (!courseUrl(str(course, "url")).isEmpty()) official(course);
+        if (!cid.isEmpty() || !courseUrl(str(course, "url")).isEmpty()) official(course);
     }
 
     private void official(JSONObject course) {
-        String root = course == null ? PORTAL : courseUrl(str(course, "url"));
+        String cid = GradeRefresh.scope(course);
+        String root =
+                course == null
+                        ? PORTAL
+                        : cid.isEmpty()
+                                ? courseUrl(str(course, "url"))
+                                : PORTAL + "/courses/" + cid;
         a.space(a.main, 10);
         a.add(
                 a.main,

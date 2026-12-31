@@ -51,7 +51,15 @@ final class CoolRecords {
     private final MessageDigest digest;
     private int remaining = MAX_BYTES - 512;
 
-    private CoolRecords(Board target) throws JSONException {
+    private static String courseLink(JSONObject row) {
+        // Prefer the original Canvas ID even if the student changed or cleared the link.
+        String origin = str(row.optJSONObject("coolSync"), "course");
+        return NUMBER.matcher(origin).matches()
+                ? PORTAL + "/courses/" + origin
+                : CampusUrls.item(str(row, "url"));
+    }
+
+    private CoolRecords(Board target, String selected) throws JSONException {
         try {
             digest = MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException impossible) {
@@ -62,12 +70,15 @@ final class CoolRecords {
             for (JSONObject row : target.tables.get(group).values()) {
                 String id = str(row, "id");
                 if (!ids.add(id)) throw new JSONException("Duplicate planner ID");
-                // The course URL can be changed or cleared in the local editor.
-                String origin = str(row.optJSONObject("coolSync"), "course");
-                String url =
-                        "courses".equals(group) && NUMBER.matcher(origin).matches()
-                                ? PORTAL + "/courses/" + origin
-                                : CampusUrls.item(str(row, "url"));
+                boolean course = "courses".equals(group);
+                // Carry unrelated rows forward exactly. Do not let an edited URL on an
+                // unrelated course, task or score match a record in this refresh.
+                if (selected != null && !selected.equals(course ? id : str(row, "courseId"))) {
+                    staged.add(group, row);
+                    remaining -= bytes(row);
+                    continue;
+                }
+                String url = course ? courseLink(row) : CampusUrls.item(str(row, "url"));
                 if ("events".equals(group)) {
                     String event = str(row, "url");
                     if (event.startsWith(EVENT)
@@ -90,6 +101,17 @@ final class CoolRecords {
 
     /** Never partially mutate a user's planner if parsing or size validation fails. */
     static void merge(Board target, JSONObject payload) throws JSONException {
+        merge(target, payload, null);
+    }
+
+    /** Refresh grades in one existing course. A scoped response cannot add another course. */
+    static void mergeCourse(Board target, JSONObject payload, String cid) throws JSONException {
+        if (cid == null || !NUMBER.matcher(cid).matches())
+            throw new JSONException("Invalid course ID");
+        merge(target, payload, cid);
+    }
+
+    private static void merge(Board target, JSONObject payload, String cid) throws JSONException {
         if (payload == null) throw new JSONException("Missing COOL records");
         JSONArray courses = payload.getJSONArray("courses");
         JSONArray assignments = payload.getJSONArray("assignments");
@@ -99,7 +121,27 @@ final class CoolRecords {
                 || assignments.length() > 5000
                 || announcements.length() > 2000
                 || events.length() > 2000) throw new JSONException("Too many COOL records");
-        CoolRecords records = new CoolRecords(target);
+        String selected = null;
+        if (cid != null) {
+            if (courses.length() != 1 || events.length() != 0 || announcements.length() != 0)
+                throw new JSONException("Expected grades from one course");
+            JSONObject source = courses.getJSONObject(0);
+            if (!cid.equals(str(source, "id"))
+                    || source.optBoolean("access_restricted_by_date")
+                    || text(source, "name", 200).isEmpty())
+                throw new JSONException("Unexpected course");
+            String url = PORTAL + "/courses/" + cid;
+            for (JSONObject row : target.tables.get("courses").values()) {
+                if (!url.equals(courseLink(row))) continue;
+                if (selected != null) throw new JSONException("Ambiguous course");
+                selected = str(row, "id");
+            }
+            if (selected == null || selected.isEmpty()) throw new JSONException("Course missing");
+            for (int i = 0; i < assignments.length(); i++)
+                if (!cid.equals(str(assignments.getJSONObject(i), "course_id")))
+                    throw new JSONException("Unexpected assignment course");
+        }
+        CoolRecords records = new CoolRecords(target, selected);
         for (int i = 0; i < courses.length(); i++) records.course(courses.getJSONObject(i));
         for (int i = 0; i < assignments.length(); i++)
             records.assignment(assignments.getJSONObject(i));
@@ -208,6 +250,13 @@ final class CoolRecords {
                 double weight = GradeStats.number(group, "group_weight");
                 if (c.optBoolean("apply_assignment_group_weights") && weight <= 100)
                     put(entry, "weight", weight);
+                else if (!c.has("apply_assignment_group_weights")
+                        || c.optBoolean("apply_assignment_group_weights")
+                                && !group.has("group_weight")) {
+                    JSONObject prior = GradePlan.find(rec.row, "coolGroups", "cool-" + id);
+                    double saved = GradePlan.weight(prior);
+                    if (Double.isFinite(saved)) put(entry, "weight", saved);
+                }
                 groups.put(entry);
             }
             put(rec.row, "coolGroups", groups.length() > 0 ? groups : null);
@@ -215,7 +264,7 @@ final class CoolRecords {
         }
         String code = text(c, "course_code", 60);
         rec.field("title", title);
-        rec.field("code", code.isEmpty() ? cid : code);
+        if (!code.isEmpty() || !rec.row.has("code")) rec.field("code", code.isEmpty() ? cid : code);
         JSONArray people = c.optJSONArray("teachers");
         StringBuilder teachers = new StringBuilder();
         for (int i = 0; people != null && i < Math.min(people.length(), 12); i++) {
@@ -276,28 +325,37 @@ final class CoolRecords {
                                                 || "pending_review".equals(status))));
         if (!rec.row.has("done") || submitted) rec.field("done", submitted);
         double total = GradeStats.number(a, "points_possible");
+        // A row recovered from the student grade table can contain a newly posted
+        // score without repeating the assignment's denominator or category.
+        if (!a.has("points_possible")) total = GradeStats.possible(rec.row);
         boolean omitted =
                 a.optBoolean("omit_from_final_grade")
                         || (s != null && s.optBoolean("excused"))
                         || "not_graded".equals(str(a, "grading_type"));
         String group = str(a, "assignment_group_id");
         String category = NUMBER.matcher(group).matches() ? "cool-" + group : null;
+        if (!a.has("assignment_group_id") && rec.row.has("gradeGroup"))
+            category = str(rec.row, "gradeGroup");
         put(rec.row, "gradeGroup", category);
         put(rec.row, "gradeItem", true);
-        put(
-                rec.row,
-                "releasedPoints",
-                !(total >= 0.01) && GradeStats.released(a, s) ? s.optDouble("score") : null);
+        boolean reviewed =
+                a.has("submission")
+                        || a.optBoolean("muted")
+                        || a.optBoolean("hidden")
+                        || "not_graded".equals(str(a, "grading_type"));
+        boolean released = GradeStats.released(a, s);
+        if (reviewed)
+            put(
+                    rec.row,
+                    "releasedPoints",
+                    !(total >= 0.01) && released ? s.optDouble("score") : null);
         put(rec.row, "pointsPossible", Double.isFinite(total) ? total : null);
         put(rec.row, "omitted", omitted ? true : null);
         rec.save();
 
-        if (!(total >= 0.01) || !GradeStats.released(a, s)) {
+        if (!(total >= 0.01) || !released) {
             // Missing in a partially available response is not a withdrawal.
-            if (a.has("submission")
-                    || a.optBoolean("muted")
-                    || a.optBoolean("hidden")
-                    || "not_graded".equals(str(a, "grading_type"))) withdraw(url);
+            if (reviewed) withdraw(url);
             return;
         }
         Record grade = new Record("grades", "cool-grade-" + key, url);

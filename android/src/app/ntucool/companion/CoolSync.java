@@ -31,6 +31,9 @@ final class CoolSync {
     private boolean automatic, usedSavedLogin, renewing;
     private long started;
     private String lastFailure = "";
+    private final GradeRefresh grades = new GradeRefresh();
+    private String lastGradeCourse = "", gradeStatus = "", readingGrades = "";
+    private boolean foreground;
     private boolean running;
     private ProgressBar progress;
 
@@ -97,16 +100,49 @@ final class CoolSync {
     }
 
     void resume() {
+        foreground = true;
         visit.resume(SystemClock.elapsedRealtime());
         autoRefresh();
     }
 
     void pause() {
+        foreground = false;
         saved.pause();
         visit.pause(SystemClock.elapsedRealtime());
     }
 
+    private String selectedCourse() {
+        if (!active() || a.localReadError) return "";
+        String key =
+                GRADES.equals(a.page)
+                        ? a.courseFilter
+                        : SINGLE.equals(a.page) && GRADES.equals(a.filter) ? a.courseId : "";
+        if (key.isEmpty()) return "";
+        return GradeRefresh.scope(a.board.find(COURSES, key));
+    }
+
+    String gradeMessage(String course) {
+        return !course.isEmpty() && course.equals(lastGradeCourse) ? gradeStatus : "";
+    }
+
     void autoRefresh() {
+        // Opening a connected gradebook is an explicit request for this course, even
+        // when a complete global snapshot was just cached. Never run from a dialog.
+        String cid = selectedCourse();
+        if (!cid.isEmpty()
+                && !running
+                && !renewing
+                && foreground
+                && !needsLogin()
+                && !a.isFinishing()
+                && !a.isDestroyed()
+                && a.hasWindowFocus()
+                && a.dialog == null
+                && grades.due(
+                        a.prefs.getString("coolOwner", ""), cid, SystemClock.elapsedRealtime())) {
+            run(false, true, cid);
+            return;
+        }
         if (visit.claim(
                 active() && !a.localReadError,
                 ForegroundLogin.allowed(enabled(), needsLogin(), saved.available()),
@@ -300,7 +336,11 @@ final class CoolSync {
         }
         usedSavedLogin = ready && used && !failed;
         if (code != Activity.RESULT_OK) error("engine");
-        else if (ready) run(true, renewing && active() && !saved.pending());
+        else if (ready)
+            run(
+                    true,
+                    renewing && active() && !saved.pending(),
+                    saved.pending() ? "" : selectedCourse());
         renewing = false;
         return true;
     }
@@ -310,9 +350,12 @@ final class CoolSync {
             account();
             return;
         }
-        if (running) return;
+        if (running) {
+            a.toast(t("COOL is updating…", "正在更新 COOL…"));
+            return;
+        }
         if (needsLogin()) login();
-        else run(false);
+        else run(false, false, selectedCourse());
     }
 
     private void run(boolean afterLogin) {
@@ -320,7 +363,12 @@ final class CoolSync {
     }
 
     private void run(boolean afterLogin, boolean auto) {
+        run(afterLogin, auto, "");
+    }
+
+    private void run(boolean afterLogin, boolean auto, String cid) {
         if (running) return;
+        final boolean scoped = !cid.isEmpty();
         visit.consumed();
         automatic = auto;
         started = SystemClock.elapsedRealtime();
@@ -329,8 +377,13 @@ final class CoolSync {
         final int seq = ++sequence;
         final String owner = a.prefs.getString("coolOwner", "");
         final String snapshot = a.prefs.getString(SCHOOL, null);
+        readingGrades = cid;
+        if (scoped) {
+            lastGradeCourse = cid;
+            gradeStatus = "";
+        }
         if (progress != null) progress.setVisibility(View.VISIBLE);
-        boolean modal = afterLogin && !auto;
+        boolean modal = afterLogin && !auto && !scoped;
         if (modal) {
             LinearLayout p = a.sheet(t("Loading your courses", "正在載入課程"));
             a.add(p, new ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal), MATCH, 6)
@@ -357,7 +410,11 @@ final class CoolSync {
         worker.execute(
                 () -> {
                     try (InputStream in =
-                            a.getContentResolver().openInputStream(CoolProvider.active(owner))) {
+                            a.getContentResolver()
+                                    .openInputStream(
+                                            scoped
+                                                    ? CoolProvider.course(owner, cid)
+                                                    : CoolProvider.active(owner))) {
                         JSONObject payload = new JSONObject(Board.text(in, CoolApi.LIMIT));
                         if (payload.has("error")) {
                             String reason = payload.getString("error");
@@ -373,7 +430,9 @@ final class CoolSync {
                             return;
                         }
                         Board next = snapshot == null ? new Board() : Board.read(snapshot, false);
-                        CoolRecords.merge(next, payload);
+                        if (scoped) CoolRecords.mergeCourse(next, payload, cid);
+                        else CoolRecords.merge(next, payload);
+                        final int scores = scoped ? GradeRefresh.scores(payload) : 0;
                         String data = next.json(false);
                         String display = payload.getString("name");
                         boolean partial = payload.getBoolean("partial");
@@ -387,7 +446,12 @@ final class CoolSync {
                                                             || a.dialog != null
                                                             || MAIL.equals(a.page))) {
                                         if (afterLogin && saved.pending()) saved.forget();
-                                        if (auto && active() && enabled()) {
+                                        if (scoped
+                                                && active()
+                                                && a.dialog == null
+                                                && cid.equals(selectedCourse())) {
+                                            a.shell.post(this::autoRefresh);
+                                        } else if (!scoped && auto && active() && enabled()) {
                                             // A later draw or focus change can retry once the
                                             // planner is safe to update.
                                             visit.request();
@@ -400,8 +464,41 @@ final class CoolSync {
                                                             "計畫已變更，請下拉重新整理。"));
                                         return;
                                     }
+                                    if (scoped) {
+                                        if (!owner.equals(a.prefs.getString("coolOwner", "")))
+                                            return;
+                                        a.prefs
+                                                .edit()
+                                                .remove(NEEDS_LOGIN)
+                                                .putString(SCHOOL, data)
+                                                .apply();
+                                        if (afterLogin && usedSavedLogin) saved.verified(id, true);
+                                        a.board = next;
+                                        grades.mark(owner, cid, SystemClock.elapsedRealtime());
+                                        gradeStatus =
+                                                scores == 0
+                                                        ? t(
+                                                                "No released scores returned. Check"
+                                                                        + " the course grades page"
+                                                                        + " below.",
+                                                                "未取得已公布的分數，請查看下方的課程成績頁。")
+                                                        : t(
+                                                                scores == 1
+                                                                        ? "1 score from COOL"
+                                                                        : scores
+                                                                                + " scores from"
+                                                                                + " COOL",
+                                                                "取得 " + scores + " 筆 COOL 成績");
+                                        if (partial)
+                                            gradeStatus =
+                                                    t("Partial update · ", "部分更新 · ") + gradeStatus;
+                                        NextWidget.changed(a);
+                                        a.render(true);
+                                        return;
+                                    }
                                     boolean first = !active();
                                     lastFailure = "";
+                                    lastGradeCourse = gradeStatus = "";
                                     a.prefs
                                             .edit()
                                             .remove(NEEDS_LOGIN)
@@ -448,7 +545,18 @@ final class CoolSync {
     private void fail(int seq, String message, boolean dialog) {
         a.runOnUiThread(
                 () -> {
+                    String failedCourse = readingGrades;
                     if (!finish(seq, dialog)) return;
+                    if (!failedCourse.isEmpty()) {
+                        grades.mark(
+                                a.prefs.getString("coolOwner", ""),
+                                failedCourse,
+                                SystemClock.elapsedRealtime());
+                        gradeStatus =
+                                t(
+                                        "Couldn’t refresh grades. Showing saved items.",
+                                        "無法更新成績，顯示已儲存的項目。");
+                    }
                     boolean expired = "signin".equals(message);
                     if ((dialog && saved.pending()) || "account".equals(message)) saved.forget();
                     if ((expired || "account".equals(message)) && exists()) {
@@ -474,10 +582,11 @@ final class CoolSync {
                     }
                     if (automatic) {
                         if (!active()) return;
-                        lastFailure =
-                                "offline".equals(message)
-                                        ? t("Offline · Saved courses", "離線中 · 已儲存的課程")
-                                        : t("Update paused · Tap refresh", "更新暫停 · 點選更新");
+                        if (failedCourse.isEmpty())
+                            lastFailure =
+                                    "offline".equals(message)
+                                            ? t("Offline · Saved courses", "離線中 · 已儲存的課程")
+                                            : t("Update paused · Tap refresh", "更新暫停 · 點選更新");
                         if (a.dialog != null || MAIL.equals(a.page)) return;
                         a.render(true);
                         if ("account".equals(message) && a.hasWindowFocus()) {
@@ -509,6 +618,7 @@ final class CoolSync {
 
     private void cancel() {
         sequence++;
+        readingGrades = "";
         running = false;
         if (progress != null) progress.setVisibility(View.GONE);
     }
@@ -523,14 +633,16 @@ final class CoolSync {
         saved.disablePortal();
         setEnabled(false);
         cancel();
-        lastFailure = "";
+        lastFailure = lastGradeCourse = gradeStatus = "";
+        grades.clear();
         a.prefs.edit().remove(AUTO).putBoolean(NEEDS_LOGIN, exists()).apply();
     }
 
     void clear() {
         saved.forget();
         cancel();
-        lastFailure = "";
+        lastFailure = lastGradeCourse = gradeStatus = "";
+        grades.clear();
         a.prefs
                 .edit()
                 .remove(AUTO)
@@ -613,7 +725,7 @@ final class CoolSync {
                 a.button(
                         login ? t("Sign in with NTU ID", "使用臺大帳號登入") : t("Try again", "重試"),
                         true,
-                        login ? this::login : () -> run(!active())));
+                        login ? this::login : () -> run(!active(), false, selectedCourse())));
         a.space(p, 7);
         a.add(
                 p,

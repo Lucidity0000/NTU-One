@@ -20,7 +20,36 @@ const form = `<!doctype html><meta charset="utf-8">
     <input type="password" name="pass" class="textfield">
     <input type="submit" name="Submit" onclick="return verify1()" value="登入">
   </form>`
+const mobile = `<!doctype html><meta charset="utf-8"><title>iNTU SSO</title>
+  <div><div><form name="p1" action="p1.php" method="post">
+    <input type="text" name="user" class="form-control" id="exampleInputEmail1" placeholder="NTU ID">
+    <input type="password" name="pass" class="form-control" id="exampleInputPassword1" placeholder="Password">
+    <button type="submit" class="submitbutton btn btn-default">確認送出 Submit</button>
+    <button type="reset" class="resetbutton btn btn-default">清除重填 Reset</button>
+  </div></form></div>`
+const android = { html: mobile, noValidator: true }
 const cases = [
+  ['Grades & rank mobile SSO', { ...android, ok: true, replay: true }],
+  ['Wrong mobile host', { ...android, address: 'https://example.invalid' + path }],
+  ['Wrong mobile path', { ...android, address: origin + '/p/s/login2/p6.php' }],
+  ['Mobile form in frame', { ...android, nested: true }],
+  ...[
+    ['Reset changed', 'type="reset"', 'type="submit"'],
+    ['External submit', 'type="submit"', 'type="submit" formaction="https://example.invalid"'],
+    ['Target changed', 'action="p1.php"', 'action="p6.php"'],
+    ['Name changed', 'exampleInputEmail1', 'account'],
+    ['Extra script', '</form>', '</form><script></script>'],
+    ['Challenge', '</form>', '</form><div class="captcha"></div>'],
+    ['OTP', '</form>', '</form><input autocomplete="one-time-code">'],
+    ['Error', '</form>', '</form><div role="alert">Invalid</div>'],
+    ['Prefilled', 'name="pass"', 'name="pass" value="filled"'],
+    ['Unexpected buttons', '清除重填 Reset', 'Sign in'],
+    ['Event handler', 'name="p1"', 'name="p1" onsubmit="return false"'],
+    ['Hidden submit', 'type="submit"', 'type="submit" hidden'],
+  ].map(([label, from, to]) => ['Mobile ' + label, { ...android, html: mobile.replace(from, to) }]),
+  ...['target', 'password', 'validator', 'challenge', 'prefill', 'edit', 'pointer', 'hide'].map(
+    (mutate) => ['Mobile changed after ready ' + mutate, { ...android, mutate }],
+  ),
   ['Chinese form', { ok: true, html: form + frame }],
   ['English form and replay', { ok: true, replay: true, html: form.replace('登入', 'Login') + frame }],
   ['No notices', { ok: true }],
@@ -237,7 +266,7 @@ try {
       payload,
     })
     assert.equal(out.ready, installed && !wrongNonce ? 1 : 0, label)
-    assert.equal(out.verified, ok || declined ? 1 : 0, label)
+    assert.equal(out.verified, !options.noValidator && (ok || declined) ? 1 : 0, label)
     assert.equal(out.submitted, ok ? 1 : 0, label)
     assert.equal(out.exact, Boolean(ok), label)
     if (!ok && !declined) assert.equal(out.unchanged, true, label)

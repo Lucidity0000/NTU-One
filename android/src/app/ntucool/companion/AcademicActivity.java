@@ -6,7 +6,9 @@ import android.app.Activity;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -29,13 +31,14 @@ import java.util.concurrent.Executors;
 public final class AcademicActivity extends SignInHost {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private String kind, selected;
-    private boolean chinese, paused, started, autoTried, manual, setup;
+    private boolean chinese, paused, started, manual, setup;
     private int sequence;
     private FrameLayout viewport;
     private ScrollView scroll;
     private LinearLayout body, signIn;
 
     private AcademicReader reader;
+    private final AcademicLogin login = new AcademicLogin();
     private CoolSignIn automatic;
     private AcademicHttp http;
     private AcademicHtml standby;
@@ -281,10 +284,6 @@ public final class AcademicActivity extends SignInHost {
     }
 
     private void sync(String url) {
-        if (!autoTried && !slot.isEmpty()) {
-            automatic = new CoolSignIn(this, slot, true);
-            autoTried = true;
-        }
         reader = new AcademicReader(this, kind);
         reader.start(url);
     }
@@ -401,6 +400,7 @@ public final class AcademicActivity extends SignInHost {
             missing(null);
             return;
         }
+        if (signIn != null && view.getParent() == signIn) return;
         protect();
         hideForm();
         signIn = place(viewport, column(), MATCH, MATCH, Gravity.CENTER, 0, 0);
@@ -412,17 +412,62 @@ public final class AcademicActivity extends SignInHost {
         add(signIn, view, MATCH, 0, 1);
         scroll.setVisibility(View.GONE);
         view.setVisibility(View.VISIBLE);
+        view.setFocusableInTouchMode(true);
         view.requestFocus();
-        view.post(
-                () -> {
-                    if (automatic != null
-                            && active(view)
-                            && signIn != null
-                            && url.equals(view.getUrl())) automatic.finished(view, url);
-                });
+        if (slot.isEmpty() || !MyNtuSites.credentialPage(url)) return;
+        if (automatic != null) {
+            // Observe a rejected submission without opening a second channel.
+            automatic.finished(view, url);
+            return;
+        }
+        int token = login.attach();
+        long start = SystemClock.elapsedRealtime();
+        view.post(() -> whenReady(view, url, token, start));
+    }
+
+    private void whenReady(WebView view, String url, int token, long start) {
+        if (!login.waiting(token, url, SystemClock.elapsedRealtime() - start)
+                || !active(view)
+                || signIn == null
+                || view.getParent() != signIn
+                || paused
+                || !url.equals(view.getUrl())) return;
+        Runnable retry = () -> whenReady(view, url, token, start);
+        if (!view.hasFocus() && hasWindowFocus() && dialog == null && view.isShown()) {
+            view.requestFocus();
+        }
+        if (!canSignIn(view)) {
+            view.postDelayed(retry, 120);
+            return;
+        }
+        // Android can attach the form before Chromium observes its visibility.
+        // This probe reads no fields. The adapter separately verifies the exact credential form.
+        try {
+            view.evaluateJavascript(
+                    "window === window.top && window.isSecureContext && document.readyState ==="
+                        + " 'complete' && document.visibilityState === 'visible' &&"
+                        + " document.hasFocus()",
+                    ready -> {
+                        if (!active(view)
+                                || signIn == null
+                                || view.getParent() != signIn
+                                || !url.equals(view.getUrl())) return;
+                        long elapsed = SystemClock.elapsedRealtime() - start;
+                        if (login.claim(
+                                token, url, elapsed, canSignIn(view), "true".equals(ready))) {
+                            automatic = new CoolSignIn(this, slot, true);
+                            automatic.finished(view, url);
+                        } else if (login.waiting(token, url, elapsed)) {
+                            view.postDelayed(retry, 120);
+                        }
+                    });
+        } catch (RuntimeException unavailable) {
+            login.interrupt();
+        }
     }
 
     void hideForm() {
+        login.detach();
         if (signIn == null) return;
         signIn.removeAllViews();
         viewport.removeView(signIn);
@@ -453,7 +498,11 @@ public final class AcademicActivity extends SignInHost {
                 && dialog == null
                 && view.isAttachedToWindow()
                 && view.isShown()
-                && AcademicReader.authentication(view.getUrl());
+                && view.hasFocus()
+                && view.getWidth() > 0
+                && view.getHeight() > 0
+                && view.getCertificate() != null
+                && MyNtuSites.credentialPage(view.getUrl());
     }
 
     @Override
@@ -462,10 +511,21 @@ public final class AcademicActivity extends SignInHost {
         if (focused && automatic != null && reader != null) automatic.focus(reader.view());
     }
 
+    private void stopLogin() {
+        if (signIn != null) login.interrupt();
+        if (automatic != null) automatic.stop();
+    }
+
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
-        if (automatic != null && e.getActionMasked() == MotionEvent.ACTION_DOWN) automatic.stop();
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) stopLogin();
         return super.dispatchTouchEvent(e);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (e.getAction() == KeyEvent.ACTION_DOWN) stopLogin();
+        return super.dispatchKeyEvent(e);
     }
 
     private boolean failedLogin() {
@@ -479,7 +539,7 @@ public final class AcademicActivity extends SignInHost {
             http.cancel();
             http = null;
         }
-        if (automatic != null) automatic.stop();
+        stopLogin();
         hideForm();
         if (reader != null) reader.close();
         reader = null;
@@ -519,7 +579,7 @@ public final class AcademicActivity extends SignInHost {
     @Override
     protected void onPause() {
         paused = true;
-        if (automatic != null) automatic.stop();
+        stopLogin();
         if (reader != null) reader.pause();
         super.onPause();
     }

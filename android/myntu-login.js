@@ -14,7 +14,7 @@
     if (!window.isSecureContext || window !== window.top || location.origin !== origin ||
         location.href !== route || document.visibilityState !== 'visible' ||
         document.forms.length !== 1 || document.querySelector('base') ||
-        document.querySelector(challenge) || typeof window.verify1 !== 'function') return null
+        document.querySelector(challenge)) return null
 
     // The public form embeds NTU's notice board. Unknown frames may be
     // interactive checks, so leave those pages entirely to the student.
@@ -29,25 +29,48 @@
     if (form.name !== 'p1' || form.id || form.method !== 'post' || form.noValidate ||
         form.enctype !== 'application/x-www-form-urlencoded' || form.target ||
         form.getAttribute('action') !== 'p1.php' || form.action !== route ||
-        form.elements.length !== 3 || document.querySelectorAll('input,select,textarea,button').length !== 3)
+        document.querySelectorAll('input,select,textarea,button').length !== form.elements.length)
       return null
     const fields = [...form.elements]
-    const [account, password, submit] = fields
-    const known = (el, name, type) => {
+    const [account, password, submit, reset] = fields
+    const mobile = fields.length === 4
+    const known = (el, name, type, id = '') => {
       if (!(el instanceof HTMLInputElement) || el.form !== form || !form.contains(el) ||
-          el.type !== type || el.id || el.name !== name || el.matches(':disabled') || el.readOnly ||
+          el.type !== type || el.id !== id || el.name !== name || el.matches(':disabled') || el.readOnly ||
           !el.getClientRects().length || el.closest('[inert],[hidden],[aria-hidden=true]')) return false
       const style = getComputedStyle(el)
       return style.visibility === 'visible' && style.opacity !== '0' && style.pointerEvents !== 'none'
     }
-    if (!known(account, 'user', 'text') || !known(password, 'pass', 'password') ||
+    const override = el => ['formaction', 'formtarget', 'formmethod', 'formenctype', 'formnovalidate']
+      .some(key => el.hasAttribute(key))
+    if (!known(account, 'user', 'text', mobile ? 'exampleInputEmail1' : '') ||
+        !known(password, 'pass', 'password', mobile ? 'exampleInputPassword1' : '') ||
+        account.maxLength !== -1 || password.maxLength !== -1 || account.value !== '' ||
+        password.value !== '' || !submit || override(submit)) return null
+    if (mobile) {
+      // The official mobile iNTU page served to Android for Grades & rank
+      // has no scripts. A native submit button and a separate reset replace
+      // the desktop input and verify1 handler. Only accept this exact variant.
+      const button = (el, type, label) => {
+        if (!(el instanceof HTMLButtonElement) || el.form !== form || !form.contains(el) ||
+            el.name || el.id || el.type !== type || el.getAttribute('type') !== type ||
+            el.className !== type + 'button btn btn-default' || el.textContent.trim() !== label ||
+            el.children.length || el.matches(':disabled') || !el.getClientRects().length ||
+            el.closest('[inert],[hidden],[aria-hidden=true]') || override(el) || el.onclick) return false
+        const style = getComputedStyle(el)
+        return style.visibility === 'visible' && style.opacity !== '0' && style.pointerEvents !== 'none'
+      }
+      if (frames.length || document.title.trim() !== 'iNTU SSO' ||
+          document.querySelector('script,[onclick],[onsubmit],[oninput],[onchange]') ||
+          form.onsubmit || typeof window.verify1 !== 'undefined' ||
+          account.className !== 'form-control' || password.className !== 'form-control' ||
+          account.placeholder !== 'NTU ID' || password.placeholder !== 'Password' ||
+          !button(submit, 'submit', '確認送出 Submit') || !button(reset, 'reset', '清除重填 Reset')) return null
+    } else if (fields.length !== 3 || typeof window.verify1 !== 'function' ||
         !known(submit, 'Submit', 'submit') || !account.classList.contains('textfield') ||
-        !password.classList.contains('textfield') || account.maxLength !== -1 || password.maxLength !== -1 ||
-        account.value !== '' || password.value !== '' ||
+        !password.classList.contains('textfield') ||
         submit.getAttribute('onclick') !== 'return verify1()' || typeof submit.onclick !== 'function' ||
-        !['登入', 'Login'].includes(submit.value) ||
-        ['formaction', 'formtarget', 'formmethod', 'formenctype', 'formnovalidate'].some(
-          key => submit.hasAttribute(key))) return null
+        !['登入', 'Login'].includes(submit.value)) return null
     return fields
   }
 
@@ -59,7 +82,7 @@
   const click = original[2].onclick
   const unchanged = () => {
     const fields = eligible()
-    return fields && fields[0].form === form && fields.every((field, i) => field === original[i]) &&
+    return fields && fields[0].form === form && fields.length === original.length && fields.every((field, i) => field === original[i]) &&
       verify === window.verify1 && click === fields[2].onclick
   }
 
@@ -100,7 +123,7 @@
         account.value = name
         password.value = secret
         if (!account.validity.valid || !password.validity.valid) return
-        // Preserve NTU's verify1() handler, server validation and all later checks.
+        // Use the page's own submit action and preserve its validation and later checks.
         window.removeEventListener('submit', close, true)
         submit.click()
         sent = true

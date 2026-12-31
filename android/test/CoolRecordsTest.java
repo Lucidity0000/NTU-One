@@ -42,6 +42,115 @@ public class CoolRecordsTest {
         }
     }
 
+    private static void rejectsCourse(Board board, JSONObject response, String cid) {
+        String before = board.json(false);
+        try {
+            CoolRecords.mergeCourse(board, response, cid);
+            throw new AssertionError("Accepted a response outside the requested course");
+        } catch (JSONException expected) {
+            equal(before, board.json(false));
+        }
+    }
+
+    private static void selectedGrades() throws Exception {
+        JSONObject nlp =
+                new JSONObject(
+                        "{id:81,name:'Natural Language Processing',course_code:'CSIE 52',"
+                                + "teachers:[{name:'Teaching team'}],current_score:80,"
+                                + "apply_assignment_group_weights:true,"
+                                + "assignment_groups:[{id:88,name:'Labs',group_weight:60}]}");
+        JSONObject db =
+                new JSONObject("{id:82,name:'Databases',course_code:'DB',current_score:95}");
+        JSONObject lab =
+                new JSONObject(
+                        "{course_id:81,id:17,name:'Lab',points_possible:50,assignment_group_id:88,"
+                                + "submission:{score:40},score_statistics:{mean:31}}");
+        JSONObject extra =
+                new JSONObject(
+                        "{course_id:81,id:18,name:'Bonus',points_possible:0,submission:{score:3}}");
+        JSONObject dbTask = copy(lab).put("course_id", 82).put("name", "SQL");
+        Board b = new Board();
+        CoolRecords.merge(b, response(rows(db, nlp), rows(dbTask, lab, extra), rows()));
+        String id = "cool-course-81";
+        b.find("courses", id).put("url", "").put("title", "NLP").put("notes", "Keep me");
+        b.find("tasks", "cool-task-81-17").put("memo", "Review");
+        String link = PORTAL + "/courses/81/assignments/17";
+        GradePlan.replace(
+                b.find("courses", id), GradePlan.SETTINGS, link, new JSONObject("{weight:25}"));
+        // Locally edited URLs in an unrelated course must not capture this refresh.
+        b.find("tasks", "cool-task-82-17").put("url", link);
+        b.find("grades", "cool-grade-82-17").put("url", link);
+        b = Board.read(b.json(false), false);
+        JSONObject other = b.find("courses", "cool-course-82");
+        JSONObject otherGrade = b.find("grades", "cool-grade-82-17");
+        JSONObject otherTask = b.find("tasks", "cool-task-82-17");
+        String untouched = rows(other, otherTask, otherGrade).toString();
+        JSONObject compact =
+                new JSONObject(
+                        "{id:81,name:'Natural Language"
+                            + " Processing',assignment_groups:[{id:88,name:'Labs'}]}");
+        JSONObject posted = new JSONObject("{course_id:81,id:17,name:'Lab',submission:{score:43}}");
+        JSONObject zero =
+                new JSONObject(
+                        "{course_id:81,id:19,name:'Exam',points_possible:100,submission:{score:0}}");
+        JSONObject sparse = new JSONObject("{course_id:81,id:18,name:'Bonus'}");
+        JSONObject refresh =
+                response(rows(compact), rows(posted, zero, sparse), rows())
+                        .put("events", rows())
+                        .put("partial", true);
+        CoolRecords.mergeCourse(b, refresh, "81");
+        JSONObject c = b.find("courses", id);
+        equal("NLP", str(c, "title"));
+        equal("CSIE 52", str(c, "code"));
+        equal("Teaching team", str(c, "teacher"));
+        equal("Keep me", str(c, "notes"));
+        equal("Review", str(b.find("tasks", "cool-task-81-17"), "memo"));
+        equal(25, GradePlan.find(c, GradePlan.SETTINGS, link).getInt("weight"));
+        equal(60, GradePlan.find(c, "coolGroups", "cool-88").getInt("weight"));
+        JSONObject updated = b.find("grades", "cool-grade-81-17");
+        equal("cool-88", str(updated, "gradeGroup"));
+        equal(43, updated.getInt("score"));
+        equal(50, updated.getInt("total"));
+        equal(0, b.find("grades", "cool-grade-81-19").getInt("score"));
+        equal(3, b.find("tasks", "cool-task-81-18").getInt("releasedPoints"));
+        check(!c.has("currentScore") && !updated.has("scoreStatistics"));
+        updated.put("score", 48);
+        posted.put("submission", new JSONObject("{score:44}"));
+        CoolRecords.mergeCourse(b, refresh, "81");
+        equal(48, b.find("grades", "cool-grade-81-17").getInt("score"));
+        equal(3, b.rows("grades", id).size());
+        zero.put("submission", new JSONObject("{hidden:true}"));
+        sparse.put("submission", new JSONObject("{score:3,posted_at:null}"));
+        CoolRecords.mergeCourse(b, refresh, "81");
+        check(b.find("grades", "cool-grade-81-19") == null);
+        check(!b.find("tasks", "cool-task-81-18").has("releasedPoints"));
+        equal(
+                untouched,
+                rows(
+                                b.find("courses", "cool-course-82"),
+                                b.find("tasks", "cool-task-82-17"),
+                                b.find("grades", "cool-grade-82-17"))
+                        .toString());
+        Board.read(b.json(false), false);
+
+        rejectsCourse(b, refresh, "82");
+        rejectsCourse(b, refresh, "81/grades");
+        rejectsCourse(new Board(), refresh, "81");
+        rejectsCourse(b, response(rows(), rows(), rows()), "81");
+        rejectsCourse(b, response(rows(nlp, db), rows(), rows()), "81");
+        rejectsCourse(b, response(rows(nlp), rows(posted, dbTask), rows()), "81");
+        rejectsCourse(
+                b, response(rows(nlp), rows(posted, copy(posted).put("id", "bad")), rows()), "81");
+        rejectsCourse(b, copy(refresh).put("events", rows(posted)), "81");
+        rejectsCourse(b, copy(refresh).put("announcements", rows(posted)), "81");
+        rejectsCourse(
+                b,
+                response(rows(copy(nlp).put("access_restricted_by_date", true)), rows(), rows()),
+                "81");
+        b.add("courses", copy(c).put("id", "duplicate"));
+        rejectsCourse(b, refresh, "81");
+    }
+
     private static void calendar(JSONObject course) throws Exception {
         JSONObject lab =
                 new JSONObject()
@@ -127,6 +236,7 @@ public class CoolRecordsTest {
     }
 
     public static void main(String[] args) throws Exception {
+        selectedGrades();
         JSONObject instructor =
                 new JSONObject().put("display_name", "Chen 陳").put("login_id", "not-imported");
         JSONObject course =

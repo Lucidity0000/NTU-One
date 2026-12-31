@@ -36,6 +36,11 @@ final class CoolApi {
     interface Transport {
         Response get(String url) throws IOException;
 
+        default JSONArray renderedGrades(String cid, List<String> known, String accountId)
+                throws IOException {
+            return new JSONArray();
+        }
+
         default JSONArray gradePage(String cid, List<String> known, String accountId)
                 throws IOException {
             return new JSONArray();
@@ -61,7 +66,7 @@ final class CoolApi {
     static final class AccountChanged extends IOException {}
 
     static final class Denied extends IOException {
-        final boolean invalidQuery;
+        final boolean invalidQuery, missing;
 
         Denied() {
             this(0);
@@ -69,6 +74,7 @@ final class CoolApi {
 
         Denied(int status) {
             invalidQuery = status == 400 || status == 422;
+            missing = status == 404;
         }
     }
 
@@ -169,7 +175,16 @@ final class CoolApi {
         JSONObject own = fields(sub, "missing", "submitted_at", "excused", "workflow_state");
         if (sub.optBoolean("dropped")) task.put("omit_from_final_grade", true);
         task.put("submission", own);
-        if (!GradeStats.released(raw, sub)) return task;
+        if (!GradeStats.released(raw, sub)) {
+            if (sub.optBoolean("hidden")
+                    || sub.optBoolean("muted")
+                    || raw.optBoolean("muted")
+                    || sub.has("posted_at")
+                            && !sub.isNull("score")
+                            && CoolRecords.time(sub, "posted_at").isEmpty())
+                own.put("hidden", true);
+            return task;
+        }
 
         own.put("score", sub.getDouble("score"));
         for (String key : new String[] {"graded_at", "posted_at"})
@@ -187,13 +202,16 @@ final class CoolApi {
      */
     private final class CourseRead {
         final String cid, account, root;
-        final boolean hideStats;
+        final boolean hideStats, targeted;
+        final Map<String, JSONObject> unlinked = new LinkedHashMap<>();
+
         final Map<String, JSONObject> assignments = new LinkedHashMap<>();
         final JSONArray groups = new JSONArray();
         final Set<String> blocked = new LinkedHashSet<>();
         boolean groupsLoaded;
 
-        CourseRead(String cid, String account, boolean hideStats) {
+        CourseRead(String cid, String account, boolean hideStats, boolean targeted) {
+            this.targeted = targeted;
             this.cid = cid;
             this.account = account;
             this.hideStats = hideStats;
@@ -201,6 +219,11 @@ final class CoolApi {
         }
 
         void collect(JSONObject raw, String group) throws JSONException, IOException {
+            collect(raw, group, false);
+        }
+
+        void collect(JSONObject raw, String group, boolean visible)
+                throws JSONException, IOException {
             if (raw == null) return;
             if (raw.has("course_id") && !cid.equals(Board.str(raw, "course_id"))) {
                 partial = true;
@@ -259,10 +282,135 @@ final class CoolApi {
                 JSONObject stats = GradeStats.statistics(raw.optJSONObject("score_statistics"));
                 if (stats != null) existing.put("score_statistics", stats);
             }
-            submission(existing, raw.optJSONObject("submission"));
+            decimal(existing, "points_possible");
+            submission(existing, raw.optJSONObject("submission"), visible);
+            JSONObject pending = unlinked.remove(aid);
+            if (pending != null) submission(existing, pending, false);
         }
 
-        void submission(JSONObject item, JSONObject sub) throws JSONException {
+        // Only Canvas numeric fields here, never grade labels, percents, or stored planner input.
+        void decimal(JSONObject object, String key) throws JSONException {
+            Object raw = object.opt(key);
+            if (!(raw instanceof String)
+                    || !((String) raw).matches("[0-9]{1,7}(?:[.][0-9]{1,10})?")) return;
+            double n = Double.parseDouble((String) raw);
+            if (n <= 1_000_000) object.put(key, n);
+        }
+
+        boolean releasedScore() {
+            for (JSONObject item : assignments.values())
+                if (GradeStats.released(item, item.optJSONObject("submission"))
+                        && GradeStats.number(item, "points_possible") >= 0.01) return true;
+            return false;
+        }
+
+        void own(JSONObject sub) throws IOException, JSONException {
+            if (!account.equals(Board.str(sub, "user_id"))
+                    || sub.has("course_id") && !cid.equals(Board.str(sub, "course_id"))) return;
+            String aid = Board.str(sub, "assignment_id");
+            if (!validId(aid) || blocked.contains(aid)) return;
+            JSONObject item = sub.optJSONObject("assignment");
+            if (item != null) {
+                if (!aid.equals(Board.str(item, "id"))
+                        || item.has("course_id") && !cid.equals(Board.str(item, "course_id")))
+                    return;
+                collect(item, "");
+                if (blocked.contains(aid)) return;
+            }
+
+            // Retain no submission bodies or other users' records, even while resolving metadata.
+            JSONObject mine =
+                    fields(
+                            sub,
+                            "user_id",
+                            "assignment_id",
+                            "score",
+                            "workflow_state",
+                            "missing",
+                            "excused",
+                            "dropped",
+                            "submitted_at",
+                            "posted_at",
+                            "graded_at",
+                            "hidden",
+                            "muted");
+            if (!CoolRecords.time(mine, "posted_at").isEmpty()) decimal(mine, "score");
+            JSONObject existing = assignments.get(aid);
+            if (existing != null) submission(existing, mine, false);
+            else if (unlinked.size() < 500) {
+                JSONObject earlier = unlinked.get(aid);
+                if (earlier == null
+                        || !privateMark(earlier) && (privateMark(mine) || earlier.isNull("score")))
+                    unlinked.put(aid, mine);
+            } else partial = true;
+        }
+
+        // A course-level request can fill gaps without the all-course byte budget.
+        // Use IDs from this learner's responses only. Never follow an assignment URL.
+        void resolve() throws IOException {
+            int left = 12;
+            for (String aid : new ArrayList<>(unlinked.keySet())) {
+                if (left-- <= 0 || Thread.currentThread().isInterrupted()) break;
+                if (blocked.contains(aid)) continue;
+                try {
+                    JSONObject item = new JSONObject(request(root + "assignments/" + aid).body);
+                    if (aid.equals(Board.str(item, "id"))
+                            && cid.equals(Board.str(item, "course_id"))) collect(item, "");
+                } catch (SignIn | Busy | AccountChanged | TooLarge e) {
+                    throw e;
+                } catch (Denied e) {
+                    if (e.missing) continue;
+                    partial = true;
+                    return;
+                } catch (IOException | JSONException e) {
+                    partial = true;
+                    break;
+                }
+            }
+            if (!unlinked.isEmpty()) partial = true;
+            if (releasedScore()) return;
+            // A detail response can withdraw an assignment from the course.
+            for (JSONObject item : new ArrayList<>(assignments.values())) {
+                String aid = Board.str(item, "id");
+                JSONObject previous = item.optJSONObject("submission");
+                if (item.optBoolean("muted")
+                        || "not_graded".equals(Board.str(item, "grading_type"))
+                        || previous != null
+                                && (Double.isFinite(GradeStats.number(previous, "score"))
+                                        || privateMark(previous))) continue;
+                if (left-- <= 0 || Thread.currentThread().isInterrupted()) {
+                    partial = true;
+                    break;
+                }
+                try {
+                    JSONObject sub =
+                            new JSONObject(
+                                    request(root + "assignments/" + aid + "/submissions/self")
+                                            .body);
+                    if (aid.equals(Board.str(sub, "assignment_id"))) own(sub);
+                } catch (SignIn | Busy | AccountChanged | TooLarge e) {
+                    throw e;
+                } catch (Denied e) {
+                    if (e.missing) continue;
+                    partial = true;
+                    return;
+                } catch (IOException | JSONException e) {
+                    partial = true;
+                    break;
+                }
+            }
+        }
+
+        private boolean privateMark(JSONObject result) {
+            return result.optBoolean("hidden")
+                    || result.optBoolean("muted")
+                    || result.optBoolean("excused")
+                    || result.has("posted_at")
+                            && !result.isNull("score")
+                            && CoolRecords.time(result, "posted_at").isEmpty();
+        }
+
+        void submission(JSONObject item, JSONObject sub, boolean visible) throws JSONException {
             if (sub == null
                     || sub.has("user_id") && !account.equals(Board.str(sub, "user_id"))
                     || sub.has("assignment_id")
@@ -270,17 +418,23 @@ final class CoolApi {
                 return;
             JSONObject previous = item.optJSONObject("submission");
             if (previous != null) {
-                // No fallback can make an explicitly private or excused grade visible.
-                if (previous.optBoolean("hidden")
-                        || previous.optBoolean("muted")
-                        || previous.optBoolean("excused")
-                        || previous.has("posted_at")
-                                && CoolRecords.time(previous, "posted_at").isEmpty()) return;
-                if (GradeStats.released(item, previous)
-                        && !sub.optBoolean("hidden")
-                        && !sub.optBoolean("muted")
-                        && !sub.optBoolean("excused")
-                        && !(sub.has("posted_at") && sub.isNull("posted_at"))) return;
+                // Explicit withdrawal always takes precedence over a stale table or a
+                // placeholder. An empty submission from a different list is not evidence
+                // that a released score disappeared during this same read.
+                if (privateMark(previous)) return;
+                if (!privateMark(sub)) {
+                    if (GradeStats.released(item, previous)) return;
+                    if (previous.has("posted_at")
+                            && CoolRecords.time(previous, "posted_at").isEmpty()) {
+                        boolean proof = visible || !CoolRecords.time(sub, "posted_at").isEmpty();
+                        if (!previous.isNull("score")
+                                || !previous.isNull("posted_at")
+                                || !proof
+                                || !account.equals(Board.str(sub, "user_id"))
+                                || !Board.str(item, "id").equals(Board.str(sub, "assignment_id"))
+                                || !Double.isFinite(GradeStats.number(sub, "score"))) return;
+                    }
+                }
             }
             item.put(
                     "submission",
@@ -301,11 +455,13 @@ final class CoolApi {
         void fetch() throws IOException {
             boolean incomplete;
             try {
-                incomplete = !list(
-                        root + "assignments?include%5B%5D=submission",
-                        "&include%5B%5D=score_statistics",
-                        5,
-                        raw -> collect(raw, "")) || assignments.isEmpty();
+                incomplete =
+                        !list(
+                                        root + "assignments?include%5B%5D=submission",
+                                        "&include%5B%5D=score_statistics",
+                                        5,
+                                        raw -> collect(raw, ""))
+                                || assignments.isEmpty();
             } catch (SignIn | Busy | AccountChanged | TooLarge fatal) {
                 throw fatal;
             } catch (IOException | JSONException unavailable) {
@@ -344,80 +500,85 @@ final class CoolApi {
                 // Course permissions can omit category details without affecting scores.
                 if (!(unavailable instanceof Denied)) partial = true;
             }
+            boolean canCheck = true;
             try {
-                incomplete |= !list(
-                        root
-                                + "students/submissions?student_ids%5B%5D=self&include%5B%5D=assignment",
-                        5,
-                        sub -> {
-                            if (!account.equals(Board.str(sub, "user_id"))
-                                    || sub.has("course_id")
-                                            && !cid.equals(Board.str(sub, "course_id"))) return;
-                            String aid = Board.str(sub, "assignment_id");
-                            if (!validId(aid)) return;
-                            JSONObject item = sub.optJSONObject("assignment");
-                            if (item != null) {
-                                if (!aid.equals(Board.str(item, "id"))
-                                        || item.has("course_id")
-                                                && !cid.equals(Board.str(item, "course_id"))
-                                        || !item.optBoolean("published", true)
-                                        || item.optBoolean("hidden")) return;
-                                collect(item, "");
-                            }
-                            JSONObject existing = assignments.get(aid);
-                            if (existing != null) submission(existing, sub);
-                        });
+                boolean alternate = false;
+                try {
+                    incomplete |=
+                            !list(
+                                    root
+                                            + "students/submissions?student_ids%5B%5D=self&include%5B%5D=assignment",
+                                    5,
+                                    this::own);
+                    alternate = targeted && !releasedScore();
+                } catch (Denied bad) {
+                    if (!bad.invalidQuery || !targeted) throw bad;
+                    alternate = true;
+                }
+                // Canvas defaults to the current student if student_ids is omitted. Some
+                // installations reject or ignore the "self" alias on the list endpoint.
+                if (alternate)
+                    incomplete |=
+                            !list(
+                                    root + "students/submissions?include%5B%5D=assignment",
+                                    5,
+                                    this::own);
             } catch (SignIn | Busy | AccountChanged | TooLarge fatal) {
                 throw fatal;
             } catch (IOException | JSONException unavailable) {
-                // Some Canvas versions provide submission data only in /assignments.
                 incomplete = true;
-                if (!(unavailable instanceof Denied)) partial = true;
+                canCheck = !(unavailable instanceof Denied);
+                if (canCheck) partial = true;
             }
-            boolean hasScores = false;
-            for (JSONObject item : assignments.values()) {
-                if (GradeStats.released(item, item.optJSONObject("submission"))
-                        && GradeStats.number(item, "points_possible") >= 0.01) {
-                    hasScores = true;
-                    break;
+            boolean hasScores = releasedScore();
+            if ((targeted || !hasScores || incomplete || !unlinked.isEmpty())
+                    && !Thread.currentThread().isInterrupted()) page(false);
+            if (targeted && canCheck) resolve();
+            if (targeted && !releasedScore() && !Thread.currentThread().isInterrupted()) page(true);
+        }
+
+        private void page(boolean rendered) throws IOException {
+            try {
+                JSONArray extra =
+                        rendered
+                                ? transport.renderedGrades(
+                                        cid, new ArrayList<>(assignments.keySet()), account)
+                                : transport.gradePage(
+                                        cid, new ArrayList<>(assignments.keySet()), account);
+                for (int i = 0; extra != null && i < Math.min(extra.length(), 500); i++) {
+                    JSONObject pageRow = extra.optJSONObject(i);
+                    if (pageRow == null || !cid.equals(Board.str(pageRow, "course_id"))) continue;
+                    JSONObject existing = assignments.get(Board.str(pageRow, "id"));
+                    if (existing != null
+                            && GradeStats.number(existing, "points_possible") >= 0.01
+                            && GradeStats.released(existing, existing.optJSONObject("submission")))
+                        continue;
+                    JSONObject shown = pageRow.optJSONObject("submission");
+                    if (shown != null
+                            && (!account.equals(Board.str(shown, "user_id"))
+                                    || !Board.str(pageRow, "id")
+                                            .equals(Board.str(shown, "assignment_id")))) continue;
+                    collect(pageRow, "", shown != null && GradeStats.released(pageRow, shown));
+                    JSONObject row = assignments.get(Board.str(pageRow, "id"));
+                    // A learner-visible grade is affirmative evidence of release on
+                    // older Canvas versions that omit posted_at for manual grading.
+                    if (row != null && shown != null && GradeStats.released(pageRow, shown))
+                        row.remove("post_manually");
                 }
-            }
-            if ((!hasScores || incomplete) && !Thread.currentThread().isInterrupted()) {
-                try {
-                    JSONArray extra =
-                            transport.gradePage(
-                                    cid, new ArrayList<>(assignments.keySet()), account);
-                    for (int i = 0; extra != null && i < Math.min(extra.length(), 500); i++) {
-                        JSONObject pageRow = extra.optJSONObject(i);
-                        if (pageRow == null || !cid.equals(Board.str(pageRow, "course_id")))
-                            continue;
-                        JSONObject existing = assignments.get(Board.str(pageRow, "id"));
-                        if(existing!=null && GradeStats.number(existing,"points_possible")>=0.01
-                                && GradeStats.released(existing,existing.optJSONObject("submission")))continue;
-                        JSONObject shown = pageRow.optJSONObject("submission");
-                        if (shown != null
-                                && (!account.equals(Board.str(shown, "user_id"))
-                                        || !Board.str(pageRow, "id")
-                                                .equals(Board.str(shown, "assignment_id"))))
-                            continue;
-                        collect(pageRow, "");
-                        JSONObject row = assignments.get(Board.str(pageRow, "id"));
-                        // A learner-visible grade is affirmative evidence of release on
-                        // older Canvas versions that omit posted_at for manual grading.
-                        if (row != null && shown != null && GradeStats.released(pageRow, shown))
-                            row.remove("post_manually");
-                    }
-                } catch (SignIn | Busy | AccountChanged | TooLarge fatal) {
-                    throw fatal;
-                } catch (IOException | JSONException unavailable) {
-                    partial = true;
-                }
+            } catch (SignIn | Busy | AccountChanged | TooLarge fatal) {
+                throw fatal;
+            } catch (IOException | JSONException unavailable) {
+                partial = true;
             }
         }
     }
 
     private void courseData(
-            JSONArray courses, JSONArray tasks, String account, Set<String> hiddenStats)
+            JSONArray courses,
+            JSONArray tasks,
+            String account,
+            Set<String> hiddenStats,
+            boolean targeted)
             throws IOException, JSONException {
         if (courses.length() == 0) return;
         ExecutorService pool = Executors.newFixedThreadPool(Math.min(courses.length(), 3));
@@ -426,7 +587,8 @@ final class CoolApi {
         try {
             for (int i = 0; i < courses.length(); i++) {
                 String cid = id(courses.getJSONObject(i));
-                CourseRead course = new CourseRead(cid, account, hiddenStats.contains(cid));
+                CourseRead course =
+                        new CourseRead(cid, account, hiddenStats.contains(cid), targeted);
                 results.add(course);
                 done.submit(
                         () -> {
@@ -463,6 +625,16 @@ final class CoolApi {
     }
 
     JSONObject read(String expectedOwner) throws IOException, JSONException {
+        return readScope(expectedOwner, "");
+    }
+
+    JSONObject readCourse(String expectedOwner, String cid) throws IOException, JSONException {
+        if (!validId(cid) || !validId(expectedOwner)) throw new AccountChanged();
+        return readScope(expectedOwner, cid);
+    }
+
+    private JSONObject readScope(String expectedOwner, String selected)
+            throws IOException, JSONException {
         unsupported.clear();
         budget.set(24_000_000);
         partial = false;
@@ -511,39 +683,54 @@ final class CoolApi {
                     courses.put(course.put("teachers", teachers));
                 };
         String include = "&include%5B%5D=total_scores";
-        list(
-                "courses?enrollment_type=student&enrollment_state=active&state%5B%5D=available"
-                        + "&state%5B%5D=completed&include%5B%5D=teachers",
-                include, 3, addCourse);
-        // Enrollment dates can conclude before all grades are released. Include any
-        // remaining available or completed student courses, prioritizing recent IDs.
-        if (ids.size() < 40) {
-            List<JSONObject> previous = new ArrayList<>();
+        if (!selected.isEmpty()) {
+            String path = "courses/" + selected;
+            Response response;
             try {
-                list(
-                        "courses?enrollment_type=student&enrollment_state=completed&state%5B%5D=available"
+                response = request(path + "?include%5B%5D=teachers" + include);
+            } catch (Denied e) {
+                if (!e.invalidQuery) throw e;
+                response = request(path);
+            }
+            JSONObject meta = new JSONObject(response.body);
+            if (!selected.equals(id(meta))) throw new Denied();
+            addCourse.accept(meta);
+            if (courses.length() != 1) throw new Denied();
+        } else {
+            list(
+                    "courses?enrollment_type=student&enrollment_state=active&state%5B%5D=available"
                             + "&state%5B%5D=completed&include%5B%5D=teachers",
-                        include,
-                        3,
-                        raw -> {
-                            if (!ids.contains(id(raw))) previous.add(raw);
-                        });
-                previous.sort(
-                        (left, right) ->
-                                Long.compare(
-                                        Long.parseLong(Board.str(right, "id")),
-                                        Long.parseLong(Board.str(left, "id"))));
-                for (JSONObject old : previous) addCourse.accept(old);
-            } catch (SignIn | Busy | AccountChanged | TooLarge fatal) {
-                throw fatal;
-            } catch (IOException | JSONException unavailable) {
-                partial = true;
+                    include, 3, addCourse);
+            // Enrollment dates can conclude before all grades are released. Include any
+            // remaining available or completed student courses, prioritizing recent IDs.
+            if (ids.size() < 40) {
+                List<JSONObject> previous = new ArrayList<>();
+                try {
+                    list(
+                            "courses?enrollment_type=student&enrollment_state=completed&state%5B%5D=available"
+                                + "&state%5B%5D=completed&include%5B%5D=teachers",
+                            include,
+                            3,
+                            raw -> {
+                                if (!ids.contains(id(raw))) previous.add(raw);
+                            });
+                    previous.sort(
+                            (left, right) ->
+                                    Long.compare(
+                                            Long.parseLong(Board.str(right, "id")),
+                                            Long.parseLong(Board.str(left, "id"))));
+                    for (JSONObject old : previous) addCourse.accept(old);
+                } catch (SignIn | Busy | AccountChanged | TooLarge fatal) {
+                    throw fatal;
+                } catch (IOException | JSONException unavailable) {
+                    partial = true;
+                }
             }
         }
         StringBuilder contexts = new StringBuilder();
         for (String cid : ids) contexts.append("&context_codes%5B%5D=course_").append(cid);
-        courseData(courses, tasks, account, hiddenStats);
-        if (!ids.isEmpty()) {
+        courseData(courses, tasks, account, hiddenStats, !selected.isEmpty());
+        if (selected.isEmpty() && !ids.isEmpty()) {
             try {
                 list(
                         "announcements?active_only=true&start_date="
