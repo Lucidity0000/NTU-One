@@ -76,7 +76,68 @@ final class Campus {
         a.startActivityForResult(request, OPEN_MYNTU);
     }
 
+    void serverFolder(String id) {
+        if (!("drafts".equals(id) || "sent".equals(id) || "junk".equals(id) || "trash".equals(id)))
+            return;
+        SavedCool saved = a.sync.saved;
+        String chosen = saved.mailSlot(0);
+        if (provider() == 0 && !chosen.isEmpty() && !saved.studentWebmail()) {
+            LinearLayout p = a.sheet(t("Student Webmail", "學號網頁信箱"));
+            a.add(
+                    p,
+                    a.note(
+                            t(
+                                    "Use your saved NTU login for server folders at"
+                                        + " wmail1.cc.ntu.edu.tw? You can turn this off under"
+                                        + " Auto-login. Your local folders stay on this phone.",
+                                    "要在 wmail1.cc.ntu.edu.tw"
+                                        + " 使用已儲存的臺大帳密查看校方資料夾嗎？可在自動登入設定關閉。本機資料夾會留在此手機。")));
+            a.space(p, 18);
+            a.add(
+                            p,
+                            a.button(
+                                    t("Use my NTU login", "使用臺大帳密"),
+                                    true,
+                                    () -> {
+                                        if (provider() != 0 || !chosen.equals(saved.mailSlot(0)))
+                                            return;
+                                        saved.studentWebmail(true);
+                                        launchFolder(id);
+                                    }))
+                    .setFilterTouchesWhenObscured(true);
+            a.space(p, 8);
+            a.add(
+                    p,
+                    a.button(
+                            t("Continue without auto-login", "不使用自動登入"),
+                            false,
+                            () -> launchFolder(id)));
+            return;
+        }
+        launchFolder(id);
+    }
+
+    private void launchFolder(String id) {
+        a.closeSheet();
+        Intent request = CampusActivity.intent(a, mailUrl(), a.zh, provider(), true);
+        if (provider() == 0 && a.sync.saved.studentWebmail())
+            request.putExtra("studentMailSlot", a.sync.saved.mailSlot(0));
+        if (provider() != 2) request.putExtra("serverFolder", id);
+        a.startActivityForResult(request, OPEN_MAIL);
+    }
+
+    void academic(MyNtuSites.Site site) {
+        if (site == null || !site.academic()) return;
+        a.closeSheet();
+        a.startActivityForResult(AcademicActivity.intent(a, site), OPEN_MYNTU);
+    }
+
     void open(String raw) {
+        String records = AcademicRecords.service(raw);
+        if (!records.isEmpty()) {
+            academic(MyNtuSites.find(records));
+            return;
+        }
         String url = CampusUrls.plannerLink(raw);
         if (url.isEmpty()) {
             a.toast(t("This link is outside the supported NTU services.", "這個連結不在支援的臺大服務範圍內。"));
@@ -388,19 +449,24 @@ final class Campus {
     void clear() {
         a.confirm(
                 t("Clear sign-ins?", "清除登入紀錄？"),
-                a.sync.exists()
-                        ? t(
-                                "Remove the COOL copy on this phone, including any notes and"
-                                        + " changes in that workspace. Back it up first if needed."
-                                        + " Remove saved logins, sign out of mail and clear website"
-                                        + " data. Your personal planner stays on this device.",
-                                "將移除此手機上的 COOL 資料與該空間的筆記及變更，請先備份。也會刪除已儲存的臺大及信箱帳密、登出信箱並清除 App"
-                                        + " 網站資料，個人計畫保留。")
-                        : t(
-                                "Remove your saved login, sign out of native mail and clear NTU"
-                                    + " website data in this app. Your planner and your mailbox on"
-                                    + " the server stay intact.",
-                                "移除已儲存的帳密、登出原生信箱，並清除 App 內的臺大網站資料。個人計畫與伺服器上的郵件會保留。"),
+                t(
+                                "Delete local mail folders, including saved drafts and sent copies."
+                                    + " ",
+                                "也會刪除本機郵件資料夾、草稿與已寄出副本。")
+                        + (a.sync.exists()
+                                ? t(
+                                        "Remove the COOL copy on this phone, including any notes"
+                                            + " and changes in that workspace. Back it up first if"
+                                            + " needed. Remove saved logins, sign out of mail and"
+                                            + " clear website data. Your personal planner stays on"
+                                            + " this device.",
+                                        "將移除此手機上的 COOL 資料與該空間的筆記及變更，請先備份。也會刪除已儲存的臺大及信箱帳密、登出信箱並清除"
+                                            + " App 網站資料，個人計畫保留。")
+                                : t(
+                                        "Remove your saved login, sign out of native mail and clear"
+                                            + " NTU website data in this app. Your planner and your"
+                                            + " mailbox on the server stay intact.",
+                                        "移除已儲存的帳密、登出原生信箱，並清除 App 內的臺大網站資料。個人計畫與伺服器上的郵件會保留。")),
                 t("Clear sign-ins", "清除登入紀錄"),
                 true,
                 this::clearSessions);
@@ -409,6 +475,21 @@ final class Campus {
     private void clearSessions() {
         a.closeSheet();
         a.mailbox.signOut();
+        new Thread(
+                        () -> {
+                            if (!MailStorage.clearAll(a.getApplicationContext()))
+                                a.runOnUiThread(
+                                        () -> {
+                                            if (!a.isDestroyed())
+                                                a.toast(
+                                                        t(
+                                                                "Couldn’t confirm local mail folder"
+                                                                    + " removal.",
+                                                                "無法確認本機郵件資料夾已刪除。"));
+                                        });
+                        },
+                        "clear-device-mail")
+                .start();
         a.sync.clear();
         // Remove messages from the visible hierarchy even if the web process never returns.
         a.render(true);
@@ -437,13 +518,22 @@ final class Campus {
                                 "myNTU auto-login paused. Check Auto-login in Settings.",
                                 "已暫停 myNTU 自動登入，請查看「設定 → 自動登入」。"));
             }
+            if (data != null && data.getBooleanExtra("academicSetup", false)) {
+                if (a.sync.saved.stored()) autoLogin();
+                else a.sync.saved.setup();
+                return true;
+            }
             if (data != null && data.getBooleanExtra("portalSignIn", false))
                 open(MyNtuSites.signIn(a.myNtu.options().chinese(a.zh)));
             else if (data != null) {
                 MyNtuSites.Site site = MyNtuSites.find(data.getStringExtra("portalSite"));
                 if (site != null) a.myNtu.visit(site);
             }
-        } else if (data != null) handoff(data);
+        } else if (data != null) {
+            if (request == OPEN_MAIL && data.getBooleanExtra("savedFailed", false))
+                a.sync.saved.studentWebmail(false);
+            handoff(data);
+        }
         return true;
     }
 

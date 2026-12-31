@@ -79,6 +79,19 @@ final class SavedCool {
         return access().mail(provider);
     }
 
+    // Consent to Student Webmail applies only to this shared ID and is revoked
+    // when native Mail is disconnected, the account changes or web data is cleared.
+    boolean studentWebmail() {
+        String id = mailSlot(0);
+        return !id.isEmpty() && id.equals(prefs.getString("studentWebmail", ""));
+    }
+
+    void studentWebmail(boolean use) {
+        String id = mailSlot(0);
+        if (use && !id.isEmpty()) prefs.edit().putString("studentWebmail", id).apply();
+        else prefs.edit().remove("studentWebmail").apply();
+    }
+
     private boolean sharedMail() {
         return !mailSlot(a.campus.provider()).isEmpty();
     }
@@ -131,7 +144,7 @@ final class SavedCool {
     }
 
     void disableMail() {
-        prefs.edit().remove(MAIL_PROVIDER).apply();
+        prefs.edit().remove(MAIL_PROVIDER).remove("studentWebmail").apply();
         forgetIfUnused();
     }
 
@@ -194,9 +207,9 @@ final class SavedCool {
 
     private String replacement() {
         return t(
-                "Using this NTU login for Mail replaces the current Mail login and clears the inbox"
-                        + " and drafts on this phone.",
-                "若使用這組臺大帳密登入信箱，將取代原本的信箱登入資訊，並清除本機收件匣與草稿。");
+                "Using this NTU login replaces the current Mail login and closes the inbox"
+                        + " and unsaved edits. Saved folders stay with the original account.",
+                "若使用這組臺大帳密登入信箱，將取代原本的信箱登入資訊，並清除未儲存的變更。已儲存的資料夾會留在原帳號。");
     }
 
     private void chooseMail(boolean all) {
@@ -282,9 +295,9 @@ final class SavedCool {
                             a.confirm(
                                     t("Sign out of Mail?", "登出信箱？"),
                                     t(
-                                            "The current draft will be lost. Other services keep"
-                                                + " their settings.",
-                                            "未寄出的草稿會遺失，其他服務不受影響。"),
+                                            "Unsaved edits will be lost. Other services keep"
+                                                    + " their settings.",
+                                            "尚未儲存的變更會遺失，其他服務不受影響。"),
                                     t("Sign out", "登出"),
                                     true,
                                     this::turnOffMail);
@@ -299,6 +312,31 @@ final class SavedCool {
                     a.campus::chooseAccount);
         }
         a.rule(list);
+        if (provider == 0 && mail) {
+            CheckBox server =
+                    a.loginCheck(
+                            list,
+                            t("Student Webmail folders", "學號網頁信箱資料夾"),
+                            studentWebmail(),
+                            BLUE);
+            server.setOnCheckedChangeListener((v, on) -> studentWebmail(on));
+            a.add(
+                    list,
+                    a.pad(
+                            a.text(
+                                    t(
+                                            "Use the saved login on wmail1.cc.ntu.edu.tw when"
+                                                    + " opening a server folder.",
+                                            "查看校方資料夾時，使用已儲存的帳密登入 wmail1.cc.ntu.edu.tw。"),
+                                    12,
+                                    510,
+                                    MUTED),
+                            9,
+                            5,
+                            9,
+                            12));
+            a.rule(list);
+        }
         CheckBox site = a.loginCheck(list, "myNTU", portal, BLUE);
         site.setOnCheckedChangeListener(
                 (v, on) -> {
@@ -346,10 +384,10 @@ final class SavedCool {
                                     t("Forget NTU login?", "刪除臺大帳密？"),
                                     t(
                                             "Remove the saved login from this phone and close any"
-                                                    + " mailbox using it, including drafts. Saved"
+                                                    + " mailbox using it. Saved folders,"
                                                     + " courses and website sessions stay on this"
                                                     + " device.",
-                                            "從此手機刪除已儲存的帳密，並關閉使用此登入的信箱及清除草稿。已儲存的課程及網頁登入狀態會保留。"),
+                                            "從此手機刪除已儲存的帳密，並關閉使用此登入的信箱。已儲存的資料夾、課程及網頁登入狀態會保留。"),
                                     t("Forget NTU login", "刪除臺大帳密"),
                                     true,
                                     () -> {
@@ -584,6 +622,7 @@ final class SavedCool {
                                     return;
                                 }
                                 prefs.edit()
+                                        .remove("studentWebmail")
                                         .putString(SLOT, slot)
                                         .putString(OWNER, id)
                                         .putBoolean(PENDING, signIn)

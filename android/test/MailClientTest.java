@@ -1,11 +1,19 @@
 package app.ntucool.companion;
 
+import app.ntucool.companion.MailClient.Box;
+import app.ntucool.companion.MailClient.Letter;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Properties;
 
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
 import javax.mail.AuthenticationFailedException;
 import javax.mail.Message;
 import javax.mail.Session;
@@ -23,6 +31,202 @@ final class MailClientTest {
 
     static void fail(String message) {
         throw new AssertionError(message);
+    }
+
+    private static MimeMessage part(String source) throws Exception {
+        return new MimeMessage(
+                Session.getInstance(new Properties()),
+                new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private static void attachments() throws Exception {
+        String generic =
+                "Content-Type: application/octet-stream\r\n"
+                    + "Content-Disposition: attachment; filename=slides.pdf\r\n\r\n";
+        equal("application/pdf", MailClient.body(part(generic + "%PDF-1.7")).files.get(0).type);
+        equal(
+                "application/octet-stream",
+                MailClient.body(part(generic + "a file without a PDF header")).files.get(0).type);
+        String base = "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=items\r\n\r\n";
+        String text =
+                "--items\r\n"
+                        + "Content-Type: text/plain; charset=Big5\r\n"
+                        + "Content-Disposition: attachment;"
+                        + " filename=\"=?UTF-8?B?Li4v5a245YiGLnR4dA==?=\"\r\n"
+                        + "Content-Transfer-Encoding: base64\r\n\r\n"
+                        + "qfqk0aRXvdI=\r\n";
+        String image =
+                "--items\r\nContent-Type: image/png\r\nContent-Disposition: inline\r\n"
+                        + "Content-Transfer-Encoding: base64\r\n\r\niVBORw==\r\n";
+        String end = "--items--\r\n";
+        MailClient.Body doc = MailClient.body(part(base + text + image + end));
+        check(doc.attachments && !doc.clipped && doc.plain.isEmpty());
+        equal(2, doc.files.size());
+        MailClient.Attachment note = doc.files.get(0);
+        equal("text/plain", note.type);
+        check(
+                note.name.endsWith("學分.txt")
+                        && !note.name.contains("/")
+                        && !note.name.contains(".."));
+        equal("明天上課", note.text());
+        equal("image/png", doc.files.get(1).type);
+        check(Arrays.equals(new byte[] {(byte) 0x89, 0x50, 0x4e, 0x47}, doc.files.get(1).data));
+        doc = MailClient.body(part(base + image.repeat(30) + end));
+        check(doc.clipped && doc.files.size() == 24);
+        doc =
+                MailClient.body(
+                        part(
+                                "Content-Disposition: attachment; filename=\"x.txt\"\r\n"
+                                        + "Content-Type: text/plain; charset=UTF-8\r\n\r\n"
+                                        + "safe\u202e\u0001"
+                                        + "x".repeat(MailClient.MAX_TEXT)));
+        String bounded = doc.files.get(0).text();
+        check(
+                bounded.length() <= MailClient.MAX_TEXT
+                        && !bounded.contains("\u202e")
+                        && !bounded.contains("\u0001"));
+        doc =
+                MailClient.body(
+                        part(
+                                "Content-Type: application/octet-stream\r\n\r\n"
+                                        + "x".repeat(MailClient.MAX_MESSAGE + 1)));
+        check(doc.clipped && doc.files.get(0).data == null);
+        equal("", MailClient.header(part("To: a@example.org, b@example.org\r\n\r\n"), 4).to);
+        System.out.println(
+                "PASS  MIME attachments, inline data, Big5, display names, byte and count limits");
+    }
+
+    /** Replaces only the Android-specific key provider and private file location. */
+    private static final class TestFolders extends MailFolders {
+        final SecretKey aes;
+
+        TestFolders(Path dir) throws Exception {
+            super(dir);
+            KeyGenerator generator = KeyGenerator.getInstance("AES");
+            generator.init(256);
+            aes = generator.generateKey();
+        }
+
+        SecretKey key(boolean create) {
+            return aes;
+        }
+    }
+
+    private static void deviceFolders(MailClient student, Letter newest, TestFolders storage)
+            throws Exception {
+        student.saveDraft("", "Storage fixture", "private device draft", "<message@example.org>");
+        Letter draft = student.recent(Box.DRAFTS, 0).letters.get(0);
+        equal("private device draft", student.read(draft).plain);
+        equal("<message@example.org>", student.read(draft).parent);
+        equal(Box.DRAFTS, draft.original);
+        Path file;
+        try (java.util.stream.Stream<Path> paths = Files.list(storage.directory)) {
+            file = paths.findFirst().orElseThrow();
+        }
+        byte[] original = Files.readAllBytes(file);
+        String encoded = new String(original, StandardCharsets.ISO_8859_1);
+        check(!encoded.contains("private device draft") && !encoded.contains("Storage fixture"));
+        check(!file.getFileName().toString().contains("fixture"));
+        student.saveDraft("friend@example.org", "更新", "草稿內容", "", draft);
+        check(!Arrays.equals(original, Files.readAllBytes(file)));
+        try {
+            student.saveDraft("", "stale", "old", "", draft);
+            fail("Overwrote a changed draft");
+        } catch (MailClient.RefreshNeeded expected) {
+        }
+        MailClient.Batch revised = student.recent(Box.DRAFTS, 0);
+        equal(1, revised.total);
+        draft = revised.letters.get(0);
+        equal("friend@example.org", draft.to);
+        equal("草稿內容", student.read(draft).plain);
+        try {
+            student.saveDraft("user@example.org\r\nBcc: bad@example.org", "subject", "x", "");
+            fail("Header injection in draft");
+        } catch (IllegalArgumentException expected) {
+        }
+        try {
+            student.remove(draft);
+            fail("Removed a draft outside Trash");
+        } catch (MailClient.RefreshNeeded expected) {
+        }
+        student.move(draft, Box.TRASH);
+        equal(0, student.recent(Box.DRAFTS, 0).total);
+        Letter trash = student.recent(Box.TRASH, 0).letters.get(0);
+        equal("草稿內容", student.read(trash).plain);
+        student.move(trash, Box.INBOX);
+        draft = student.recent(Box.DRAFTS, 0).letters.get(0);
+        equal("更新", draft.subject);
+        student.move(draft, Box.TRASH);
+        student.remove(student.recent(Box.TRASH, 0).letters.get(0));
+        equal(0, student.recent(Box.TRASH, 0).total);
+
+        student.move(newest, Box.JUNK);
+        Letter junk = student.recent(Box.JUNK, 0).letters.get(0);
+        equal(Box.INBOX, junk.original);
+        // Shift the POP number. A matching UID and headers must identify the original.
+        equal("第一行\r\n.Thank you!", student.read(junk.in(1, Box.JUNK)).plain);
+        MailClient.Batch filtered = student.recent(Box.INBOX, 0);
+        equal(16, filtered.letters.get(0).number);
+        equal(15, filtered.letters.size());
+        equal(1, student.recent(Box.INBOX, filtered.nextBefore).letters.size());
+        student.move(junk, Box.TRASH);
+        Letter hidden = student.recent(Box.TRASH, 0).letters.get(0);
+        try {
+            student.remove(hidden);
+            fail("Deleted a POP message");
+        } catch (MailClient.RefreshNeeded expected) {
+        }
+        student.move(hidden, Box.INBOX);
+        equal(0, student.recent(Box.TRASH, 0).total);
+        equal(newest.key, student.recent(Box.INBOX, 0).letters.get(0).key);
+
+        for (int i = 0; i < 17; i++) student.saveDraft("", "sample " + i, "", "");
+        MailClient.Batch first = student.recent(Box.DRAFTS, 0);
+        equal(15, first.letters.size());
+        equal(17, first.total);
+        MailClient.Batch rest = student.recent(Box.DRAFTS, first.nextBefore);
+        equal(2, rest.letters.size());
+        equal(0, rest.nextBefore);
+        equal("sample 0", rest.letters.get(1).subject);
+
+        // Re-open with the same provider and identity. A different identity cannot
+        // read a stale row, even if its account file is replaced with the first file.
+        try (MailClient reload = new MailClient("fixture", "test-only".toCharArray(), 0);
+                MailClient second = new MailClient("second", "test-only".toCharArray(), 0)) {
+            reload.enableFolders(storage);
+            second.enableFolders(storage);
+            reload.recent(1);
+            second.recent(1);
+            equal(17, reload.recent(Box.DRAFTS, 0).total);
+            equal(0, second.recent(Box.DRAFTS, 0).total);
+            try {
+                second.read(first.letters.get(0));
+                fail("Cross-account access");
+            } catch (MailClient.RefreshNeeded expected) {
+            }
+            second.saveDraft("", "other", "not shared", "");
+            Path other;
+            try (java.util.stream.Stream<Path> paths = Files.list(storage.directory)) {
+                other = paths.filter(p -> !file.equals(p)).findFirst().orElseThrow();
+            }
+            byte[] copy = Files.readAllBytes(file);
+            Files.write(other, copy);
+            try {
+                second.recent(Box.DRAFTS, 0);
+                fail("Accepted a snapshot copied from a different account");
+            } catch (IOException expected) {
+            }
+            check(second.recent(Box.INBOX, 1).storageUnavailable);
+            try {
+                second.saveDraft("", "do not overwrite", "x", "");
+                fail("Replaced unreadable snapshot");
+            } catch (IOException expected) {
+            }
+            check(Arrays.equals(copy, Files.readAllBytes(other)));
+        }
+        System.out.println(
+                "PASS  authenticated encrypted folders, stale edits, local moves, restore,"
+                        + " pagination, account isolation and corruption handling");
     }
 
     static void validation() throws Exception {
@@ -120,22 +324,32 @@ final class MailClientTest {
         }
         System.out.println(
                 "PASS  mail validation, recipient checks, Big5 and UTF-8, reply headers, HTML"
-                    + " isolation, size limits, logout");
+                        + " isolation, size limits, logout");
     }
 
     public static void main(String[] args) throws Exception {
         validation();
+        attachments();
         if (args.length == 0) return;
         // This suite must never address NTU. Both ports are random and bind only to loopback.
         check(MailClient.STUDENTS.equals("localhost") && MailClient.SEND.equals("localhost"));
         check(MailClient.RECEIVE_PORT > 1024 && MailClient.SEND_PORT > 1024);
         try (MailClient student = new MailClient("fixture", "test-only".toCharArray(), 0)) {
+            TestFolders storage = new TestFolders(Path.of(args[1]));
+            student.enableFolders(storage);
+            try {
+                student.recent(Box.DRAFTS, 0);
+                fail("Local access before server authentication");
+            } catch (MailClient.NoFolder expected) {
+            }
             MailClient.Batch batch = student.recent(0);
             equal(17, batch.total);
             equal(15, batch.letters.size());
             for (int i = 0; i < 15; i++) equal(17 - i, batch.letters.get(i).number);
             MailClient.Letter newest = batch.letters.get(0);
             equal(17, newest.number);
+            equal("fake-uid-17", newest.uid);
+            equal("fixture@example.org", newest.to);
             equal("台大課程", newest.subject);
             equal("Lab Team", newest.from);
             equal("team@example.org", newest.address);
@@ -153,17 +367,57 @@ final class MailClientTest {
             MailClient.Body body = student.read(newest);
             equal("第一行\r\n.Thank you!", body.plain);
             check(body.attachments && body.html.contains("example.invalid"));
+            equal("private.bin", body.files.get(0).name);
+            equal("not displayed", new String(body.files.get(0).data, StandardCharsets.UTF_8));
+            deviceFolders(student, newest, storage);
             try {
                 student.read(new MailClient.Letter(1, "wrong", "a", "x", "", "d", 0));
                 fail("Wrong message identity");
             } catch (MailClient.RefreshNeeded expected) {
             }
+            int before = student.recent(Box.DRAFTS, 0).total;
+            student.saveDraft("office@example.org", "Re: 台大課程", "Before delivery", newest.id);
+            Letter outgoing = student.recent(Box.DRAFTS, 0).letters.get(0);
             try {
-                student.send("rejected@example.org", "Test", "Body", "");
+                student.send("rejected@example.org", "Test", "Body", "", outgoing);
                 fail("Server rejection reported as success");
             } catch (javax.mail.SendFailedException expected) {
             }
-            student.send("office@example.org", "Re: 台大課程", "Thanks!\r\n.hello\r\n謝謝", newest.id);
+            equal(0, student.recent(Box.SENT, 0).total);
+            try {
+                student.send(
+                        "uncertain@example.org", "test uncertainty", "not confirmed", "", outgoing);
+                fail("Disconnect mistaken for confirmed delivery");
+            } catch (MailClient.SendUncertain expected) {
+            }
+            equal(0, student.recent(Box.SENT, 0).total);
+            equal(before + 1, student.recent(Box.DRAFTS, 0).total);
+            equal("Before delivery", student.read(outgoing).plain);
+            check(
+                    student.send(
+                            "office@example.org",
+                            "Re: 台大課程",
+                            "Thanks!\r\n.hello\r\n謝謝",
+                            newest.id,
+                            outgoing));
+            equal(before, student.recent(Box.DRAFTS, 0).total);
+            try {
+                student.send("office@example.org", "Stale send", "No duplicate", "", outgoing);
+                fail("Sent a stale draft");
+            } catch (MailClient.RefreshNeeded expected) {
+            }
+            MailClient.Batch copies = student.recent(Box.SENT, 0);
+            equal(1, copies.total);
+            Letter sent = copies.letters.get(0);
+            equal("office@example.org", sent.to);
+            equal("Thanks!\r\n.hello\r\n謝謝", student.read(sent).plain);
+            student.move(sent, Box.TRASH);
+            student.move(student.recent(Box.TRASH, 0).letters.get(0), Box.SENT);
+            equal(1, student.recent(Box.SENT, 0).total);
+            student.enableFolders(new TestFolders(storage.directory)); // Wrong key
+            check(!student.send("archive-failure@example.org", "delivered", "not saved", ""));
+            student.enableFolders(storage);
+            equal(1, student.recent(Box.SENT, 0).total);
         }
         try (MailClient invalid = new MailClient("fixture", "wrong-fixture".toCharArray(), 0)) {
             try {

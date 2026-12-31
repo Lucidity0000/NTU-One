@@ -14,14 +14,14 @@ for value in ("package: name='app.ntucool.companion'", "sdkVersion:'26'",
               "targetSdkVersion:'36'", "launchable-activity: name='app.ntucool.companion.StudentActivity'"):
     assert value in badging, (value, badging[:1200])
 assert "application-debuggable" not in badging
-assert "versionCode='13'" in badging and "versionName='1.8.1'" in badging
+assert "versionCode='14'" in badging and "versionName='1.9.0'" in badging
 assert re.findall(r"uses-permission: name='([^']+)'", info("permissions")) == ["android.permission.INTERNET"]
 manifest = subprocess.check_output([aapt, "dump", "xmltree", apk, "AndroidManifest.xml"], text=True)
 assert re.search(r"android:usesCleartextTraffic\(.*?\)=\(type 0x12\)0x0\b", manifest)
 assert re.search(r"android:allowBackup\(.*?\)=\(type 0x12\)0x0\b", manifest)
 activities = manifest.split("E: activity (")[1:]
-assert len(activities) == 3
-for name in ["CampusActivity", "PlannerActivity"]:
+assert len(activities) == 4
+for name in ["CampusActivity", "PlannerActivity", "AcademicActivity"]:
     entry = next(item for item in activities if name in item)
     assert re.search(r"android:exported\(.*?\)=\(type 0x12\)0x0\b", entry), entry
 assert ":campus" in manifest
@@ -49,13 +49,17 @@ with ZipFile(apk) as archive:
     assert {"META-INF/mailcap", "META-INF/javamail.default.providers", "META-INF/mailcap.default"} <= files
     assert archive.read("assets/cool-login.js") == (Path(__file__).parent / "cool-login.js").read_bytes()
     assert archive.read("assets/myntu-login.js") == (Path(__file__).parent / "myntu-login.js").read_bytes()
-    for helper in ("academic.js",):
+    for helper in ("academic.js", "webmail-folder.js", "webmail-login.js"):
         assert archive.read("assets/" + helper) == (Path(__file__).parent / helper).read_bytes()
     dex = archive.read("classes.dex")
-    for token in (b"portalSlot",b"sharedMailProvider",b"https://web2.cc.ntu.edu.tw",b"myntu-login.js",b"academic.js",b"https://course.ntu.edu.tw/",b"portalServices"):
+    for token in (b"portalSlot",b"sharedMailProvider",b"https://web2.cc.ntu.edu.tw",b"myntu-login.js",b"academic.js",b"https://course.ntu.edu.tw/",b"portalServices", b"AcademicActivity", b"webmail-folder.js", b"webmail-login.js", b"org/jsoup/Jsoup"):
         assert token in dex, token
+    for component in (b"AcademicActivity", b"AcademicHtml", b"AcademicHttp", b"NativeOffice",
+                      b"MailAttachments", b"MailFolders", b"MailStorage", b"WebmailFolder"):
+        assert b"Lapp/ntucool/companion/" + component + b";" in dex, component
+    assert b"jsoup 1.18.3 (MIT)" in archive.read("assets/planner/notices.txt")
     if "android.permission.INTERNET" in info("permissions"):
-        for fragment in (b"SyntheticData", b"native13qa", b"FixtureRunner", b"MailVaultTest", b"localdevice150", b"Offline NTU QA", b"Mina Lin"):
+        for fragment in (b"SyntheticData", b"native13qa", b"FixtureRunner", b"MailVaultTest", b"localdevice150", b"localdevice190", b"FixtureReader", b"AcademicHtmlTest", b"NativeOfficeTest", b"Offline NTU QA", b"Mina Lin"):
             assert fragment not in dex, fragment
     for fragment in (b"Total points earned", b"Good morning", b"Good afternoon", b"Good evening"):
         assert fragment not in dex, fragment

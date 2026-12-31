@@ -218,6 +218,7 @@ public final class StudentActivity extends Design {
     @Override
     protected void onActivityResult(int req, int result, Intent data) {
         super.onActivityResult(req, result, data);
+        if (mailbox != null && mailbox.result(req, result, data)) return;
         if (!sync.result(req, result, data) && !campus.handleResult(req, result, data))
             files.result(req, result, data);
     }

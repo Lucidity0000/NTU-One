@@ -502,6 +502,7 @@ final class CoolSync {
     }
 
     void webCleared() {
+        saved.studentWebmail(false);
         saved.disablePortal();
         setEnabled(false);
         cancel();

@@ -65,8 +65,10 @@ final class MyNtu {
     }
 
     void visit(Site site) {
-        if (a.demo && site.academic()) {
-            AcademicPanel.demo(a, site);
+        if ("ntu375".equals(site.id)) site = MyNtuSites.find("grades");
+        if (site.academic()) {
+            if (a.demo) AcademicPanel.demo(a, site);
+            else a.campus.academic(site);
             return;
         }
         if ("ntu365".equals(site.id)) {

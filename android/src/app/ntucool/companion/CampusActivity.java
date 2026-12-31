@@ -41,9 +41,9 @@ import java.io.ByteArrayInputStream;
 
 /**
  * COOL and mail can remain open side by side. myNTU and the dedicated COOL sign-in each have their
- * own navigation boundaries. The saved login is restricted to the two official sign-in forms.
+ * own navigation boundaries. The saved login is restricted to the opted-in official sign-in form.
  */
-public final class CampusActivity extends Design {
+public final class CampusActivity extends SignInHost {
     private static final int COOL = 0, MAIL = 1, MYNTU = 2;
     private static final int NETWORK = 1, CERTIFICATE = 2, ENGINE = 3, OUTSIDE = 4, SERVER = 5;
 
@@ -70,7 +70,7 @@ public final class CampusActivity extends Design {
     private CampusFiles files;
     private CoolSignIn automatic;
     private PortalRoute directory;
-    private AcademicReader academic;
+    private WebmailFolder serverFolder;
     private boolean catalog;
 
     static Intent intent(Activity a, String url, boolean zh, int provider, boolean handoff) {
@@ -142,6 +142,19 @@ public final class CampusActivity extends Design {
             pages[MAIL] = new Page(first == MAIL ? url : CampusUrls.MAIL[provider]);
             current = state == null ? first : state.getInt("tab", first) == MAIL ? MAIL : COOL;
         }
+        if (!portal
+                && !loginOnly
+                && current == MAIL
+                && state == null
+                && provider != 2
+                && CampusUrls.MAIL[provider].equals(url)) {
+            serverFolder =
+                    WebmailFolder.selected(
+                            this, getIntent().getStringExtra("serverFolder"), provider);
+            String slot = getIntent().getStringExtra("studentMailSlot");
+            if (provider == 0 && serverFolder != null && slot != null && !slot.isEmpty())
+                automatic = CoolSignIn.studentMail(this, slot);
+        }
         buildFrame();
         show(current);
     }
@@ -197,10 +210,6 @@ public final class CampusActivity extends Design {
         viewport = add(body, new FrameLayout(this), MATCH, 0, 1);
         rule(body);
         LinearLayout controls = add(body, pad(row(), 6, 1));
-        if (portal && directory == null) {
-            String kind = AcademicRecords.service(page().start);
-            if (!kind.isEmpty()) academic = new AcademicReader(this, viewport, controls, kind);
-        }
         if (loginOnly) {
             continueButton =
                     fill(
@@ -550,6 +559,13 @@ public final class CampusActivity extends Design {
                 view.loadUrl(updated);
                 return true;
             }
+            if (portal && "GET".equals(req.getMethod())) {
+                String records = AcademicRecords.service(url);
+                if (!records.isEmpty()) {
+                    complete(new Intent().putExtra("portalSite", records));
+                    return true;
+                }
+            }
             if (allowedDestination(url)) return false;
             if (p == page()) unsupported();
             return true;
@@ -577,7 +593,11 @@ public final class CampusActivity extends Design {
         @Override
         public void onPageStarted(WebView view, String url, Bitmap icon) {
             if (!live(view)) return;
-            if (academic != null) academic.reset();
+            if (portal && !AcademicRecords.service(url).isEmpty()) {
+                view.stopLoading();
+                complete(new Intent().putExtra("portalSite", AcademicRecords.service(url)));
+                return;
+            }
             if (automatic != null) automatic.navigation();
             if (!allowedDestination(url)) {
                 view.stopLoading();
@@ -612,8 +632,11 @@ public final class CampusActivity extends Design {
                 p.committed = view.getCertificate() != null;
                 if (automatic != null && p.committed && url.equals(view.getUrl()))
                     automatic.finished(view, url);
-                if (academic != null && p.committed && url.equals(view.getUrl()))
-                    academic.finished(view, url);
+                if (serverFolder != null
+                        && current == MAIL
+                        && page() == p
+                        && p.committed
+                        && url.equals(view.getUrl())) serverFolder.open(view, url);
                 if (loginOnly
                         && p.committed
                         && url.equals(view.getUrl())
@@ -632,10 +655,6 @@ public final class CampusActivity extends Design {
             if (!allowedDestination(url)) {
                 fail(p, OUTSIDE);
                 return;
-            }
-            if (academic != null && p.committed) {
-                academic.reset();
-                if (url.equals(view.getUrl())) academic.finished(view, url);
             }
             if (!p.host.equals(actual)) p.committed = false;
             p.host = actual;
@@ -714,7 +733,7 @@ public final class CampusActivity extends Design {
     }
 
     boolean canSignIn(WebView view) {
-        return (loginOnly || portal)
+        return (loginOnly || portal || (serverFolder != null && current == MAIL && provider == 0))
                 && !paused
                 && active(view)
                 && page().committed
@@ -749,7 +768,6 @@ public final class CampusActivity extends Design {
     private void fail(Page p, int cause) {
         if (clearing || isFinishing() || isDestroyed()) return;
         if (automatic != null) automatic.stop();
-        if (academic != null) academic.reset();
         p.problem = cause;
         p.committed = false;
         if (p == page()) recovery(p);
@@ -927,15 +945,6 @@ public final class CampusActivity extends Design {
                                                 .putExtra("name", suggested)));
             }
         }
-        if (academic != null
-                && active(p.view)
-                && academic.kind.equals(AcademicRecords.service(p.view.getUrl()))) {
-            menu(
-                    links,
-                    academic.visible() ? "Globe" : "BookMarked",
-                    academic.visible() ? t("Official page", "校方網頁") : t("Native records", "原生紀錄"),
-                    () -> academic.mode(p.view));
-        }
         if (catalog) portalLink(links, "BookOpen", MyNtuSites.find("classic"));
         menu(links, "PanelsTopLeft", t("Shortcuts", "常用功能"), this::shortcuts);
         if (portal)
@@ -984,6 +993,7 @@ public final class CampusActivity extends Design {
         if (clearing) return;
         clearing = true;
         CoolProvider.endSession();
+        getSharedPreferences("academic", 0).edit().clear().apply();
         closeSheet();
         files.cancel();
         for (Page p : pages) if (p != null) dispose(p);
@@ -1079,7 +1089,6 @@ public final class CampusActivity extends Design {
     protected void onDestroy() {
         closeSheet();
         if (automatic != null) automatic.stop();
-        if (academic != null) academic.reset();
         if (files != null) files.close();
         for (Page p : pages) if (p != null) dispose(p);
         if (cleaner != null) cleaner.destroy();

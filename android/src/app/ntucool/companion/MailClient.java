@@ -11,9 +11,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
+import java.util.Set;
 
 import javax.mail.Address;
 import javax.mail.Folder;
@@ -34,7 +36,8 @@ import javax.mail.internet.MimeUtility;
 /**
  * Direct, user-initiated client for the POP3S and SMTPS services published by NTU. No network
  * endpoint comes from the UI. Only an explicit opt-in permits the separate mail vault to remember a
- * verified login. Messages and drafts stay in memory.
+ * verified login. POP has no remote folders. Native folder changes are device-only, in a separate
+ * encrypted file, and never issue delete or expunge commands.
  */
 final class MailClient implements AutoCloseable {
     static final String STUDENTS = "msa.ntu.edu.tw",
@@ -45,10 +48,35 @@ final class MailClient implements AutoCloseable {
     final String user, address, server;
     private char[] password;
     private final Session session;
-    private volatile boolean closed;
+    private volatile boolean closed, verified;
+    private volatile MailFolders folders;
+    final String owner;
+
+    enum Box {
+        INBOX,
+        DRAFTS,
+        SENT,
+        JUNK,
+        TRASH
+    }
+
+    static boolean supportsFolders(int provider) {
+        return provider == 0 || provider == 1;
+    }
+
+    void enableFolders(MailFolders storage) {
+        folders = storage;
+    }
+
+    private MailFolders local() throws IOException {
+        check();
+        if (!verified || folders == null) throw new NoFolder();
+        return folders;
+    }
 
     static final class Letter {
-        final String from, address, subject, key, reply, id;
+        final String from, address, subject, key, reply, id, to, owner, uid;
+        final Box box, original;
         final int number;
         final long time;
 
@@ -60,6 +88,27 @@ final class MailClient implements AutoCloseable {
                 String reply,
                 String subject,
                 long time) {
+            this(number, id, from, address, reply, subject, time, "", "", "", Box.INBOX, Box.INBOX);
+        }
+
+        Letter(
+                int number,
+                String id,
+                String from,
+                String address,
+                String reply,
+                String subject,
+                long time,
+                String to,
+                String owner,
+                String uid,
+                Box box,
+                Box original) {
+            this.to = to;
+            this.owner = owner;
+            this.uid = uid;
+            this.box = box;
+            this.original = original;
             this.number = number;
             this.id = id;
             this.from = from;
@@ -67,12 +116,20 @@ final class MailClient implements AutoCloseable {
             this.reply = reply;
             this.subject = subject;
             this.time = time;
-            this.key = id.isEmpty() ? time + "\n" + from + "\n" + subject : id;
+            this.key =
+                    uid + "\n" + id + "\n" + time + "\n" + address + "\n" + from + "\n" + subject;
+        }
+
+        Letter in(int number, Box box) {
+            return new Letter(
+                    number, id, from, address, reply, subject, time, to, owner, uid, box, original);
         }
     }
 
     static final class Batch {
         final int total;
+        int nextBefore;
+        boolean storageUnavailable;
         final List<Letter> letters = new ArrayList<>();
 
         Batch(int total) {
@@ -80,11 +137,36 @@ final class MailClient implements AutoCloseable {
         }
     }
 
+    static final class Attachment {
+        final String name, type;
+        final byte[] data;
+        private final Charset charset;
+
+        Attachment(String name, String type, byte[] data, Charset charset) {
+            this.name = name;
+            this.type = type;
+            this.data = data;
+            this.charset = charset;
+        }
+
+        String text() {
+            if (data == null) return "";
+            String contents = new String(data, 0, Math.min(data.length, MAX_TEXT), charset);
+            return contents.replaceAll("[\\p{Cf}\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]", " ");
+        }
+    }
+
     static final class Body {
-        String plain = "", html = "";
+        final List<Attachment> files = new ArrayList<>();
+        private int bytes;
+        String plain = "", html = "", parent = "";
         int parts;
         boolean attachments, clipped;
     }
+
+    static final class NoFolder extends IOException {}
+
+    static final class FolderFull extends IOException {}
 
     static final class RefreshNeeded extends IOException {}
 
@@ -154,6 +236,7 @@ final class MailClient implements AutoCloseable {
             if (c == '\r' || c == '\n' || c == 0) throw new IllegalArgumentException();
         server = provider == 0 ? STUDENTS : OTHERS;
         address = user + "@ntu.edu.tw";
+        owner = server + "|" + user;
         password = secret.clone();
         Properties properties = configuration();
         properties.setProperty("mail.from", address);
@@ -172,7 +255,7 @@ final class MailClient implements AutoCloseable {
         return password.clone();
     }
 
-    private void check() throws IOException {
+    void check() throws IOException {
         if (closed || Thread.currentThread().isInterrupted()) throw new IOException();
     }
 
@@ -196,6 +279,8 @@ final class MailClient implements AutoCloseable {
             check();
             inbox = (POP3Folder) store.getFolder("INBOX");
             inbox.open(Folder.READ_ONLY);
+            check();
+            verified = true;
             return action.run(inbox);
         } finally {
             if (inbox != null)
@@ -211,33 +296,64 @@ final class MailClient implements AutoCloseable {
     }
 
     Batch recent(int before) throws MessagingException, IOException {
+        return recent(Box.INBOX, before);
+    }
+
+    Batch recent(Box box, int before) throws MessagingException, IOException {
+        check();
+        if (box != Box.INBOX) return local().list(this, box, before);
         return receive(
                 inbox -> {
                     int total = inbox.getMessageCount();
                     if (before > total + 1) throw new RefreshNeeded();
                     int end = before <= 0 ? total : Math.min(before - 1, total);
                     Batch batch = new Batch(total);
-                    for (int id = end; id > Math.max(0, end - BATCH); id--) {
-                        check();
-                        POP3Message remote = (POP3Message) inbox.getMessage(id);
-                        // TOP fetches headers only. Never bulk-download message bodies or
-                        // attachments.
-                        try (InputStream top = remote.top(0)) {
-                            if (top == null) throw new IOException();
-                            batch.letters.add(header(new MimeMessage(session, top), id));
+                    Set<String> hidden = new HashSet<>();
+                    if (folders != null) {
+                        try {
+                            hidden = local().hidden(this);
+                        } catch (IOException unavailable) {
+                            check();
+                            batch.storageUnavailable = true;
                         }
                     }
+                    // Cap the number of header requests even when many rows are filtered.
+                    int id = end;
+                    while (id > 0 && batch.letters.size() < BATCH && end - id < 3 * BATCH) {
+                        check();
+                        POP3Message remote = (POP3Message) inbox.getMessage(id);
+                        // TOP fetches headers only, never a full message or attachment.
+                        try (InputStream top = remote.top(0)) {
+                            if (top == null) throw new IOException();
+                            Letter row =
+                                    header(
+                                            new MimeMessage(session, top),
+                                            id,
+                                            owner,
+                                            uid(inbox, remote));
+                            if (!hidden.contains(row.key)) batch.letters.add(row);
+                        }
+                        id--;
+                    }
+                    batch.nextBefore = id == 0 ? 0 : id + 1;
                     return batch;
                 });
     }
 
+    private String uid(POP3Folder inbox, POP3Message remote) throws MessagingException {
+        // POP message numbers can change between connections. UIDL is optional.
+        return folders == null ? "" : clean(inbox.getUID(remote), 128);
+    }
+
     Body read(Letter letter) throws MessagingException, IOException {
+        check();
+        if (!owner.equals(letter.owner)) throw new RefreshNeeded();
+        if (letter.original != Box.INBOX) return local().read(this, letter);
         return receive(
                 inbox -> {
-                    if (letter.number < 1 || inbox.getMessageCount() < letter.number)
-                        throw new RefreshNeeded();
-                    POP3Message message = (POP3Message) inbox.getMessage(letter.number);
-                    Letter actual = header(message, letter.number);
+                    POP3Message message = locate(inbox, letter);
+                    Letter actual =
+                            header(message, message.getMessageNumber(), owner, uid(inbox, message));
                     if (!actual.key.equals(letter.key)) throw new RefreshNeeded();
                     int size = message.getSize();
                     if (size < 0 || size > MAX_MESSAGE) throw new Large();
@@ -246,7 +362,59 @@ final class MailClient implements AutoCloseable {
                 });
     }
 
+    private POP3Message locate(POP3Folder inbox, Letter item)
+            throws IOException, MessagingException {
+        int count = inbox.getMessageCount();
+        if (item.number >= 1 && item.number <= count) {
+            POP3Message m = (POP3Message) inbox.getMessage(item.number);
+            if (item.uid.isEmpty() || item.uid.equals(uid(inbox, m))) return m;
+        }
+        if (!item.uid.isEmpty() && count > 0 && count <= 50000) {
+            // A server-side deletion renumbered an item marked locally. Fetch the
+            // UID list once, without downloading unrelated headers or content.
+            javax.mail.FetchProfile fp = new javax.mail.FetchProfile();
+            fp.add(javax.mail.UIDFolder.FetchProfileItem.UID);
+            inbox.fetch(new Message[] {inbox.getMessage(1)}, fp);
+            for (int i = count; i > 0; i--) {
+                check();
+                POP3Message candidate = (POP3Message) inbox.getMessage(i);
+                if (item.uid.equals(uid(inbox, candidate))) return candidate;
+            }
+        }
+        throw new RefreshNeeded();
+    }
+
+    void remove(Letter item) throws IOException {
+        local().remove(this, item);
+    }
+
+    void move(Letter item, Box destination) throws IOException {
+        local().move(this, item, destination);
+    }
+
+    void saveDraft(String to, String subject, String text, String parent) throws IOException {
+        saveDraft(to, subject, text, parent, null);
+    }
+
+    void saveDraft(String to, String subject, String text, String parent, Letter prior)
+            throws IOException {
+        if (to == null
+                || (!to.isEmpty() && !recipient(to))
+                || subject == null
+                || !subject.equals(clean(subject, 250))
+                || text == null
+                || text.length() > 48000
+                || (to.isEmpty() && subject.isEmpty() && text.trim().isEmpty()))
+            throw new IllegalArgumentException();
+        local().save(this, Box.DRAFTS, to, subject, text, replyId(parent), prior);
+    }
+
     static Letter header(MimeMessage message, int number) throws MessagingException {
+        return header(message, number, "", "");
+    }
+
+    private static Letter header(MimeMessage message, int number, String owner, String uid)
+            throws MessagingException {
         InternetAddress sender = null, target = null;
         try {
             sender = first(message.getFrom());
@@ -260,6 +428,15 @@ final class MailClient implements AutoCloseable {
                         : clean(sender.getPersonal(), 130);
         String email = sender == null ? "" : clean(sender.getAddress(), 254);
         String reply = target != null && recipient(target.getAddress()) ? target.getAddress() : "";
+        String to = "";
+        try {
+            Address[] recipients = message.getRecipients(Message.RecipientType.TO);
+            InternetAddress single = first(recipients);
+            if (single != null && recipients.length == 1 && recipient(single.getAddress()))
+                to = single.getAddress();
+        } catch (javax.mail.internet.AddressException malformed) {
+            // A malformed To header must not hide an otherwise readable message.
+        }
         Date when = message.getSentDate();
         return new Letter(
                 number,
@@ -268,7 +445,12 @@ final class MailClient implements AutoCloseable {
                 email,
                 reply,
                 clean(message.getSubject(), 500),
-                when == null ? 0 : when.getTime());
+                when == null ? 0 : when.getTime(),
+                to,
+                owner,
+                uid,
+                Box.INBOX,
+                Box.INBOX);
     }
 
     private static InternetAddress first(Address[] list) {
@@ -295,46 +477,117 @@ final class MailClient implements AutoCloseable {
             out.clipped = true;
             return;
         }
-        if (Part.ATTACHMENT.equalsIgnoreCase(part.getDisposition()) || part.getFileName() != null) {
-            out.attachments = true;
-            return;
+        String filename;
+        try {
+            filename = part.getFileName();
+        } catch (MessagingException | RuntimeException malformed) {
+            filename = "";
         }
-        if (part.isMimeType("multipart/*") && part instanceof MimePart) {
+        boolean file = Part.ATTACHMENT.equalsIgnoreCase(part.getDisposition()) || filename != null;
+        if (!file && part.isMimeType("multipart/*") && part instanceof MimePart) {
             MimeMultipart children = new MimeMultipart(new MimePartDataSource((MimePart) part));
             int count = children.getCount();
-            if (count > 48) out.clipped = true;
-            for (int i = 0; i < Math.min(count, 48) && out.parts < 48; i++)
+            for (int i = 0; i < count; i++) {
+                if (out.parts >= 48) {
+                    out.clipped = true;
+                    break;
+                }
                 extract(children.getBodyPart(i), out, depth + 1);
+            }
             return;
         }
         boolean plain = part.isMimeType("text/plain");
-        if (!plain && !part.isMimeType("text/html")) {
-            out.attachments = true;
+        if (file || (!plain && !part.isMimeType("text/html"))) {
+            attachment(part, filename, out);
             return;
         }
         if (plain ? !out.plain.isEmpty() : !out.html.isEmpty()) return;
-        Charset charset = StandardCharsets.UTF_8;
+        byte[] bytes = content(part, MAX_TEXT, out, true);
+        String text = new String(bytes, charset(part)).trim();
+        if (plain) out.plain = text;
+        else out.html = text;
+    }
+
+    private static Charset charset(Part part) {
         try {
             String declared = new ContentType(part.getContentType()).getParameter("charset");
-            if (declared != null) charset = Charset.forName(MimeUtility.javaCharset(declared));
+            if (declared != null) return Charset.forName(MimeUtility.javaCharset(declared));
         } catch (RuntimeException | MessagingException unsupported) {
-            /* Best effort with UTF-8. */
+            // Unknown character set, use UTF-8.
         }
+        return StandardCharsets.UTF_8;
+    }
+
+    private static void attachment(Part part, String filename, Body out) {
+        out.attachments = true;
+        if (out.files.size() >= 24) {
+            out.clipped = true;
+            return;
+        }
+        String type = "application/octet-stream";
+        try {
+            String base =
+                    new ContentType(part.getContentType()).getBaseType().toLowerCase(Locale.ROOT);
+            if (base.matches("[a-z0-9.+_-]{1,40}/[a-z0-9.+_-]{1,96}")) type = base;
+        } catch (MessagingException | RuntimeException ignored) {
+            // Treat malformed or missing media types as arbitrary binary data.
+        }
+        if (filename != null) {
+            try {
+                filename = MimeUtility.decodeText(filename);
+            } catch (IOException | RuntimeException ignored) {
+                // Keep an undecodable label only after normalizing it.
+            }
+        }
+        // A MIME filename is display text only, never a path or an implicit launch request.
+        String name =
+                clean(filename, 140).replaceAll("[\\\\/:*?\"<>|]", "_").replaceFirst("^[. ]+", "");
+        if (name.isEmpty()) name = "attachment-" + (out.files.size() + 1);
+        byte[] data = null;
+        try {
+            data = content(part, MAX_MESSAGE - out.bytes, out, false);
+            if (data != null) out.bytes += data.length;
+        } catch (IOException | MessagingException | RuntimeException malformed) {
+            out.clipped = true;
+        }
+        // Some campus systems send every file as generic binary. Only select a native
+        // viewer for known byte signatures. Never use the filename as an executable type.
+        if (data != null && "application/octet-stream".equals(type)) {
+            String header =
+                    new String(data, 0, Math.min(data.length, 12), StandardCharsets.ISO_8859_1);
+            if (header.startsWith("%PDF-")) type = "application/pdf";
+            else if (header.startsWith("\u0089PNG\r\n\032\n")) type = "image/png";
+            else if (header.startsWith("\u00ff\u00d8\u00ff")) type = "image/jpeg";
+            else if (header.startsWith("GIF89a") || header.startsWith("GIF87a")) type = "image/gif";
+            else if (header.startsWith("RIFF") && header.startsWith("WEBP", 8)) type = "image/webp";
+        }
+        out.files.add(new Attachment(name, type, data, charset(part)));
+    }
+
+    private static byte[] content(Part part, int max, Body out, boolean allowPrefix)
+            throws IOException, MessagingException {
         ByteArrayOutputStream data = new ByteArrayOutputStream();
         try (InputStream in = part.getInputStream()) {
             byte[] bytes = new byte[8192];
             for (int n; (n = in.read(bytes)) != -1; ) {
-                int length = Math.min(n, MAX_TEXT - data.size());
+                int length = Math.min(n, max - data.size());
                 data.write(bytes, 0, length);
                 if (n != length) {
                     out.clipped = true;
+                    if (!allowPrefix) return null;
                     break;
                 }
             }
         }
-        String text = new String(data.toByteArray(), charset).trim();
-        if (plain) out.plain = text;
-        else out.html = text;
+        return data.toByteArray();
+    }
+
+    private static String replyId(String parent) {
+        return parent != null
+                        && parent.length() <= 250
+                        && parent.matches("<[^<>\\s\\p{Cntrl}]+@[^<>\\s\\p{Cntrl}]+>")
+                ? parent
+                : "";
     }
 
     MimeMessage compose(String target, String subject, String text, String parent)
@@ -352,17 +605,28 @@ final class MailClient implements AutoCloseable {
         message.setSubject(subject, "UTF-8");
         message.setSentDate(new Date());
         message.setText(text, "UTF-8");
-        if (parent != null
-                && parent.length() <= 250
-                && parent.matches("<[^<>\\s\\p{Cntrl}]+@[^<>\\s\\p{Cntrl}]+>"))
-            message.setHeader("In-Reply-To", parent);
+        if (!replyId(parent).isEmpty()) message.setHeader("In-Reply-To", parent);
         message.saveChanges();
         return message;
     }
 
-    void send(String to, String subject, String text, String parent)
+    /**
+     * True only if the server accepted delivery and the local Sent copy was saved. Once SMTP
+     * accepts a message, no storage error can trigger a retry.
+     */
+    boolean send(String to, String subject, String text, String parent)
+            throws MessagingException, IOException {
+        return send(to, subject, text, parent, null);
+    }
+
+    boolean send(String to, String subject, String text, String parent, Letter prior)
             throws MessagingException, IOException {
         check();
+        // Check that a persistent draft still belongs to this account and revision before SMTP.
+        if (prior != null) {
+            if (prior.box != Box.DRAFTS || prior.original != Box.DRAFTS) throw new RefreshNeeded();
+            local().read(this, prior);
+        }
         MimeMessage message = compose(to, subject, text, parent);
         Transport transport = session.getTransport("smtps");
         try {
@@ -370,16 +634,30 @@ final class MailClient implements AutoCloseable {
             check();
             try {
                 transport.sendMessage(message, message.getAllRecipients());
+            } catch (com.sun.mail.smtp.SMTPSendFailedException response) {
+                // JavaMail also uses this subtype for EOF after the final DATA dot.
+                // Only an explicit 4xx or 5xx is a known rejection.
+                int code = response.getReturnCode();
+                if (code >= 400 && code < 600) throw response;
+                throw new SendUncertain();
             } catch (javax.mail.SendFailedException rejected) {
+                Address[] delivered = rejected.getValidSentAddresses();
+                if (delivered != null && delivered.length > 0) throw new SendUncertain();
                 throw rejected;
-            } catch (MessagingException failure) {
+            } catch (MessagingException | RuntimeException failure) {
                 throw new SendUncertain();
             }
         } finally {
             try {
                 transport.close();
-            } catch (MessagingException ignored) {
+            } catch (MessagingException | RuntimeException ignored) {
             }
+        }
+        try {
+            local().save(this, Box.SENT, to, subject, text, replyId(parent), prior);
+            return true;
+        } catch (IOException | RuntimeException | LinkageError localFailure) {
+            return false;
         }
     }
 }

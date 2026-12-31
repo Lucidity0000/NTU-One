@@ -37,7 +37,12 @@ with TemporaryDirectory() as temp:
         text = re.sub(r"@(UnsupportedAppUsage|SystemApi\(client = MODULE_LIBRARIES\)|NonNull|Nullable)\s*", "", text)
         (dest / (name + ".java")).write_text(text)
     run("node", "--experimental-strip-types", "android/assets.mjs", dest)
-    run("java", "-m", "jdk.compiler/com.sun.tools.javac.Main", "-encoding", "UTF-8", "-d", dest,
+    run("bash", "android/records-deps.sh")
+    parser = ROOT / "android/build/records/jsoup-1.18.3.jar"
+    run("java", "-m", "jdk.compiler/com.sun.tools.javac.Main", "-encoding", "UTF-8", "-classpath", parser, "-d", dest,
+        JAVA / "NativeOffice.java", ROOT / "android/test/NativeOfficeTest.java",
+        JAVA / "AcademicHttp.java", JAVA / "AcademicHtml.java", ROOT / "android/test/AcademicHtmlTest.java",
+        ROOT / "android/test/AcademicHttpTest.java",
         *dest.glob("*.java"), JAVA / "Board.java", JAVA / "PlannerCalendar.java", JAVA / "CampusUrls.java",
         JAVA / "PortalDirectory.java", JAVA / "PortalRoute.java", JAVA / "AcademicRecords.java",
         JAVA / "CourseCatalog.java", ROOT / "android/test/CourseCatalogTest.java",
@@ -48,6 +53,9 @@ with TemporaryDirectory() as temp:
         JAVA / "CoolApi.java", ROOT / "android/test/CoolApiTest.java",
         JAVA / "CoolRecords.java", ROOT / "android/test/CoolRecordsTest.java",
         ROOT / "android/test/PlannerTest.java", ROOT / "android/test/CampusTest.java")
+    run("java", "-classpath", dest, "app.ntucool.companion.NativeOfficeTest")
+    run("java", "-classpath", os.pathsep.join(map(str, [dest, parser])), "app.ntucool.companion.AcademicHtmlTest")
+    run("java", "-classpath", os.pathsep.join(map(str, [dest, parser])), "app.ntucool.companion.AcademicHttpTest")
     run("java", "-classpath", dest, "app.ntucool.companion.LoginAccessTest")
     run("java", "-classpath", dest, "app.ntucool.companion.ForegroundLoginTest")
     run("java", "-classpath", dest, "app.ntucool.companion.CourseCatalogTest")

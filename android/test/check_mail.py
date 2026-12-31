@@ -40,6 +40,7 @@ messages = {i: fixture(i) for i in range(1, 18)}
 sizes = {i: len(data) for i, data in messages.items()}
 sizes[16] = 8 * 1024 * 1024
 received = []
+uncertain = []
 reads = []
 errors = []
 
@@ -77,7 +78,7 @@ class Service(socketserver.StreamRequestHandler):
             if cmd == "CAPA":
                 self.line("+OK\r\nUSER\r\nTOP\r\nUIDL\r\n.")
             elif cmd == "USER":
-                assert args == ["fixture"]
+                assert args in (["fixture"], ["second"])
                 self.line("+OK")
             elif cmd == "PASS":
                 admitted = args == ["test-only"]
@@ -89,6 +90,16 @@ class Service(socketserver.StreamRequestHandler):
                 return
             elif admitted and cmd in ("STAT","NOOP"):
                 self.line(f"+OK {len(messages)} {sum(sizes.values())}")
+            elif admitted and cmd == "UIDL":
+                if args:
+                    i = int(args[0])
+                    assert i in messages
+                    self.line(f"+OK {i} fake-uid-{i}")
+                else:
+                    self.line("+OK")
+                    for i in messages:
+                        self.line(f"{i} fake-uid-{i}")
+                    self.line(".")
             elif admitted and cmd in ("TOP","RETR","LIST"):
                 i = int(args[0])
                 data = messages[i]
@@ -106,6 +117,7 @@ class Service(socketserver.StreamRequestHandler):
 
     def smtp(self):
         self.line("220 localhost fake service")
+        disconnect = False
         admitted = False
         while raw := self.read():
             cmd,*args = raw.decode().split(" ")
@@ -118,6 +130,9 @@ class Service(socketserver.StreamRequestHandler):
                 self.line("235 2.7.0 OK")
             elif admitted and cmd == "RCPT" and "rejected@example.org" in raw.decode():
                 self.line("550 unknown test recipient")
+            elif admitted and cmd == "RCPT" and "uncertain@example.org" in raw.decode():
+                disconnect = True
+                self.line("250 OK")
             elif admitted and cmd in ("MAIL","RCPT","RSET"):
                 self.line("250 OK")
             elif admitted and cmd == "DATA":
@@ -129,7 +144,11 @@ class Service(socketserver.StreamRequestHandler):
                     if raw == b".\r\n":
                         break
                     data.append(raw[1:] if raw.startswith(b"..") else raw)
-                received.append(BytesParser(policy=policy.default).parsebytes(b"".join(data)))
+                parsed = BytesParser(policy=policy.default).parsebytes(b"".join(data))
+                if disconnect:
+                    uncertain.append(parsed)
+                    return
+                received.append(parsed)
                 self.line("250 accepted for local test")
             elif cmd == "QUIT":
                 self.line("221 Bye")
@@ -143,7 +162,7 @@ def run(*args):
 
 
 def compile_client(folder, source):
-    run("java","-m","jdk.compiler/com.sun.tools.javac.Main","-d",folder,"-encoding","UTF-8","-classpath",LIBS,source,TEST)
+    run("java","-m","jdk.compiler/com.sun.tools.javac.Main","-d",folder,"-encoding","UTF-8","-classpath",LIBS,source,SOURCE.with_name("MailFolders.java"),TEST)
 
 
 with tempfile.TemporaryDirectory() as root:
@@ -151,7 +170,7 @@ with tempfile.TemporaryDirectory() as root:
     classpath = str(temp)+os.pathsep+LIBS
     main = "app.ntucool.companion.MailClientTest"
     compile_client(temp,SOURCE)
-    run("java","-cp",classpath,main)
+    run("java","-Xmx128m","-cp",classpath,main)
     if "--unit" in sys.argv:
         sys.exit(0)
     cert, key, trust = temp / "cert.pem",temp / "key.pem",temp / "local.p12"
@@ -173,16 +192,18 @@ with tempfile.TemporaryDirectory() as root:
         java=temp/"MailClient.java"
         java.write_text(code)
         compile_client(temp,java)
-        run("java","-Djava.net.preferIPv4Stack=true","-Djavax.net.ssl.trustStore="+str(trust),
-            "-Djavax.net.ssl.trustStorePassword=local-test","-cp",classpath,main,"local")
+        run("java","-Xmx128m","-Djava.net.preferIPv4Stack=true","-Djavax.net.ssl.trustStore="+str(trust),
+            "-Djavax.net.ssl.trustStorePassword=local-test","-cp",classpath,main,"local",str(temp/"folders"))
         for box in [mailbox,smtp]:
             box.shutdown()
         assert not errors,errors
-        assert len(received)==1
+        assert len(received)==2
+        assert len(uncertain)==1 and uncertain[0]["To"]=="uncertain@example.org"
+        assert received[1]["To"]=="archive-failure@example.org"
         reply=received[0]
         assert reply["From"]=="fixture@ntu.edu.tw" and reply["To"]=="office@example.org"
         assert reply["Subject"]=="Re: 台大課程" and reply["In-Reply-To"]=="<test-17@example.org>"
         assert ".hello" in reply.get_content() and "謝謝" in reply.get_content()
-        assert [i for cmd,i in reads if cmd=="RETR"] == [17], reads
+        assert [i for cmd,i in reads if cmd=="RETR"] == [17,17], reads
         assert ("LIST",16) in reads and ("RETR",16) not in reads
-        print("PASS  only selected content fetched, oversized body skipped, no deletion, one test delivery")
+        print("PASS  only selected content fetched, oversized body skipped, no deletion or automatic resends")

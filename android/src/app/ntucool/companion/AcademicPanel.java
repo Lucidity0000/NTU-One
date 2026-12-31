@@ -29,7 +29,7 @@ final class AcademicPanel {
                 a.button(
                         a.t("Open my NTU records", "查看我的臺大紀錄"),
                         true,
-                        () -> a.university(site.url(a.myNtu.options().chinese(a.zh)))));
+                        () -> a.campus.academic(site)));
     }
 
     AcademicPanel(
@@ -152,7 +152,7 @@ final class AcademicPanel {
             a.space(content, 10);
             a.add(
                     content,
-                    a.note(a.t("For the full report, open the official page.", "完整資料請見校方網頁。")));
+                    a.note(a.t("Some records are too large for this view.", "部分資料過大，無法一次顯示。")));
         }
     }
 

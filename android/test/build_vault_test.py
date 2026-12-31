@@ -59,7 +59,7 @@ with TemporaryDirectory(dir=out.parent) as scratch:
         "-source", "8", "-target", "8", "-Xlint:-options", "-classpath",
         os.pathsep.join(map(str, [PLATFORM, MAIL, ACTIVATION])), "-d", classes,
         SRC / "CoolVault.java", SRC / "LoginRecord.java",
-        SRC / "MailVault.java", SRC / "MailClient.java", SRC / "SavedMail.java",
+        SRC / "MailVault.java", SRC / "MailClient.java", SRC / "MailFolders.java", SRC / "SavedMail.java",
         Path(__file__).resolve().with_name("MailVaultTest.java"))
     run(TOOLS / "d8", "--release", "--min-api", "26", "--lib", PLATFORM,
         "--output", dex, MAIL, ACTIVATION, *classes.rglob("*.class"))
