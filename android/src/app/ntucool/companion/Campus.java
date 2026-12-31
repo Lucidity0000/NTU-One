@@ -266,14 +266,52 @@ final class Campus {
                 inner,
                 a.note(
                         t(
-                                "Changes the default Webmail page. Switching closes your native"
-                                        + " mailbox. Clear sign-ins to remove web sessions.",
-                                "此選項會變更預設的信箱網頁，並關閉原生信箱。若要移除網頁登入狀態，請選擇「清除登入紀錄」。")));
+                                "Switching signs you out of native mail and removes your saved mail"
+                                        + " login. Use Clear sign-ins to remove web sessions.",
+                                "切換會登出原生信箱並移除已儲存的信箱帳密。若要移除網頁登入狀態，請選擇「清除登入紀錄」。")));
         a.space(inner, 9);
         a.add(inner, a.linkButton(t("NTU Mail help", "臺大信箱說明"), () -> open(CampusUrls.MAIL_HELP)));
     }
 
+    void autoLogin() {
+        LinearLayout p = a.sheet(t("Auto-login", "自動登入"));
+        a.add(p, a.title("NTU COOL", 17));
+        a.sync.option(p);
+        if (!a.sync.exists()) {
+            a.space(p, 8);
+            a.add(p, a.linkButton(t("Connect NTU COOL", "連結 NTU COOL"), a.sync::connect));
+        }
+        a.space(p, 18);
+        a.add(p, a.title(t("Native mail", "原生信箱"), 17));
+        a.space(p, 10);
+        a.mailbox.autoLoginRow(a.add(p, a.card()));
+        a.space(p, 16);
+        a.add(
+                p,
+                a.note(
+                        t(
+                                "These options apply to this device. The official Webmail and"
+                                        + " Exchange pages manage their own sessions.",
+                                "這些選項僅適用於本機。校方網頁信箱與 Exchange 的登入狀態由校方管理。")));
+        a.space(p, 15);
+        a.add(
+                p,
+                a.button(
+                        t("Done", "完成"),
+                        true,
+                        () -> {
+                            a.closeSheet();
+                            a.render(true);
+                        }));
+    }
+
     void accountRows(LinearLayout list) {
+        a.menu(
+                list,
+                "LockKeyhole",
+                t("Auto-login", "自動登入"),
+                t("Manage COOL and native mail on this device", "管理此裝置上的 COOL 和原生信箱登入"),
+                this::autoLogin);
         a.menu(
                 list,
                 "BookOpen",
@@ -299,15 +337,16 @@ final class Campus {
                 a.sync.exists()
                         ? t(
                                 "Remove the COOL copy on this phone, including any notes and"
-                                    + " changes in that workspace. Back it up first if needed. Sign"
-                                    + " out of mail and clear the app’s website data. Personal"
-                                    + " planner entries stay on this device.",
-                                "將移除此手機上的 COOL 資料與該空間的筆記及變更，請先備份。也會登出信箱並清除 App 網站資料，個人計畫保留。")
+                                    + " changes in that workspace. Back it up first if needed."
+                                    + " Remove the saved mail login, sign out of mail and clear"
+                                    + " website data. Your personal planner stays on this device.",
+                                "將移除此手機上的 COOL 資料與該空間的筆記及變更，請先備份。也會刪除已儲存的信箱帳密、登出信箱並清除 App"
+                                        + " 網站資料，個人計畫保留。")
                         : t(
-                                "End native mail access and remove NTU cookies and website data in"
-                                    + " this app. Your planner and your mailbox on the server stay"
-                                    + " intact.",
-                                "登出原生信箱並移除 App 內的臺大網站 Cookie 和網站資料。個人計畫與伺服器上的郵件會保留。"),
+                                "Remove your saved login, sign out of native mail and clear NTU"
+                                    + " website data in this app. Your planner and your mailbox on"
+                                    + " the server stay intact.",
+                                "移除已儲存的帳密、登出原生信箱，並清除 App 內的臺大網站資料。個人計畫與伺服器上的郵件會保留。"),
                 t("Clear sign-ins", "清除登入紀錄"),
                 true,
                 this::clearSessions);
@@ -327,13 +366,16 @@ final class Campus {
             if (code == Activity.RESULT_OK
                     && data != null
                     && data.getBooleanExtra("cleared", false))
-                a.toast(t("Sign-ins cleared on this device.", "已清除此裝置上的登入紀錄。"));
+                a.toast(t("Web sign-ins cleared on this device.", "已清除此裝置上的網頁登入紀錄。"));
             else interrupted(request);
             return true;
         }
         if (request != OPEN_COOL && request != OPEN_MAIL) return false;
         if (code != Activity.RESULT_OK) interrupted(request);
-        else if (data != null) handoff(data);
+        else if (data != null && data.getBooleanExtra("cleared", false)) {
+            a.sync.webCleared();
+            a.render(true);
+        } else if (data != null) handoff(data);
         return true;
     }
 

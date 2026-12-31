@@ -6,7 +6,9 @@ import static app.ntucool.companion.StudentActivity.*;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.os.SystemClock;
 import android.view.View;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 
@@ -22,7 +24,12 @@ final class CoolSync {
     private static final int LOGIN = 834;
     private final StudentActivity a;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private static final String AUTO = "autoCool", NEEDS_LOGIN = "coolNeedsLogin";
+    private final ForegroundLogin visit = new ForegroundLogin();
     private int sequence;
+    private boolean automatic;
+    private long started;
+    private String lastFailure = "";
     private boolean running;
     private ProgressBar progress;
 
@@ -50,7 +57,62 @@ final class CoolSync {
         return running;
     }
 
+    boolean enabled() {
+        return a.prefs.getBoolean(AUTO, false);
+    }
+
+    private boolean needsLogin() {
+        return a.prefs.getBoolean(NEEDS_LOGIN, false);
+    }
+
+    private void setEnabled(boolean on) {
+        android.content.SharedPreferences.Editor edit = a.prefs.edit().putBoolean(AUTO, on);
+        if (on) edit.remove(NEEDS_LOGIN);
+        edit.apply();
+        if (!on && automatic && running) cancel();
+        if (on) visit.request();
+        else visit.consumed();
+    }
+
+    void option(LinearLayout panel) {
+        CheckBox box = a.loginCheck(panel, t("Auto-login to COOL", "自動登入 COOL"), enabled(), BLUE);
+        a.add(
+                panel,
+                a.note(
+                        t(
+                                "Refresh courses when you open the app. If your session expires,"
+                                    + " NTU may ask you to sign in again. Your COOL password stays"
+                                    + " with NTU.",
+                                "開啟 App 時自動更新課程。登入過期時，臺大可能會請你重新登入。App 不會儲存 COOL 密碼。")));
+        box.setOnCheckedChangeListener((v, checked) -> setEnabled(checked));
+    }
+
+    void resume() {
+        visit.resume(SystemClock.elapsedRealtime());
+        autoRefresh();
+    }
+
+    void pause() {
+        visit.pause(SystemClock.elapsedRealtime());
+    }
+
+    void autoRefresh() {
+        if (visit.claim(
+                active() && !a.localReadError,
+                enabled() && !needsLogin(),
+                !running
+                        && a.hasWindowFocus()
+                        && a.dialog == null
+                        && !MAIL.equals(a.page)
+                        && !SETTINGS.equals(a.page)
+                        && !MORE.equals(a.page))) {
+            run(false, true);
+        }
+    }
+
     String stamp() {
+        if (needsLogin()) return t("Sign in again to update", "請重新登入以更新");
+        if (!lastFailure.isEmpty()) return lastFailure;
         String when = a.prefs.getString("coolWhen", "");
         if (when.isEmpty()) return "NTU COOL";
         String status =
@@ -94,8 +156,17 @@ final class CoolSync {
                                             + " the university site.",
                                     "部分課程資料暫時無法取得，請稍後重新整理或查看校方網頁。")));
         }
+        a.space(p, 10);
+        option(p);
         a.space(p, 14);
-        a.add(p, a.button(t("Refresh from COOL", "從 COOL 更新"), true, this::refresh));
+        a.add(
+                p,
+                a.button(
+                        needsLogin()
+                                ? t("Sign in again", "重新登入")
+                                : t("Refresh from COOL", "從 COOL 更新"),
+                        true,
+                        this::refresh));
         a.space(p, 10);
         LinearLayout list = a.add(p, a.card());
         a.menu(
@@ -121,6 +192,7 @@ final class CoolSync {
         a.connected = true;
         a.prefs.edit().putBoolean("demo", false).putBoolean("connected", true).apply();
         a.load();
+        visit.request();
         NextWidget.changed(a);
         a.go(HOME);
     }
@@ -154,6 +226,8 @@ final class CoolSync {
                                     + " announcements on this device. Your personal planner stays"
                                     + " separate. Clear sign-ins to remove this copy.",
                                 "將姓名、課程、作業、分數、行事曆與公告載入本機，與個人計畫分開。清除登入紀錄即可移除這份資料。")));
+        a.space(p, 8);
+        option(p);
         a.space(p, 17);
         a.add(p, a.button(t("Continue with NTU ID", "使用臺大帳號繼續"), true, this::login));
         a.space(p, 6);
@@ -163,6 +237,7 @@ final class CoolSync {
     }
 
     private void login() {
+        visit.consumed();
         a.closeSheet();
         a.startActivityForResult(
                 CampusActivity.intent(a, CampusUrls.SSO, a.zh, 0, false)
@@ -182,11 +257,20 @@ final class CoolSync {
             account();
             return;
         }
-        run(false);
+        if (running) return;
+        if (needsLogin()) login();
+        else run(false);
     }
 
     private void run(boolean afterLogin) {
+        run(afterLogin, false);
+    }
+
+    private void run(boolean afterLogin, boolean auto) {
         if (running) return;
+        visit.consumed();
+        automatic = auto;
+        started = SystemClock.elapsedRealtime();
         a.closeSheet();
         running = true;
         final int seq = ++sequence;
@@ -216,7 +300,7 @@ final class CoolSync {
         worker.execute(
                 () -> {
                     try (InputStream in =
-                            a.getContentResolver().openInputStream(CoolProvider.ACTIVE)) {
+                            a.getContentResolver().openInputStream(CoolProvider.active(owner))) {
                         JSONObject payload = new JSONObject(Board.text(in, CoolApi.LIMIT));
                         if (payload.has("error")) {
                             String reason = payload.getString("error");
@@ -245,16 +329,24 @@ final class CoolSync {
                                                     && (!active()
                                                             || a.dialog != null
                                                             || MAIL.equals(a.page))) {
-                                        a.toast(
-                                                t(
-                                                        "Planner changed. Pull down to update"
-                                                                + " again.",
-                                                        "計畫已變更，請下拉重新整理。"));
+                                        if (auto && active() && enabled()) {
+                                            // A later draw or focus change can retry once the
+                                            // planner is safe to update.
+                                            visit.request();
+                                        }
+                                        if (!auto)
+                                            a.toast(
+                                                    t(
+                                                            "Planner changed. Pull down to update"
+                                                                    + " again.",
+                                                            "計畫已變更，請下拉重新整理。"));
                                         return;
                                     }
                                     boolean first = !active();
+                                    lastFailure = "";
                                     a.prefs
                                             .edit()
+                                            .remove(NEEDS_LOGIN)
                                             .putString("coolOwner", id)
                                             .putString("coolName", display)
                                             .putString("coolWhen", minute(now()))
@@ -272,12 +364,13 @@ final class CoolSync {
                                         a.resetTabs();
                                         a.go(HOME);
                                     } else a.render(true);
-                                    a.toast(
-                                            partial
-                                                    ? t(
-                                                            "Some items could not be updated.",
-                                                            "部分項目無法更新。")
-                                                    : t("Courses updated", "課程已更新"));
+                                    if (!auto)
+                                        a.toast(
+                                                partial
+                                                        ? t(
+                                                                "Some items could not be updated.",
+                                                                "部分項目無法更新。")
+                                                        : t("Courses updated", "課程已更新"));
                                 });
                     } catch (java.io.IOException ex) {
                         fail(seq, "engine", afterLogin);
@@ -291,6 +384,32 @@ final class CoolSync {
         a.runOnUiThread(
                 () -> {
                     if (!finish(seq, dialog)) return;
+                    boolean expired = "signin".equals(message);
+                    if ((expired || "account".equals(message)) && exists()) {
+                        // A canceled NTU prompt stays canceled across restarts. The next attempt
+                        // must come from the student, not another render or resume callback.
+                        a.prefs.edit().putBoolean(NEEDS_LOGIN, true).apply();
+                    }
+                    if (automatic) {
+                        if (!active()) return;
+                        lastFailure =
+                                "offline".equals(message)
+                                        ? t("Offline · Saved courses", "離線中 · 已儲存的課程")
+                                        : t("Update paused · Tap refresh", "更新暫停 · 點選更新");
+                        if (a.dialog != null || MAIL.equals(a.page)) return;
+                        a.render(true);
+                        if ("account".equals(message) && a.hasWindowFocus()) {
+                            error(message);
+                            return;
+                        }
+                        if (expired
+                                && visit.canResumeSso(
+                                        enabled(),
+                                        HOME.equals(a.page),
+                                        a.hasWindowFocus() && !a.isFinishing(),
+                                        SystemClock.elapsedRealtime() - started)) login();
+                        return;
+                    }
                     if (a.dialog != null || MAIL.equals(a.page) || (!dialog && !active())) {
                         a.toast(t("COOL update paused", "已暫停更新 COOL"));
                         return;
@@ -317,10 +436,19 @@ final class CoolSync {
         worker.shutdownNow();
     }
 
+    void webCleared() {
+        cancel();
+        lastFailure = "";
+        a.prefs.edit().remove(AUTO).putBoolean(NEEDS_LOGIN, exists()).apply();
+    }
+
     void clear() {
         cancel();
+        lastFailure = "";
         a.prefs
                 .edit()
+                .remove(AUTO)
+                .remove(NEEDS_LOGIN)
                 .remove(SCHOOL)
                 .remove("coolOwner")
                 .remove("coolName")

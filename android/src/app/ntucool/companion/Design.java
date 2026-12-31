@@ -22,6 +22,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -322,6 +323,20 @@ abstract class Design extends Activity {
         v.setMinHeight(dp(40));
         v.setGravity(Gravity.CENTER);
         return hit(v, label, action);
+    }
+
+    CheckBox loginCheck(LinearLayout parent, String label, boolean enabled, int color) {
+        CheckBox box = add(parent, new CheckBox(this));
+        box.setText(label);
+        box.setTextSize(14);
+        box.setTextColor(INK);
+        box.setTypeface(font(640));
+        box.setMinHeight(dp(48));
+        box.setButtonTintList(ColorStateList.valueOf(color));
+        box.setSaveEnabled(false);
+        box.setFilterTouchesWhenObscured(true);
+        box.setChecked(enabled);
+        return box;
     }
 
     View rowButton(String iconName, String label, String sub, int color, Runnable click) {

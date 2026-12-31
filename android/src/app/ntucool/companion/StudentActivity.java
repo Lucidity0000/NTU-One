@@ -162,14 +162,22 @@ public final class StudentActivity extends Design {
         super.onResume();
         if (shell != null) {
             if (mailbox != null) mailbox.resume();
+            sync.resume();
             shell.removeCallbacks(clockUpdate);
             clockUpdate.run();
         }
     }
 
     @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && sync != null) sync.autoRefresh();
+    }
+
+    @Override
     protected void onPause() {
         shell.removeCallbacks(clockUpdate);
+        sync.pause();
         if (mailbox != null) mailbox.pause();
         super.onPause();
     }
@@ -519,6 +527,7 @@ public final class StudentActivity extends Design {
         FrameLayout bottom = add(base, new FrameLayout(this), MATCH, WRAP);
         bottom.setBackgroundColor(WHITE);
         place(bottom, nav(), max, WRAP, Gravity.CENTER, 0, 0);
+        sync.autoRefresh();
         if (y > 0) {
             ScrollView target = scroll;
             target.post(() -> target.scrollTo(0, y));

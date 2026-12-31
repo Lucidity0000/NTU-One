@@ -33,6 +33,19 @@ public final class CoolProvider extends ContentProvider {
     private static final java.util.concurrent.atomic.AtomicInteger generation =
             new java.util.concurrent.atomic.AtomicInteger();
 
+    // The initial sign-in has no saved owner. A refresh must use an exact, private owner route.
+    static Uri active(String expectedOwner) {
+        if ("".equals(expectedOwner)) return ACTIVE;
+        if (!CoolApi.validId(expectedOwner)) throw new IllegalArgumentException("Invalid owner");
+        return Uri.withAppendedPath(ACTIVE, expectedOwner);
+    }
+
+    private static String owner(Uri uri) {
+        if (ACTIVE.equals(uri)) return "";
+        String id = uri == null ? null : uri.getLastPathSegment();
+        return CoolApi.validId(id) && active(id).equals(uri) ? id : null;
+    }
+
     static void endSession() {
         generation.incrementAndGet();
     }
@@ -44,8 +57,10 @@ public final class CoolProvider extends ContentProvider {
 
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
-        if (Binder.getCallingUid() != Process.myUid() || !ACTIVE.equals(uri) || !"r".equals(mode))
+        if (Binder.getCallingUid() != Process.myUid() || !"r".equals(mode))
             throw new FileNotFoundException();
+        String expectedOwner = owner(uri);
+        if (expectedOwner == null) throw new FileNotFoundException();
         return openPipeHelper(
                 uri,
                 "application/json",
@@ -58,7 +73,7 @@ public final class CoolProvider extends ContentProvider {
                             return;
                         }
                         try {
-                            out.write(read());
+                            out.write(read(expectedOwner));
                         } finally {
                             running.set(false);
                         }
@@ -72,7 +87,7 @@ public final class CoolProvider extends ContentProvider {
         return ("{\"error\":\"" + code + "\"}").getBytes(StandardCharsets.UTF_8);
     }
 
-    private byte[] read() {
+    private byte[] read(String expectedOwner) {
         try {
             final int started = generation.get();
             final long deadline = SystemClock.elapsedRealtime() + 65_000L;
@@ -87,9 +102,11 @@ public final class CoolProvider extends ContentProvider {
                                 return get(address, session, deadline);
                             },
                             Board.now().toLocalDate());
-            JSONObject result = service.read();
+            JSONObject result = service.read(expectedOwner);
             byte[] bytes = result.toString().getBytes(StandardCharsets.UTF_8);
             return bytes.length > CoolApi.LIMIT ? error("size") : bytes;
+        } catch (CoolApi.AccountChanged e) {
+            return error("account");
         } catch (CoolApi.SignIn e) {
             return error("signin");
         } catch (CoolApi.Denied | JSONException e) {
@@ -136,7 +153,9 @@ public final class CoolProvider extends ContentProvider {
 
     @Override
     public String getType(Uri u) {
-        return ACTIVE.equals(u) ? "application/json" : null;
+        return Binder.getCallingUid() == Process.myUid() && owner(u) != null
+                ? "application/json"
+                : null;
     }
 
     @Override

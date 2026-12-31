@@ -42,6 +42,8 @@ final class CoolApi {
 
     static final class SignIn extends IOException {}
 
+    static final class AccountChanged extends IOException {}
+
     static final class Denied extends IOException {}
 
     static final class Busy extends IOException {}
@@ -80,9 +82,13 @@ final class CoolApi {
         partial = true;
     }
 
+    static boolean validId(String id) {
+        return id != null && id.matches("[1-9][0-9]{0,15}");
+    }
+
     private static String id(JSONObject o) throws JSONException {
         String id = Board.str(o, "id");
-        if (!id.matches("[1-9][0-9]{0,15}")) throw new JSONException("Invalid ID");
+        if (!validId(id)) throw new JSONException("Invalid ID");
         return id;
     }
 
@@ -101,8 +107,15 @@ final class CoolApi {
     }
 
     JSONObject read() throws IOException, JSONException {
+        return read("");
+    }
+
+    JSONObject read(String expectedOwner) throws IOException, JSONException {
+        // Compare locally before any course request. Never put the owner's ID in the request.
+        if (!"".equals(expectedOwner) && !validId(expectedOwner)) throw new AccountChanged();
         JSONObject profile = new JSONObject(request("users/self/profile").body);
         String account = id(profile);
+        if (!expectedOwner.isEmpty() && !account.equals(expectedOwner)) throw new AccountChanged();
         String name = Board.str(profile, "short_name").trim();
         if (name.isEmpty()) name = Board.str(profile, "name").trim();
         name = name.replaceAll("[\\p{Cc}\\p{Cf}]+", " ").trim();

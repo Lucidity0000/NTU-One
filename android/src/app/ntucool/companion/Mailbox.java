@@ -18,6 +18,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -42,6 +43,10 @@ import javax.mail.AuthenticationFailedException;
 /** Native account chooser, encrypted mail login, inbox, reading and sending. */
 final class Mailbox {
     private final StudentActivity a;
+    private final SavedMail saved;
+    private CheckBox remember;
+    private boolean foreground, attempted, rememberOnSuccess;
+    private int attempt;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final List<MailClient.Letter> letters = new ArrayList<>();
     private final Set<String> opened = new HashSet<>();
@@ -56,12 +61,13 @@ final class Mailbox {
     private String draftTo = "", draftSubject = "", draftBody = "", parent = "", replyKey = "";
     private boolean uncertain;
     private long pausedAt;
-    private static final long TIMEOUT = 600000;
+    private static final long TIMEOUT = ForegroundLogin.TIMEOUT_MS;
     private Dialog confirmation;
     private final Runnable expire = this::expire;
 
     Mailbox(StudentActivity student) {
         a = student;
+        saved = new SavedMail(student);
     }
 
     private String t(String en, String tw) {
@@ -107,10 +113,12 @@ final class Mailbox {
         username.getText().clear();
         dismissKeyboard(signIn);
         username = password = null;
+        remember = null;
         signIn = null;
     }
 
     void pause() {
+        foreground = false;
         if (connection == null && !visible()) return;
         pausedAt = SystemClock.elapsedRealtime();
         a.shell.removeCallbacks(expire);
@@ -121,14 +129,17 @@ final class Mailbox {
         a.shell.removeCallbacks(expire);
         if (pausedAt > 0 && SystemClock.elapsedRealtime() - pausedAt >= TIMEOUT) expire();
         pausedAt = 0;
+        foreground = true;
+        if (reconnect()) update(false);
     }
 
     private void expire() {
         if (pausedAt == 0) return;
         boolean hadAccount = connection != null;
         if (visible()) a.closeSheet();
-        signOut();
-        if (hadAccount)
+        release();
+        attempted = false;
+        if (hadAccount && !autoLogin())
             message =
                     t(
                             "Native mail signed out after 10 minutes in the background.",
@@ -137,6 +148,13 @@ final class Mailbox {
     }
 
     void signOut() {
+        forget();
+        release();
+    }
+
+    private void release() {
+        ++attempt;
+        rememberOnSuccess = false;
         pausedAt = 0;
         a.shell.removeCallbacks(expire);
         if (confirmation != null) {
@@ -158,7 +176,8 @@ final class Mailbox {
     }
 
     void close() {
-        signOut();
+        foreground = false;
+        release();
         io.shutdownNow();
     }
 
@@ -194,7 +213,141 @@ final class Mailbox {
         return false;
     }
 
+    boolean autoLogin() {
+        return saved.enabled(a.campus.provider()) || saved.saving();
+    }
+
+    private void forget() {
+        saved.forget(
+                ok -> {
+                    if (!ok && !a.isDestroyed())
+                        a.toast(
+                                t(
+                                        "Auto-login is off. Couldn’t confirm removal of the saved"
+                                                + " password. Try clearing sign-ins again.",
+                                        "自動登入已關閉，但無法確認已刪除密碼。請再試一次清除登入紀錄。"));
+                });
+    }
+
+    private void rememberVerified() {
+        MailClient verified = connection;
+        saved.remember(
+                verified,
+                a.campus.provider(),
+                stored -> {
+                    if (verified != connection || a.isDestroyed()) return;
+                    a.toast(
+                            stored
+                                    ? t("Mail auto-login is on", "已啟用信箱自動登入")
+                                    : t(
+                                            "Couldn’t save this login securely. You’re signed in"
+                                                    + " for this session only.",
+                                            "無法安全儲存登入資訊。僅限本次登入。"));
+                });
+    }
+
+    private String storageNotice() {
+        return t(
+                "Save your mail login encrypted on this phone. Anyone who can unlock it can open"
+                        + " your inbox.",
+                "在此手機加密儲存信箱帳密。能解鎖此手機的人都可以開啟信箱。");
+    }
+
+    void autoLoginRow(LinearLayout list) {
+        if (a.campus.provider() == 2) {
+            a.menu(
+                    list,
+                    "Globe",
+                    "Exchange",
+                    t("NTU manages sign-in on the university page.", "登入狀態由臺大網頁管理。"),
+                    this::web);
+        } else if (autoLogin()) {
+            a.menu(
+                    list,
+                    "LockKeyhole",
+                    t("Turn off Mail auto-login", "關閉信箱自動登入"),
+                    t("Remove the saved login from this phone", "從此手機移除已儲存的信箱帳密"),
+                    this::turnOff);
+        } else if (signedIn) {
+            a.menu(
+                    list,
+                    "LockKeyhole",
+                    t("Turn on Mail auto-login", "開啟信箱自動登入"),
+                    t("Sign in when you open Mail", "開啟信箱時自動登入"),
+                    () ->
+                            a.confirm(
+                                    t("Auto-login to Mail?", "要自動登入信箱嗎？"),
+                                    storageNotice(),
+                                    t("Turn on auto-login", "開啟自動登入"),
+                                    false,
+                                    () -> {
+                                        if (signedIn && connection != null) rememberVerified();
+                                    }));
+        } else {
+            a.menu(
+                    list,
+                    "Mail",
+                    t("Set up Mail auto-login", "設定信箱自動登入"),
+                    t("Select Auto-login to Mail when you sign in", "登入時勾選「自動登入信箱」"),
+                    () -> a.go(MAIL));
+        }
+    }
+
+    private void turnOff() {
+        a.closeSheet();
+        if (signedIn) forget();
+        else signOut();
+        a.render(true);
+        a.toast(t("Mail auto-login is off", "已關閉信箱自動登入"));
+    }
+
+    // A failed or canceled attempt can only be retried explicitly. Merely drawing the
+    // screen again (including rotating the phone) must never retry a rejected password.
+    private boolean reconnect() {
+        int provider = a.campus.provider();
+        if (!foreground
+                || !visible()
+                || attempted
+                || connection != null
+                || busy
+                || a.dialog != null
+                || !saved.enabled(provider)) return false;
+        attempted = true;
+        final int request = ++attempt;
+        busy = true;
+        operation = t("Signing in to Mail…", "正在登入信箱…");
+        message = "";
+        clearFields();
+        saved.restore(
+                provider,
+                restored -> {
+                    if (request != attempt || a.isDestroyed() || a.isFinishing()) {
+                        if (restored != null) restored.close();
+                        return;
+                    }
+                    busy = false;
+                    if (!foreground || !visible() || a.campus.provider() != provider) {
+                        if (restored != null) restored.close();
+                        attempted = false;
+                        return;
+                    }
+                    if (restored == null) {
+                        forget();
+                        message =
+                                t(
+                                        "Couldn’t unlock the saved login. Please sign in again.",
+                                        "無法解鎖已儲存的登入資訊，請重新登入。");
+                        update(false);
+                        return;
+                    }
+                    connection = restored;
+                    refresh(false);
+                });
+        return true;
+    }
+
     void draw() {
+        reconnect();
         if (!signedIn) welcome();
         else if (current != null) reader();
         else inbox();
@@ -247,7 +400,7 @@ final class Mailbox {
                     a.linkButton(
                             t("Cancel", "取消"),
                             () -> {
-                                signOut();
+                                release();
                                 a.render(false);
                             }));
             return;
@@ -267,6 +420,23 @@ final class Mailbox {
                             TEAL,
                             12,
                             0));
+        } else if (autoLogin()) {
+            a.add(area, a.note(t("Auto-login is on for this mailbox.", "這個信箱已啟用自動登入。")));
+            a.space(area, 12);
+            a.add(
+                    area,
+                    a.round(
+                            a.button(
+                                    t("Retry saved login", "使用已儲存的帳密重試"),
+                                    true,
+                                    () -> {
+                                        attempted = false;
+                                        a.render(false);
+                                    }),
+                            TEAL,
+                            12,
+                            0));
+            a.add(area, a.linkButton(t("Turn off Mail auto-login", "關閉信箱自動登入"), this::turnOff));
         } else login(area, provider);
         a.space(a.main, 14);
         LinearLayout choices = a.add(a.main, a.card());
@@ -372,6 +542,9 @@ final class Mailbox {
         password.setImeOptions(EditorInfo.IME_ACTION_DONE);
         secure(password);
         username.setNextFocusForwardId(password.getId());
+        remember = a.loginCheck(signIn, t("Auto-login to Mail", "自動登入信箱"), false, TEAL);
+        a.add(signIn, a.text(storageNotice(), 12.5f, 490, MUTED));
+        a.space(signIn, 14);
         TextView enter =
                 a.add(
                         signIn,
@@ -399,9 +572,9 @@ final class Mailbox {
                 signIn,
                 a.text(
                         t(
-                                "This independent app connects directly to NTU. Your password stays"
-                                    + " in memory until sign-out or 10 minutes in the background.",
-                                "此非官方 App 直接連線至臺大。密碼僅暫存在記憶體，登出或在背景停留 10 分鐘後即清除。"),
+                                "This app connects directly to NTU. With auto-login off, your"
+                                    + " password is cleared at sign-out or after 10 minutes away.",
+                                "此 App 直接連線至臺大。未開啟自動登入時，密碼會在登出或離開 App 10 分鐘後清除。"),
                         12.5f,
                         490,
                         MUTED));
@@ -433,6 +606,7 @@ final class Mailbox {
         } finally {
             Arrays.fill(pass, '\0');
         }
+        rememberOnSuccess = remember.isChecked();
         clearFields();
         refresh(false);
     }
@@ -470,11 +644,16 @@ final class Mailbox {
         Runnable run(MailClient client) throws Exception;
     }
 
-    private void perform(String label, boolean preserve, Action task) {
-        perform(label, preserve, null, task);
+    private void send(Action task) {
+        perform(t("Sending…", "正在寄送…"), false, null, true, task);
     }
 
-    private void perform(String label, boolean preserve, MailClient.Letter reading, Action task) {
+    private void perform(
+            String label,
+            boolean preserve,
+            MailClient.Letter reading,
+            boolean sending,
+            Action task) {
         if (connection == null || busy) return;
         final MailClient using = connection;
         if (visible() && a.getCurrentFocus() instanceof EditText)
@@ -507,8 +686,18 @@ final class Mailbox {
                                         update(true);
                                         return;
                                     }
-                                    if (!signedIn) signOut();
-                                    message = problem(failure);
+                                    boolean rejected =
+                                            failure instanceof AuthenticationFailedException;
+                                    if (rejected && !sending && autoLogin()) forget();
+                                    if (!signedIn) release();
+                                    message =
+                                            rejected && sending
+                                                    ? t(
+                                                            "NTU couldn’t authorize sending. Your"
+                                                                + " draft is here. Try official"
+                                                                + " Webmail.",
+                                                            "臺大無法授權寄信，草稿已保留。請改用校方網頁信箱。")
+                                                    : problem(failure);
                                     if (failure instanceof MailClient.SendUncertain)
                                         uncertain = true;
                                     update(preserve);
@@ -548,10 +737,16 @@ final class Mailbox {
         perform(
                 !signedIn ? t("Connecting to NTU…", "正在連線至臺大…") : t("Checking mail…", "正在收信…"),
                 more,
+                null,
+                false,
                 c -> {
                     MailClient.Batch batch = c.recent(before);
                     return () -> {
                         signedIn = true;
+                        if (rememberOnSuccess) {
+                            rememberOnSuccess = false;
+                            rememberVerified();
+                        }
                         total = batch.total;
                         if (!more) letters.clear();
                         letters.addAll(batch.letters);
@@ -745,6 +940,7 @@ final class Mailbox {
         LinearLayout list = a.add(p, a.card());
         a.menu(list, "Globe", t("Official Webmail", "校方網頁信箱"), this::web);
         a.menu(list, "CircleHelp", t("About mail", "關於信箱"), this::help);
+        autoLoginRow(list);
         if (draft() && !busy)
             a.menu(
                     list,
@@ -768,9 +964,10 @@ final class Mailbox {
                         a.confirm(
                                 t("Sign out?", "登出？"),
                                 t(
-                                        "Clear this native mail session and any unsent text. The"
-                                                + " separate web sign-in stays active.",
-                                        "此操作將清除原生信箱的登入狀態與草稿，網頁登入狀態仍會保留。"),
+                                        "Remove your saved mail login and clear the inbox and"
+                                                + " drafts on this phone. Webmail stays signed in"
+                                                + " separately.",
+                                        "移除此手機儲存的信箱帳密、收件匣和草稿。網頁信箱仍會保持登入。"),
                                 t("Sign out", "登出"),
                                 true,
                                 () -> {
@@ -790,6 +987,7 @@ final class Mailbox {
                 t("Opening message…", "正在開啟郵件…"),
                 false,
                 item,
+                false,
                 c -> {
                     MailClient.Body content = c.read(item);
                     String plain = content.plain;
@@ -1040,9 +1238,7 @@ final class Mailbox {
                                                                         subject = draftSubject,
                                                                         contents = draftBody,
                                                                         thread = parent;
-                                                                perform(
-                                                                        t("Sending…", "正在寄送…"),
-                                                                        false,
+                                                                send(
                                                                         c -> {
                                                                             c.send(
                                                                                     recipient,

@@ -14,7 +14,7 @@ for value in ("package: name='app.ntucool.companion'", "sdkVersion:'26'",
               "targetSdkVersion:'36'", "launchable-activity: name='app.ntucool.companion.StudentActivity'"):
     assert value in badging, (value, badging[:1200])
 assert "application-debuggable" not in badging
-assert "versionCode='7'" in badging and "versionName='1.3.1'" in badging
+assert "versionCode='8'" in badging and "versionName='1.4.0'" in badging
 assert re.findall(r"uses-permission: name='([^']+)'", info("permissions")) == ["android.permission.INTERNET"]
 manifest = subprocess.check_output([aapt, "dump", "xmltree", apk, "AndroidManifest.xml"], text=True)
 assert re.search(r"android:usesCleartextTraffic\(.*?\)=\(type 0x12\)0x0\b", manifest)
@@ -60,6 +60,7 @@ with ZipFile(apk) as archive:
                  b"https://cool.ntu.edu.tw/api/v1/", b"users/self/profile", b"android.intent.action.OPEN_DOCUMENT", b"android.intent.action.CREATE_DOCUMENT",
                  b"https://cool.ntu.edu.tw/", b"https://webmail2.ntu.edu.tw/",
                  b"msa.ntu.edu.tw", b"ccms.ntu.edu.tw", b"smtps.ntu.edu.tw",
+                 b"AndroidKeyStore", b"AES/GCM/NoPadding", b"native-mail.bin",
                  b"Lcom/sun/mail/pop3/POP3SSLStore;", b"Lcom/sun/mail/smtp/SMTPSSLTransport;"):
         assert text in dex, text
     assert not any(name.startswith("lib/") for name in files), "Unexpected ABI restriction."

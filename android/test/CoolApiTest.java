@@ -15,9 +15,46 @@ public final class CoolApiTest {
         return new CoolApi.Response("while(1);" + text, null);
     }
 
+    private static void checkOwner(LocalDate date) throws Exception {
+        String saved = "9876543215123456";
+        List<String> calls = new ArrayList<>();
+        CoolApi.Transport fake =
+                address -> {
+                    require(address.startsWith(CoolApi.ROOT) && !address.contains(saved));
+                    calls.add(address);
+                    if (address.equals(CoolApi.ROOT + "users/self/profile"))
+                        return respond("{id:'" + saved + "'}");
+                    if (address.contains("courses?")) return respond("[{id:23,name:'Algorithms'}]");
+                    return respond("[]");
+                };
+        try {
+            new CoolApi(fake, date).read("123456");
+            throw new AssertionError("Changed account was accepted");
+        } catch (CoolApi.AccountChanged expected) {
+            require(calls.size() == 1 && calls.get(0).equals(CoolApi.ROOT + "users/self/profile"));
+        }
+        calls.clear();
+        for (String bad : new String[] {null, "0", "01", "12/34", "12?x=1", "12345678901234567"}) {
+            try {
+                new CoolApi(fake, date).read(bad);
+                throw new AssertionError("Invalid owner was accepted");
+            } catch (CoolApi.AccountChanged expected) {
+                require(calls.isEmpty());
+            }
+        }
+        JSONObject refreshed = new CoolApi(fake, date).read(saved);
+        require(refreshed.getString("account").equals(saved));
+        require(
+                refreshed.getJSONArray("courses").length() == 1
+                        && !refreshed.getBoolean("partial"));
+        require(calls.get(0).equals(CoolApi.ROOT + "users/self/profile"));
+        require(calls.get(1).startsWith(CoolApi.ROOT + "courses?"));
+    }
+
     public static void main(String[] args) throws Exception {
         List<String> calls = new ArrayList<>();
         LocalDate date = LocalDate.of(2026, 12, 15);
+        checkOwner(date);
         CoolApi service =
                 new CoolApi(
                         address -> {
@@ -87,7 +124,7 @@ public final class CoolApiTest {
                 new CoolApi(s -> respond(s.endsWith("/profile") ? "{id:42}" : "[]"), date).read();
         require(empty.getJSONArray("courses").length() == 0 && !empty.getBoolean("partial"));
         System.out.println(
-                "Canvas API passed: restricted routes, pagination, student profile, partial,"
-                        + " grades, signed out, rate limit and redaction");
+                "Canvas API passed: owner validation, restricted routes, pagination, student"
+                    + " profile, partial, grades, signed out, rate limit and redaction");
     }
 }

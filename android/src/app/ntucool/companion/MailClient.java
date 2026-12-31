@@ -33,7 +33,8 @@ import javax.mail.internet.MimeUtility;
 
 /**
  * Direct, user-initiated client for the POP3S and SMTPS services published by NTU. No network
- * endpoint comes from the UI. No message, password or UID is written to storage.
+ * endpoint comes from the UI. Only an explicit opt-in permits the separate mail vault to remember a
+ * verified login. Messages and drafts stay in memory.
  */
 final class MailClient implements AutoCloseable {
     static final String STUDENTS = "msa.ntu.edu.tw",
@@ -163,6 +164,12 @@ final class MailClient implements AutoCloseable {
     private synchronized String forConnection() throws IOException {
         if (closed || password == null) throw new IOException();
         return new String(password);
+    }
+
+    /** The opt-in storage job must wipe its private copy, including on cancellation. */
+    synchronized char[] copyForStorage() {
+        if (closed || password == null) throw new IllegalStateException();
+        return password.clone();
     }
 
     private void check() throws IOException {
