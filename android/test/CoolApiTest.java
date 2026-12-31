@@ -17,7 +17,7 @@ public final class CoolApiTest {
 
     private static void checkOwner(LocalDate date) throws Exception {
         String saved = "9876543215123456";
-        List<String> calls = new ArrayList<>();
+        List<String> calls = java.util.Collections.synchronizedList(new ArrayList<>());
         CoolApi.Transport fake =
                 address -> {
                     require(address.startsWith(CoolApi.ROOT) && !address.contains(saved));
@@ -52,7 +52,7 @@ public final class CoolApiTest {
     }
 
     private static void checkOptionalIncludes(LocalDate date) throws Exception {
-        List<String> calls = new ArrayList<>();
+        List<String> calls = java.util.Collections.synchronizedList(new ArrayList<>());
         String totals = "&include%5B%5D=total_scores", stats = "&include%5B%5D=score_statistics";
         CoolApi service =
                 new CoolApi(
@@ -76,17 +76,20 @@ public final class CoolApiTest {
                                     return respond(
                                             "[{id:22,name:'Exam',points_possible:8,submission:{score:7}}]");
                                 }
-                                require(!url.contains(stats));
+                                // Another course may be in flight while this optional include
+                                // is first rejected. It must still use the base endpoint.
+                                require(url.contains("/3/assignments?"));
                             }
                             return respond("[]");
                         },
                         date);
         JSONObject result = service.read();
-        require(!result.getBoolean("partial") && calls.size() == 9);
+        require(!result.getBoolean("partial") && calls.size() == 14);
         require(calls.get(1).replace(totals, "").equals(calls.get(2)));
-        require(
-                calls.get(4).endsWith("page=2")
-                        && calls.get(4).replace(stats, "").equals(calls.get(5)));
+        List<String> page2 = new ArrayList<>();
+        for (String url : calls)
+            if (url.contains("/2/assignments?") && url.endsWith("page=2")) page2.add(url);
+        require(page2.size() == 2 && page2.get(0).replace(stats, "").equals(page2.get(1)));
         Board board = new Board();
         CoolRecords.merge(board, result);
         require(
@@ -108,14 +111,85 @@ public final class CoolApiTest {
                             date);
             require(rejected.read().getBoolean("partial"));
             // Non-optional endpoints never retry. Failure of the base request ends the fallback.
-            require(calls.size() == (status == 400 || status == 422 ? 4 : 3));
+            require(calls.size() == (status == 400 || status == 422 ? 6 : 5));
+        }
+    }
+
+    private static void concurrentCourses(LocalDate date) throws Exception {
+        java.util.concurrent.CountDownLatch overlap = new java.util.concurrent.CountDownLatch(3);
+        java.util.concurrent.atomic.AtomicInteger active =
+                new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger peak =
+                new java.util.concurrent.atomic.AtomicInteger();
+        CoolApi api =
+                new CoolApi(
+                        url -> {
+                            if (url.endsWith("/profile")) return respond("{id:33}");
+                            if (url.contains("courses?"))
+                                return respond(
+                                        "[{id:4,name:'A'},{id:1,name:'B'},{id:3,name:'C'},{id:2,name:'D'}]");
+                            if (url.contains("/assignments?")) {
+                                int now = active.incrementAndGet();
+                                peak.accumulateAndGet(now, Math::max);
+                                overlap.countDown();
+                                try {
+                                    require(
+                                            overlap.await(
+                                                    10, java.util.concurrent.TimeUnit.SECONDS));
+                                    String cid =
+                                            url.substring(
+                                                    url.indexOf("/courses/") + 9,
+                                                    url.indexOf("/assignments?"));
+                                    Thread.sleep(Long.parseLong(cid) * 8);
+                                    return respond("[{id:5,name:'Test',course_id:" + cid + "}]");
+                                } catch (InterruptedException interrupted) {
+                                    throw new java.io.IOException();
+                                } finally {
+                                    active.decrementAndGet();
+                                }
+                            }
+                            if (url.contains("/assignment_groups?"))
+                                throw new java.io.IOException();
+                            return respond("[]");
+                        },
+                        date);
+        JSONObject data = api.read();
+        require(peak.get() == 3 && data.optBoolean("partial"));
+        int[] order = {4, 1, 3, 2};
+        for (int i = 0; i < order.length; i++)
+            require(
+                    data.getJSONArray("assignments").getJSONObject(i).getInt("course_id")
+                            == order[i]);
+        for (boolean auth : new boolean[] {true, false}) {
+            java.util.concurrent.atomic.AtomicInteger attempts =
+                    new java.util.concurrent.atomic.AtomicInteger();
+            try {
+                new CoolApi(
+                                url -> {
+                                    if (url.endsWith("/profile")) return respond("{id:33}");
+                                    if (url.contains("courses?"))
+                                        return respond("[{id:4,name:'A'}]");
+                                    if (url.contains("/assignment_groups?")) {
+                                        attempts.incrementAndGet();
+                                        if (auth) throw new CoolApi.SignIn();
+                                        throw new CoolApi.Busy();
+                                    }
+                                    return respond("[]");
+                                },
+                                date)
+                        .read();
+                throw new AssertionError("Fatal service status ignored");
+            } catch (CoolApi.SignIn | CoolApi.Busy expected) {
+                require(attempts.get() == 1 && (expected instanceof CoolApi.SignIn) == auth);
+            }
         }
     }
 
     public static void main(String[] args) throws Exception {
-        List<String> calls = new ArrayList<>();
+        List<String> calls = java.util.Collections.synchronizedList(new ArrayList<>());
         LocalDate date = LocalDate.of(2026, 12, 15);
         checkOwner(date);
+        concurrentCourses(date);
         checkOptionalIncludes(date);
         CoolApi service =
                 new CoolApi(
@@ -136,6 +210,9 @@ public final class CoolApiTest {
                                 return respond(
                                         "[{id:35,name:'Reading',due_at:'2026-12-15T19:00:00Z',submission:{body:'private',score:34,graded_at:'2026-12-16T09:00:00Z'},points_possible:35},{id:36,name:'private',published:false}]");
                             if (address.contains("/91/assignments?")) throw new CoolApi.Denied();
+                            if (address.contains("/assignment_groups?")
+                                    || address.contains("/students/submissions?"))
+                                return respond("[]");
                             if (address.contains("calendar_events?"))
                                 return respond(
                                         "[{id:32,title:'Tutorial',context_code:'course_47',location_name:'Room"
@@ -150,7 +227,7 @@ public final class CoolApiTest {
                         date);
         JSONObject payload = service.read();
         require(!payload.toString().contains("private") && payload.getBoolean("partial"));
-        require(calls.size() == 7 && payload.getString("account").equals("54"));
+        require(calls.size() == 13 && payload.getString("account").equals("54"));
         require(payload.getJSONArray("events").length() == 1);
         Board b = new Board();
         CoolRecords.merge(b, payload);

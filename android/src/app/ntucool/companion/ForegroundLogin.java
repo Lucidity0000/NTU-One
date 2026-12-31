@@ -31,6 +31,16 @@ final class ForegroundLogin {
         return true;
     }
 
+    // A pending sign-in can be resumed after an ordinary expiry if a saved login exists.
+    // Explicit cancellation consumes the current visit. A new foreground visit may try once.
+    static boolean allowed(boolean enabled, boolean expired, boolean saved) {
+        return enabled && (!expired || saved);
+    }
+
+    static boolean fresh(long previous, long now, boolean partial) {
+        return !partial && previous > 0 && now >= previous && now - previous < 90000L;
+    }
+
     boolean canUseSaved(boolean focused, boolean plannerVisible, long elapsed) {
         return foreground && focused && plannerVisible && elapsed >= 0 && elapsed < 20000L;
     }

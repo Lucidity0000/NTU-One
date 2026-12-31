@@ -167,6 +167,7 @@ final class Board {
                 rows.sort(TASK_ORDER);
                 break;
             case "grades":
+                GradePlan.pending(this, rows, courseId);
                 rows.sort((a, b) -> str(b, "date").compareTo(str(a, "date")));
                 break;
             case "events":
@@ -223,6 +224,26 @@ final class Board {
                     problemSet,
                     "scoreStatistics",
                     new JSONObject("{min:22,lower_q:36,median:41,upper_q:46,max:50,mean:40.2}"));
+        // The sample shows a real zero-vs-pending distinction without altering
+        // the two recorded homework scores. It never runs for connected data.
+        JSONObject ds = board.find("courses", "ds"), first = board.find("grades", "g2");
+        if (ds != null
+                && "ds".equals(str(first, "courseId"))
+                && "ds".equals(str(lists, "courseId"))) {
+            put(
+                    ds,
+                    GradePlan.CATEGORIES,
+                    new JSONArray(
+                            "[{id:'local-hw',name:'Homework · 作業',weight:60},"
+                                    + "{id:'local-final',name:'Exams · 考試',weight:40}]"));
+            put(lists, "gradeGroup", "local-hw");
+            put(first, "gradeGroup", "local-hw");
+            board.add(
+                    "grades",
+                    new JSONObject(
+                            "{id:'demo-final',courseId:'ds',title:'Final exam',titleZh:'期末考',"
+                                + "date:'2026-01-29',total:100,pending:true,gradeGroup:'local-final'}"));
+        }
         LocalDateTime anchor = LocalDateTime.of(2026, 1, 15, 12, 0);
         long days = ChronoUnit.DAYS.between(anchor.toLocalDate(), time.toLocalDate());
         for (String group : GROUPS)
@@ -255,10 +276,23 @@ final class Board {
             put(root, "format", FORMAT);
             put(root, "saved", minute(now()));
         }
+        // Keep v1's numeric score contract for the portable app. Save planned
+        // local work with its course instead of inventing a zero grade.
+        Map<String, JSONArray> plans = new HashMap<>();
+        if (backup)
+            for (JSONObject grade : tables.get("grades").values())
+                if (grade.optBoolean("pending"))
+                    plans.computeIfAbsent(str(grade, "courseId"), ignored -> new JSONArray())
+                            .put(grade);
         for (String k : GROUPS) {
             if (backup && "announcements".equals(k)) continue;
             JSONArray a = new JSONArray();
-            for (JSONObject obj : tables.get(k).values()) a.put(obj);
+            for (JSONObject obj : tables.get(k).values()) {
+                if (backup && "grades".equals(k) && obj.optBoolean("pending")) continue;
+                if (backup && "courses".equals(k) && plans.containsKey(str(obj, "id")))
+                    obj = put(copy(obj), "plannedGrades", plans.get(str(obj, "id")));
+                a.put(obj);
+            }
             put(root, k, a);
         }
         return root.toString();
@@ -288,6 +322,24 @@ final class Board {
                 board.add(group, item);
             }
         }
+        if (backup)
+            for (JSONObject course : board.tables.get("courses").values()) {
+                JSONArray planned = course.optJSONArray("plannedGrades");
+                course.remove("plannedGrades");
+                for (int i = 0; planned != null && i < planned.length(); i++) {
+                    JSONObject grade = planned.getJSONObject(i);
+                    String id = str(grade, "id");
+                    require(
+                            !id.trim().isEmpty()
+                                    && ids.add(id)
+                                    && board.size("grades") < 25000
+                                    && str(course, "id").equals(str(grade, "courseId"))
+                                    && grade.optBoolean("pending"));
+                    board.validate("grades", grade);
+                    GradeStats.sanitize("grades", grade);
+                    board.add("grades", grade);
+                }
+            }
         require(!backup || !ids.isEmpty());
         return board;
     }
@@ -364,6 +416,8 @@ final class Board {
         if ("grades".equals(kind)) {
             require(course(obj) != null);
             for (String k : new String[] {"score", "total"}) {
+                if ("score".equals(k) && Boolean.TRUE.equals(obj.opt("pending")) && !obj.has(k))
+                    continue;
                 require(obj.opt(k) instanceof Number);
                 double n = obj.getDouble(k);
                 require(n >= ("score".equals(k) ? 0 : 0.01) && n <= 1000000);

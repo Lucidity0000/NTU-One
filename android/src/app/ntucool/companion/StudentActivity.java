@@ -44,13 +44,13 @@ public final class StudentActivity extends Design {
             CALENDAR = "calendar",
             MORE = "more",
             MAIL = "mail",
+            MYNTU = "myntu",
             SINGLE = "course",
             NEWS = "announcements",
             GRADES = "grades",
             SETTINGS = "settings",
             EVENTS = "events";
-    static final String[] TABS = {HOME, COURSES, TASKS, CALENDAR, MAIL};
-    static final String[] NAV_ICONS = {"House", "BookOpen", "ListChecks", "CalendarDays", "Mail"};
+    Navigation navigation;
     static final int[] PALETTE = {
         0xff7045ce, 0xff087c67, 0xffb25720, 0xffba467c, 0xff477d31, 0xff376dc4
     };
@@ -125,6 +125,8 @@ public final class StudentActivity extends Design {
         zh = prefs.getBoolean("zh", "zh".equals(Locale.getDefault().getLanguage()));
         name = prefs.getString("name", "");
         demo = prefs.getBoolean("demo", prefs.contains("sample"));
+        navigation = new Navigation(this);
+        page = navigation.start();
         sync = new CoolSync(this);
         connected = !demo && sync.exists() && prefs.getBoolean("connected", false);
         edit = new Editors(this);
@@ -153,14 +155,14 @@ public final class StudentActivity extends Design {
             page = NextWidget.screen(getIntent());
         render(false);
         if (saved == null && getIntent() != null && MyNtu.ACTION.equals(getIntent().getAction()))
-            myNtu.show();
+            go(MYNTU);
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (MyNtu.ACTION.equals(intent.getAction()) && dialog == null) {
-            myNtu.show();
+            go(MYNTU);
             return;
         }
         String target = NextWidget.screen(intent);
@@ -242,7 +244,7 @@ public final class StudentActivity extends Design {
         if (dialog != null) closeSheet();
         else if (MAIL.equals(page) && mailbox.back()) return;
         else if (GRADES.equals(page) && grades.back()) return;
-        else if (detail(page)) {
+        else if (detail(page) && !parentPage.equals(page)) {
             page = parentPage;
             parentPage = HOME;
             filter = parentFilter;
@@ -250,7 +252,7 @@ public final class StudentActivity extends Design {
             limit = Math.max(35, parentLimit);
             render(false);
             restoreY(parentY);
-        } else if (!HOME.equals(page)) go(HOME);
+        } else if (!navigation.start().equals(page)) tab(navigation.start());
         else moveTaskToBack(true);
     }
 
@@ -340,9 +342,10 @@ public final class StudentActivity extends Design {
 
     private boolean detail(String target) {
         return SINGLE.equals(target)
-                || SETTINGS.equals(target)
-                || NEWS.equals(target)
-                || GRADES.equals(target);
+                || (!navigation.visible(target)
+                        && (SETTINGS.equals(target)
+                                || NEWS.equals(target)
+                                || GRADES.equals(target)));
     }
 
     private void restoreY(int y) {
@@ -354,9 +357,10 @@ public final class StudentActivity extends Design {
                     });
     }
 
-    private void tab(String target) {
+    void tab(String target) {
         if (target.equals(page)) {
             if (MAIL.equals(page) && mailbox.back()) return;
+            if (GRADES.equals(page) && grades.back()) return;
             scroll.smoothScrollTo(0, 0);
             return;
         }
@@ -504,6 +508,12 @@ public final class StudentActivity extends Design {
             case MAIL:
                 mailbox.draw();
                 break;
+            case MYNTU:
+                pageTitle(
+                        "myNTU",
+                        tool("Settings", t("Customize", "自訂"), INK, 19, 40, myNtu::configure));
+                myNtu.content(main);
+                break;
             case MORE:
                 sections.more();
                 break;
@@ -538,7 +548,7 @@ public final class StudentActivity extends Design {
         rule(base);
         FrameLayout bottom = add(base, new FrameLayout(this), MATCH, WRAP);
         bottom.setBackgroundColor(WHITE);
-        place(bottom, nav(), max, WRAP, Gravity.CENTER, 0, 0);
+        place(bottom, navigation.bar(), max, WRAP, Gravity.CENTER, 0, 0);
         sync.autoRefresh();
         if (y > 0) {
             ScrollView target = scroll;
@@ -562,7 +572,15 @@ public final class StudentActivity extends Design {
             space(brand, 9);
             fit(brand, pill(t("Demo", "範例"), MUTED, FAINT));
         }
-        hit(brand, t("Home", "首頁"), () -> go(HOME));
+        hit(
+                brand,
+                t("Starting page", "啟動頁面") + " · " + navigation.name(navigation.start()),
+                () -> tab(navigation.start()));
+        brand.setOnLongClickListener(
+                v -> {
+                    navigation.all();
+                    return true;
+                });
         int n = width() < 350 ? 38 : 43;
         add(bar, tool("Search", t("Search", "搜尋"), 0xff374963, 20, n, sections::search), n, n);
         int unread = 0;
@@ -606,51 +624,9 @@ public final class StudentActivity extends Design {
         return bar;
     }
 
-    LinearLayout nav() {
-        LinearLayout nav = pad(row(), 4, 0);
-        String[] labels = {
-            t("Home", "首頁"),
-            t("Courses", "課程"),
-            t("Tasks", "待辦"),
-            t("Calendar", "行事曆"),
-            t("Mail", "信箱")
-        };
-        String active =
-                SINGLE.equals(page)
-                        ? COURSES
-                        : NEWS.equals(page) || SETTINGS.equals(page) || GRADES.equals(page)
-                                ? MORE
-                                : page;
-        for (int i = 0; i < TABS.length; i++) {
-            String target = TABS[i];
-            boolean selected = target.equals(active);
-            int ink = selected ? BLUE : 0xff62728b;
-            LinearLayout tab = pad(column(), 1, 6, 1, 7);
-            tab.setGravity(Gravity.CENTER);
-            FrameLayout pill =
-                    add(
-                            tab,
-                            round(new FrameLayout(this), selected ? 0xffe4edff : CLEAR, 16, 0),
-                            Math.min(57, (width() - 10) / 5),
-                            31);
-            place(pill, icon(NAV_ICONS[i], ink), 21, 21, Gravity.CENTER, 0, 0);
-            space(tab, 3);
-            TextView v = text(labels[i], 11, selected ? 750 : 570, ink);
-            v.setGravity(Gravity.CENTER);
-            fit(tab, v);
-            tab.setSelected(selected);
-            tab.setMinimumHeight(dp(62));
-            fill(nav, hit(tab, labels[i], () -> tab(target)));
-        }
-        return nav;
-    }
-
     void pageTitle(String name, View right) {
         LinearLayout bar = add(main, row());
-        if (SINGLE.equals(page)
-                || SETTINGS.equals(page)
-                || NEWS.equals(page)
-                || GRADES.equals(page)) {
+        if (detail(page) || GRADES.equals(page) && !courseFilter.isEmpty()) {
             fit(bar, tool("ArrowLeft", t("Back", "返回"), INK, 20, 38, this::back));
             space(bar, 5);
         }
@@ -927,6 +903,7 @@ public final class StudentActivity extends Design {
             space(main, 12);
             add(main, note(item(c, "notes")));
         }
+        CourseActivity.links(this, c);
         space(main, 16);
         String selectedKey =
                 NEWS.equals(filter) || GRADES.equals(filter) || EVENTS.equals(filter)

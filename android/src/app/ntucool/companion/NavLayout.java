@@ -1,0 +1,68 @@
+package app.ntucool.companion;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+/** The bottom bar and its starting destination are one validated preference. */
+final class NavLayout {
+    static final int LIMIT = 5;
+    static final String DEFAULT = "home,courses,tasks,calendar,mail";
+    static final List<String> PAGES =
+            Collections.unmodifiableList(
+                    Arrays.asList(
+                            "home",
+                            "courses",
+                            "tasks",
+                            "calendar",
+                            "mail",
+                            "grades",
+                            "announcements",
+                            "myntu",
+                            "more",
+                            "settings"));
+    private final ArrayList<String> chosen = new ArrayList<>();
+    final List<String> items = Collections.unmodifiableList(chosen);
+    private String first;
+
+    NavLayout(String order, String start) {
+        if (order != null && order.length() <= 512) {
+            for (String id : order.split(","))
+                if (PAGES.contains(id) && !chosen.contains(id) && chosen.size() < LIMIT)
+                    chosen.add(id);
+        }
+        if (chosen.isEmpty()) chosen.addAll(Arrays.asList(DEFAULT.split(",")));
+        first = chosen.contains(start) ? start : chosen.get(0);
+    }
+
+    String start() {
+        return first;
+    }
+
+    String order() {
+        return String.join(",", chosen);
+    }
+
+    void start(String id) {
+        if (chosen.contains(id)) first = id;
+    }
+
+    void toggle(String id) {
+        if (!PAGES.contains(id)) return;
+        if (chosen.contains(id)) {
+            if (chosen.size() == 1) return;
+            chosen.remove(id);
+            if (id.equals(first)) first = chosen.get(0);
+        } else if (chosen.size() < LIMIT) chosen.add(id);
+    }
+
+    void move(String id, int delta) {
+        int from = chosen.indexOf(id);
+        if (from < 0
+                || (delta != 1 && delta != -1)
+                || from + delta < 0
+                || from + delta >= chosen.size()) return;
+        Collections.swap(chosen, from, from + delta);
+    }
+}

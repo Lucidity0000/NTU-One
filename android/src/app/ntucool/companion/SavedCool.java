@@ -325,9 +325,9 @@ final class SavedCool {
                     a.pad(
                             a.text(
                                     t(
-                                            "Use the saved login on wmail1.cc.ntu.edu.tw when"
-                                                    + " opening a server folder.",
-                                            "查看校方資料夾時，使用已儲存的帳密登入 wmail1.cc.ntu.edu.tw。"),
+                                            "Sign in to wmail1.cc.ntu.edu.tw automatically when"
+                                                + " syncing or opening server folders.",
+                                            "同步或查看校方資料夾時，自動登入 wmail1.cc.ntu.edu.tw。"),
                                     12,
                                     510,
                                     MUTED),
@@ -507,6 +507,37 @@ final class SavedCool {
                             0,
                             0,
                             0));
+        CheckBox folders =
+                provider == 0
+                        ? a.loginCheck(
+                                p,
+                                t("Sync Student Webmail folders", "同步學號網頁信箱資料夾"),
+                                mail.isChecked(),
+                                BLUE)
+                        : null;
+        if (folders != null) {
+            folders.setEnabled(mail.isChecked());
+            mail.setOnCheckedChangeListener(
+                    (v, checked) -> {
+                        folders.setEnabled(checked);
+                        folders.setChecked(checked);
+                    });
+            a.add(
+                    p,
+                    a.pad(
+                            a.text(
+                                    t(
+                                            "Sign in to wmail1.cc.ntu.edu.tw with the same saved"
+                                                + " login.",
+                                            "使用同一組臺大帳密登入 wmail1.cc.ntu.edu.tw。"),
+                                    12,
+                                    520,
+                                    MUTED),
+                            37,
+                            0,
+                            0,
+                            5));
+        }
         CheckBox portal = a.loginCheck(p, "myNTU", true, BLUE);
         a.add(
                 p,
@@ -559,7 +590,8 @@ final class SavedCool {
                                             password,
                                             signIn,
                                             mail != null && mail.isChecked() ? provider : -1,
-                                            portal.isChecked());
+                                            portal.isChecked(),
+                                            folders != null && folders.isChecked());
                                 }));
         save.setFilterTouchesWhenObscured(true);
         pass.setOnEditorActionListener(
@@ -568,7 +600,13 @@ final class SavedCool {
         a.add(p, a.linkButton(t("Cancel", "取消"), a::closeSheet));
     }
 
-    private void save(String user, char[] password, boolean signIn, int mail, boolean portal) {
+    private void save(
+            String user,
+            char[] password,
+            boolean signIn,
+            int mail,
+            boolean portal,
+            boolean webmail) {
         String slot = UUID.randomUUID().toString();
         String id = owner();
         int job = saving = ++generation;
@@ -622,7 +660,8 @@ final class SavedCool {
                                     return;
                                 }
                                 prefs.edit()
-                                        .remove("studentWebmail")
+                                        .putString(
+                                                "studentWebmail", mail == 0 && webmail ? slot : "")
                                         .putString(SLOT, slot)
                                         .putString(OWNER, id)
                                         .putBoolean(PENDING, signIn)

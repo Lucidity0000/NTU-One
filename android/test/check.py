@@ -40,6 +40,11 @@ with TemporaryDirectory() as temp:
     run("bash", "android/records-deps.sh")
     parser = ROOT / "android/build/records/jsoup-1.18.3.jar"
     run("java", "-m", "jdk.compiler/com.sun.tools.javac.Main", "-encoding", "UTF-8", "-classpath", parser, "-d", dest,
+        JAVA / "WebmailSnapshot.java", ROOT / "android/test/WebmailSnapshotTest.java",
+        JAVA / "NavLayout.java", ROOT / "android/test/NavLayoutTest.java",
+        JAVA / "CoolGradePage.java", ROOT / "android/test/CoolGradePageTest.java",
+        JAVA / "GradePlan.java", ROOT / "android/test/GradePlanTest.java",
+        JAVA / "CourseApi.java", JAVA / "CourseTransfer.java", ROOT / "android/test/CourseApiTest.java",
         JAVA / "NativeOffice.java", ROOT / "android/test/NativeOfficeTest.java",
         JAVA / "AcademicHttp.java", JAVA / "AcademicHtml.java", ROOT / "android/test/AcademicHtmlTest.java",
         ROOT / "android/test/AcademicHttpTest.java",
@@ -53,7 +58,8 @@ with TemporaryDirectory() as temp:
         JAVA / "CoolApi.java", ROOT / "android/test/CoolApiTest.java",
         JAVA / "CoolRecords.java", ROOT / "android/test/CoolRecordsTest.java",
         ROOT / "android/test/PlannerTest.java", ROOT / "android/test/CampusTest.java")
-    run("java", "-classpath", dest, "app.ntucool.companion.NativeOfficeTest")
+    for suite in ["WebmailSnapshotTest", "NavLayoutTest", "CoolGradePageTest", "GradePlanTest", "CourseApiTest", "NativeOfficeTest"]:
+        run("java", "-classpath", os.pathsep.join(map(str, [dest, parser])), "app.ntucool.companion." + suite)
     run("java", "-classpath", os.pathsep.join(map(str, [dest, parser])), "app.ntucool.companion.AcademicHtmlTest")
     run("java", "-classpath", os.pathsep.join(map(str, [dest, parser])), "app.ntucool.companion.AcademicHttpTest")
     run("java", "-classpath", dest, "app.ntucool.companion.LoginAccessTest")

@@ -105,6 +105,8 @@ final class Editors {
                                     t("Delete", "刪除"),
                                     true,
                                     () -> {
+                                        if (GRADES.equals(group) && a.board.course(before) != null)
+                                            GradePlan.clearItem(a.board.course(before), before);
                                         a.board.remove(group, str(before, "id"));
                                         a.changed();
                                     });
@@ -117,6 +119,7 @@ final class Editors {
         String id;
         final TextView view;
         final boolean allowNone;
+        Runnable changed;
 
         Subject(LinearLayout p, String value, boolean optional) {
             allowNone = optional;
@@ -160,6 +163,7 @@ final class Editors {
                                                 ? ""
                                                 : str(items.get(allowNone ? i - 1 : i), "id");
                                 refresh();
+                                if (changed != null) changed.run();
                             })
                     .show();
         }
@@ -662,7 +666,7 @@ final class Editors {
                         a.fill(numbers, a.column()),
                         t("Score", "得分"),
                         str(old, "score"),
-                        "90",
+                        old != null && old.has("coolSync") ? "90" : t("Pending", "未評分"),
                         false,
                         12);
         a.space(numbers, 11);
@@ -676,6 +680,18 @@ final class Editors {
                         12);
         for (EditText n : new EditText[] {score, total})
             n.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        if (fresh || !old.has("coolSync")) {
+            a.add(
+                    p,
+                    a.note(
+                            t(
+                                    "Leave Score blank for a future item. Enter 0 for an actual"
+                                        + " zero.",
+                                    "尚未評分請留白。若實際得分為零，請輸入 0。")));
+            a.space(p, 12);
+        }
+        GradeControls.Fields settings = new GradeControls(a).new Fields(p, who.id, old, false);
+        who.changed = () -> settings.change(who.id);
         Moment when =
                 new Moment(
                         p, t("Date", "日期"), fresh ? a.today().toString() : str(old, "date"), false);
@@ -685,9 +701,17 @@ final class Editors {
                 GRADES,
                 old,
                 () -> {
-                    if (missing(title) || missing(score) || missing(total)) return;
+                    boolean pending = value(score).isEmpty();
+                    if (missing(title)
+                            || !fresh && old.has("coolSync") && missing(score)
+                            || missing(total)) return;
                     try {
-                        double value = Double.parseDouble(value(score).replace(',', '.')),
+                        double
+                                value =
+                                        pending
+                                                ? 0
+                                                : Double.parseDouble(
+                                                        value(score).replace(',', '.')),
                                 max = Double.parseDouble(value(total).replace(',', '.'));
                         if (!(value >= 0 && max >= 0.01 && value <= 1000000 && max <= 1000000))
                             throw new NumberFormatException();
@@ -700,13 +724,22 @@ final class Editors {
                             g.remove("coolSync");
                             g.remove("scoreStatistics");
                             g.remove("omitted");
+                            g.remove("gradeGroup");
                         }
                         if (!fresh && !when.date.toString().equals(str(old, "date")))
                             g.remove("importDate");
-                        put(g, "score", value);
+                        put(g, "score", pending ? null : value);
+                        put(g, "pending", pending ? true : null);
                         put(g, "total", max);
                         put(g, "courseId", who.id);
                         put(g, "date", when.date.toString());
+                        JSONObject courseSettings = settings.update(g);
+                        if (courseSettings == null) return;
+                        if (!fresh
+                                && !str(old, "courseId").equals(who.id)
+                                && a.board.course(old) != null)
+                            GradePlan.clearItem(a.board.course(old), old);
+                        a.board.add(COURSES, courseSettings);
                         store(GRADES, g);
                     } catch (NumberFormatException invalid) {
                         a.toast(t("Enter a valid score and a positive total.", "請輸入有效得分與大於零的滿分。"));

@@ -122,6 +122,7 @@ final class Sections {
         LinearLayout links = a.add(panel, a.card());
         identity(links);
         switchMode(links);
+        a.menu(links, "PanelsTopLeft", t("All pages", "所有頁面"), a.navigation::all);
         a.menu(links, "University", "myNTU", a.myNtu::show);
         calendarButton(links);
         language(links);
@@ -160,6 +161,12 @@ final class Sections {
             a.menu(prefs, "Pencil", t("Edit display name", "編輯顯示名稱"), this::changeName);
         switchMode(prefs);
         language(prefs);
+        a.menu(
+                prefs,
+                "PanelsTopLeft",
+                t("Bottom bar & start page", "底部導覽列與啟動頁面"),
+                t("Starts on ", "啟動時開啟 ") + a.navigation.name(a.navigation.start()),
+                a.navigation::edit);
         a.menu(
                 prefs,
                 "PanelsTopLeft",

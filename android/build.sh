@@ -33,7 +33,7 @@ NOTICES_DIR="$work/assets/planner" node scripts/notices.mjs
   unzip -p "$records" META-INF/LICENSE
 } >> "$work/assets/planner/notices.txt"
 node --experimental-strip-types android/assets.mjs "$work/assets"
-cp android/cool-login.js android/myntu-login.js android/academic.js android/webmail-folder.js android/webmail-login.js "$work/assets/"
+cp android/grade-example.mp4 android/cool-login.js android/myntu-login.js android/academic.js android/webmail-folder.js android/webmail-login.js android/webmail-sync.js "$work/assets/"
 "$tools/aapt2" compile --dir android/res -o "$work/resources.zip"
 "$tools/aapt2" link -I "$platform" --manifest android/AndroidManifest.xml \
     --java "$work/generated" -A "$work/assets" -o "$work/base.apk" "$work/resources.zip"

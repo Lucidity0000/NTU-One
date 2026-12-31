@@ -18,7 +18,41 @@ final class Campus {
     private static final int OPEN_COOL = 827,
             OPEN_MAIL = 828,
             CLEAR_SESSIONS = 829,
-            OPEN_MYNTU = 830;
+            OPEN_MYNTU = 830,
+            OPEN_COURSE = 843,
+            RENEW_COURSE = 844;
+    private Intent pendingCourse;
+
+    void course(Intent request) {
+        a.closeSheet();
+        pendingCourse = request;
+        a.startActivityForResult(request, OPEN_COURSE);
+    }
+
+    private void courseResult(int request, int code, Intent data) {
+        Intent initial = pendingCourse;
+        pendingCourse = null;
+        if (code != Activity.RESULT_OK || data == null) return;
+        if (request == RENEW_COURSE) {
+            if (data.getBooleanExtra("savedFailed", false)) a.sync.setEnabled(false);
+            if (initial != null && data.getBooleanExtra("ready", false))
+                course(initial.putExtra("retried", true));
+        } else if (data.getBooleanExtra("courseExpired", false)
+                && initial != null
+                && !initial.getBooleanExtra("retried", false)) {
+            pendingCourse = initial;
+            Intent sign =
+                    CampusActivity.intent(a, CampusUrls.SSO, a.zh, 0, false)
+                            .putExtra("loginOnly", true);
+            String slot = a.sync.saved.slot();
+            if (!slot.isEmpty()) sign.putExtra("coolSlot", slot);
+            a.startActivityForResult(sign, RENEW_COURSE);
+        } else {
+            String link = data.getStringExtra("courseUrl");
+            if ("cool.ntu.edu.tw".equals(CampusUrls.host(link))) open(link);
+        }
+    }
+
     static final int TEAL = 0xff087565, MINT = 0xffdef7f1;
     private final StudentActivity a;
 
@@ -77,8 +111,12 @@ final class Campus {
     }
 
     void serverFolder(String id) {
-        if (!("drafts".equals(id) || "sent".equals(id) || "junk".equals(id) || "trash".equals(id)))
-            return;
+        if (!("selected".equals(id)
+                || "sync".equals(id)
+                || "drafts".equals(id)
+                || "sent".equals(id)
+                || "junk".equals(id)
+                || "trash".equals(id))) return;
         SavedCool saved = a.sync.saved;
         String chosen = saved.mailSlot(0);
         if (provider() == 0 && !chosen.isEmpty() && !saved.studentWebmail()) {
@@ -88,10 +126,10 @@ final class Campus {
                     a.note(
                             t(
                                     "Use your saved NTU login for server folders at"
-                                        + " wmail1.cc.ntu.edu.tw? You can turn this off under"
-                                        + " Auto-login. Your local folders stay on this phone.",
+                                            + " wmail1.cc.ntu.edu.tw? You can turn this off under"
+                                            + " Auto-login. Your local folders stay on this phone.",
                                     "要在 wmail1.cc.ntu.edu.tw"
-                                        + " 使用已儲存的臺大帳密查看校方資料夾嗎？可在自動登入設定關閉。本機資料夾會留在此手機。")));
+                                            + " 使用已儲存的臺大帳密查看校方資料夾嗎？可在自動登入設定關閉。本機資料夾會留在此手機。")));
             a.space(p, 18);
             a.add(
                             p,
@@ -123,6 +161,7 @@ final class Campus {
         if (provider() == 0 && a.sync.saved.studentWebmail())
             request.putExtra("studentMailSlot", a.sync.saved.mailSlot(0));
         if (provider() != 2) request.putExtra("serverFolder", id);
+        if ("sync".equals(id) || "selected".equals(id)) a.mailbox.attachSync(request);
         a.startActivityForResult(request, OPEN_MAIL);
     }
 
@@ -160,6 +199,13 @@ final class Campus {
                 request.putExtra("portalSlot", slot);
             }
         }
+        if (!portal
+                && "cool.ntu.edu.tw".equals(CampusUrls.host(url))
+                && !a.sync.saved.slot().isEmpty()) {
+            request.putExtra("coolSlot", a.sync.saved.slot());
+        }
+        if (CampusUrls.STUDENT.equals(url) && provider() == 0 && a.sync.saved.studentWebmail())
+            request.putExtra("studentMailSlot", a.sync.saved.mailSlot(0));
         a.startActivityForResult(
                 request, portal ? OPEN_MYNTU : CampusUrls.mail(url) ? OPEN_MAIL : OPEN_COOL);
     }
@@ -451,7 +497,7 @@ final class Campus {
                 t("Clear sign-ins?", "清除登入紀錄？"),
                 t(
                                 "Delete local mail folders, including saved drafts and sent copies."
-                                    + " ",
+                                        + " ",
                                 "也會刪除本機郵件資料夾、草稿與已寄出副本。")
                         + (a.sync.exists()
                                 ? t(
@@ -461,7 +507,7 @@ final class Campus {
                                             + " clear website data. Your personal planner stays on"
                                             + " this device.",
                                         "將移除此手機上的 COOL 資料與該空間的筆記及變更，請先備份。也會刪除已儲存的臺大及信箱帳密、登出信箱並清除"
-                                            + " App 網站資料，個人計畫保留。")
+                                                + " App 網站資料，個人計畫保留。")
                                 : t(
                                         "Remove your saved login, sign out of native mail and clear"
                                             + " NTU website data in this app. Your planner and your"
@@ -484,7 +530,7 @@ final class Campus {
                                                 a.toast(
                                                         t(
                                                                 "Couldn’t confirm local mail folder"
-                                                                    + " removal.",
+                                                                        + " removal.",
                                                                 "無法確認本機郵件資料夾已刪除。"));
                                         });
                         },
@@ -497,6 +543,13 @@ final class Campus {
     }
 
     boolean handleResult(int request, int code, Intent data) {
+        if (request == OPEN_COURSE || request == RENEW_COURSE) {
+            courseResult(request, code, data);
+            return true;
+        }
+        if (request == OPEN_MAIL) a.mailbox.finishSync();
+        if (request == OPEN_COOL && data != null && data.getBooleanExtra("savedFailed", false))
+            a.sync.setEnabled(false);
         if (request == CLEAR_SESSIONS) {
             if (code == Activity.RESULT_OK
                     && data != null
@@ -517,6 +570,14 @@ final class Campus {
                         t(
                                 "myNTU auto-login paused. Check Auto-login in Settings.",
                                 "已暫停 myNTU 自動登入，請查看「設定 → 自動登入」。"));
+            }
+            if (data != null && data.hasExtra("gradeCourse") && a.sync.active()) {
+                String id = data.getStringExtra("gradeCourse");
+                if (id != null && a.board.find(COURSES, id) != null) {
+                    a.go(GRADES);
+                    a.selectCourse(id);
+                }
+                return true;
             }
             if (data != null && data.getBooleanExtra("academicSetup", false)) {
                 if (a.sync.saved.stored()) autoLogin();

@@ -158,6 +158,7 @@ final class AcademicPanel {
 
     private void record(LinearLayout card, AcademicRecords.Group group, List<String> fields) {
         int title = group.primary(fields), value = group.highlight(fields, title);
+        boolean pending = "grades".equals(data.kind) && group.pending(fields);
         LinearLayout line = a.add(card, a.pad(a.row(), 14, 12));
         LinearLayout labels = a.fill(line, a.column());
         a.add(labels, a.text(fields.get(title), 15, 670, INK));
@@ -171,7 +172,11 @@ final class AcademicPanel {
             a.space(labels, 4);
             a.add(labels, a.truncate(a.text(subtitle.toString(), 13, 510, MUTED), 2));
         }
-        if (value >= 0) {
+        if (pending) {
+            a.space(line, 6);
+            TextView missing = a.fit(line, a.pill(a.t("Unavailable", "尚無成績"), MUTED, FAINT));
+            missing.setMaxWidth(a.dp(Math.max(110, a.contentWidth() / 3)));
+        } else if (value >= 0) {
             a.space(line, 10);
             TextView score =
                     a.fit(

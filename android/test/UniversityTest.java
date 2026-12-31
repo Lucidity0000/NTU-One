@@ -110,6 +110,15 @@ public final class UniversityTest {
         AcademicRecords.Group g = r.groups.get(0);
         check(g.primary(g.rows.get(0)) == 2 && g.highlight(g.rows.get(0), 2) == 4);
         check(AcademicRecords.parse("portfolio", test) == null);
+        check(!g.pending(g.rows.get(0)));
+        check(g.pending(java.util.Arrays.asList("114-1", "MAT100", "數學", "3", "")));
+        check(g.pending(java.util.Arrays.asList("114-1", "MAT100", "數學", "3", "—")));
+        check(g.pending(java.util.Arrays.asList("114-1", "MAT100", "數學", "3")));
+        check(!g.pending(java.util.Arrays.asList("114-1", "MAT100", "數學", "3", "0")));
+        check(!g.pending(java.util.Arrays.asList("114-1", "MAT100", "數學", "3", "F")));
+        check(AcademicRecords.listed(r.listedCourses(), "Math", "mat 100"));
+        check(AcademicRecords.listed(r.listedCourses(), "數學", ""));
+        check(!AcademicRecords.listed(r.listedCourses(), "Other", "MAT101"));
         check(AcademicRecords.parse("grades", "null") == null);
         check(AcademicRecords.parse("grades", "{kind:'grades',actions:[],groups:[]}") == null);
         check(AcademicRecords.parse("grades", new String(new char[300001])) == null);

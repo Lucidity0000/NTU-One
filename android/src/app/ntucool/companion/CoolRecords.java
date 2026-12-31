@@ -193,6 +193,26 @@ final class CoolRecords {
         double current = GradeStats.number(c, "current_score");
         if (Double.isFinite(current) && !c.optBoolean("hide_final_grades"))
             put(rec.row, "currentScore", current);
+        JSONArray source = c.optJSONArray("assignment_groups");
+        if (source != null) {
+            JSONArray groups = new JSONArray();
+            boolean dropRules = false;
+            for (int i = 0; i < Math.min(source.length(), GradePlan.GROUP_LIMIT); i++) {
+                JSONObject group = source.optJSONObject(i);
+                if (group == null) continue;
+                String name = text(group, "name", 80), id = str(group, "id");
+                if (!NUMBER.matcher(id).matches() || name.isEmpty()) continue;
+                if (group.optBoolean("has_drop_rules")) dropRules = true;
+                JSONObject entry = put(new JSONObject(), "id", "cool-" + id);
+                put(entry, "name", name);
+                double weight = GradeStats.number(group, "group_weight");
+                if (c.optBoolean("apply_assignment_group_weights") && weight <= 100)
+                    put(entry, "weight", weight);
+                groups.put(entry);
+            }
+            put(rec.row, "coolGroups", groups.length() > 0 ? groups : null);
+            put(rec.row, "gradeDropRules", dropRules ? true : null);
+        }
         String code = text(c, "course_code", 60);
         rec.field("title", title);
         rec.field("code", code.isEmpty() ? cid : code);
@@ -256,13 +276,28 @@ final class CoolRecords {
                                                 || "pending_review".equals(status))));
         if (!rec.row.has("done") || submitted) rec.field("done", submitted);
         double total = GradeStats.number(a, "points_possible");
-        boolean omitted = a.optBoolean("omit_from_final_grade");
+        boolean omitted =
+                a.optBoolean("omit_from_final_grade")
+                        || (s != null && s.optBoolean("excused"))
+                        || "not_graded".equals(str(a, "grading_type"));
+        String group = str(a, "assignment_group_id");
+        String category = NUMBER.matcher(group).matches() ? "cool-" + group : null;
+        put(rec.row, "gradeGroup", category);
+        put(rec.row, "gradeItem", true);
+        put(
+                rec.row,
+                "releasedPoints",
+                !(total >= 0.01) && GradeStats.released(a, s) ? s.optDouble("score") : null);
         put(rec.row, "pointsPossible", Double.isFinite(total) ? total : null);
         put(rec.row, "omitted", omitted ? true : null);
         rec.save();
 
         if (!(total >= 0.01) || !GradeStats.released(a, s)) {
-            withdraw(url);
+            // Missing in a partially available response is not a withdrawal.
+            if (a.has("submission")
+                    || a.optBoolean("muted")
+                    || a.optBoolean("hidden")
+                    || "not_graded".equals(str(a, "grading_type"))) withdraw(url);
             return;
         }
         Record grade = new Record("grades", "cool-grade-" + key, url);
@@ -281,6 +316,7 @@ final class CoolRecords {
         }
         boolean sameCourse = courseIds.get(cid).equals(str(grade.row, "courseId"));
         put(grade.row, "omitted", sameCourse && omitted ? true : null);
+        put(grade.row, "gradeGroup", sameCourse ? category : null);
         if (sameCourse
                 && total == grade.row.optDouble("total")
                 && !hiddenStats.contains(cid)

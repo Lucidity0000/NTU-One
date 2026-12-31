@@ -23,10 +23,12 @@ import java.util.Map;
 /** The overview, course tab and assignment sheet all use the same per-course records. */
 final class GradeBook {
     private final StudentActivity a;
+    private final GradeControls controls;
     private int overviewOffset, overviewLimit = 35;
 
     GradeBook(StudentActivity activity) {
         a = activity;
+        controls = new GradeControls(a);
     }
 
     private String t(String en, String zh) {
@@ -34,13 +36,16 @@ final class GradeBook {
     }
 
     private static String num(double value) {
+        if (!Double.isFinite(value)) return "—";
         return BigDecimal.valueOf(value)
                 .setScale(2, RoundingMode.HALF_UP)
                 .stripTrailingZeros()
                 .toPlainString();
     }
 
-    private static String percent(double value) {
+    static String percent(double value) {
+        if (!Double.isFinite(value)) return "—";
+        if (value > 0 && value < 0.05) return "<0.1%";
         return String.format(Locale.US, "%.1f%%", value);
     }
 
@@ -100,7 +105,7 @@ final class GradeBook {
                     () -> a.edit.course(null));
         } else {
             Map<String, List<JSONObject>> byCourse = new HashMap<>();
-            for (JSONObject g : a.board.list(GRADES))
+            for (JSONObject g : a.board.rows(GRADES, null))
                 byCourse.computeIfAbsent(str(g, "courseId"), k -> new ArrayList<>()).add(g);
             // Put courses with results first, preserving the pinned order in each group.
             courses.sort(
@@ -114,8 +119,9 @@ final class GradeBook {
                     a.main,
                     a.text(
                             t(
-                                    "Point totals use recorded scores. Course weights may differ.",
-                                    "得分依已記錄的成績計算，課程的實際加權方式可能不同。"),
+                                    "Choose a course to set category and item weights, add grades"
+                                        + " or try what-if scores.",
+                                    "選擇課程後可設定類別和項目權重、新增成績或試算分數。"),
                             13,
                             510,
                             MUTED));
@@ -124,7 +130,7 @@ final class GradeBook {
                 JSONObject c = courses.get(i);
                 List<JSONObject> group =
                         byCourse.getOrDefault(str(c, "id"), java.util.Collections.emptyList());
-                overview(c, GradeStats.of(group));
+                overview(c, GradeStats.of(group), new GradePlan(c, group));
                 a.space(a.main, 11);
             }
             a.loadMore(courses.size());
@@ -138,10 +144,11 @@ final class GradeBook {
         }
     }
 
-    private void overview(JSONObject c, GradeStats stats) {
+    private void overview(JSONObject c, GradeStats stats, GradePlan plan) {
         int color = a.color(c);
         double current = GradeStats.current(c);
-        boolean reported = Double.isFinite(current), hasPoints = Double.isFinite(stats.percent);
+        double estimate = plan.current();
+        boolean reported = Double.isFinite(current), hasPoints = Double.isFinite(estimate);
         LinearLayout card = a.add(a.main, a.pad(a.card(), 16, 14));
         LinearLayout row = a.add(card, a.row());
         LinearLayout left = a.fill(row, a.column());
@@ -150,22 +157,24 @@ final class GradeBook {
         a.add(left, a.truncate(a.text(a.label(c), 16, 730, INK), 2));
         if (hasPoints || reported) {
             a.space(row, 8);
-            a.fit(row, a.text(percent(reported ? current : stats.percent), 19, 760, INK));
+            a.fit(row, a.text(percent(reported ? current : estimate), 19, 760, INK));
         }
         a.space(row, 6);
         a.add(row, a.icon("ChevronRight", MUTED), 17, 17);
         a.space(card, 10);
         if (hasPoints || reported) {
-            meter(card, reported ? current : stats.percent, color);
+            meter(card, reported ? current : estimate, color);
             a.space(card, 9);
         }
         String note =
-                hasPoints
-                        ? points(stats) + "  ·  " + count(stats.count)
-                        : stats.omitted > 0
-                                ? t("Excluded scores only", "所有成績皆不列入計分")
-                                : reported ? "" : t("No scores yet", "尚無成績");
-        if (reported) note = t("COOL grade", "COOL 成績") + (note.isEmpty() ? "" : "  ·  " + note);
+                reported
+                        ? t("COOL grade", "COOL 成績")
+                        : hasPoints ? t("Estimate so far", "目前試算") : t("No scores yet", "尚無成績");
+        if (reported && hasPoints) note += t("  ·  Estimate ", "  ·  試算 ") + percent(estimate);
+        if (plan.pending > 0)
+            note += t("  ·  " + plan.pending + " pending", "  ·  " + plan.pending + " 項待評分");
+        if (stats.count > 0) note += "  ·  " + points(stats);
+        if (!plan.valid()) note += t("  ·  Check weights", "  ·  請檢查權重");
         a.add(card, a.text(note, 12.5f, 560, MUTED));
         a.hit(card, null, () -> open(str(c, "id")));
     }
@@ -178,59 +187,176 @@ final class GradeBook {
         bar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
-    void course(JSONObject course, List<JSONObject> list) {
-        GradeStats stats = GradeStats.of(list);
+    private void summary(JSONObject course, GradePlan plan, GradeStats stats) {
+        LinearLayout panel = a.add(a.main, a.pad(a.card(), 16, 15));
         double current = GradeStats.current(course);
-        if (Double.isFinite(stats.percent) || Double.isFinite(current)) {
-            LinearLayout panel = a.add(a.main, a.pad(a.card(), 16, 15));
-            boolean reported = Double.isFinite(current);
-            if (reported) {
-                valueLine(panel, t("Current grade on COOL", "COOL 目前成績"), percent(current), BLUE);
-                if (Double.isFinite(stats.percent)) {
-                    a.space(panel, 11);
-                    a.rule(panel);
-                    a.space(panel, 11);
-                }
+        if (Double.isFinite(current)) {
+            valueLine(panel, t("Current grade on COOL", "COOL 目前成績"), percent(current), BLUE);
+            a.space(panel, 12);
+            a.rule(panel);
+            a.space(panel, 12);
+        }
+        if (!plan.valid()) {
+            a.add(
+                    panel,
+                    a.text(
+                            t(
+                                    "Weights exceed the course or category limit. Adjust them to"
+                                        + " calculate an estimate.",
+                                    "權重超過課程或類別的上限。請先調整權重再進行試算。"),
+                            14,
+                            650,
+                            RED));
+        } else {
+            valueLine(
+                    panel,
+                    t("Estimate so far", "目前試算"),
+                    Double.isFinite(plan.current()) ? percent(plan.current()) : "—",
+                    INK);
+            a.space(panel, 5);
+            a.add(
+                    panel,
+                    a.text(
+                            t("Scored work only · ", "僅計已評分項目 · ")
+                                    + percent(plan.covered)
+                                    + t(" of course", " 課程權重"),
+                            13,
+                            560,
+                            MUTED));
+            a.space(panel, 10);
+            meter(panel, plan.covered, a.color(course));
+            a.space(panel, 11);
+            a.add(
+                    panel,
+                    a.text(
+                            t("Earned toward final  ", "已取得總成績  ") + num(plan.earned) + " / 100",
+                            14,
+                            680,
+                            INK));
+            a.space(panel, 4);
+            a.add(
+                    panel,
+                    a.text(
+                            t("Remaining ", "剩餘 ")
+                                    + percent(plan.outstanding())
+                                    + t(
+                                            "  ·  " + plan.pending + " pending",
+                                            "  ·  " + plan.pending + " 項待評分"),
+                            13,
+                            550,
+                            MUTED));
+            if (plan.forecasts > 0 && plan.forecastWeight > GradePlan.EPS) {
+                a.space(panel, 12);
+                valueLine(
+                        panel,
+                        t("With what-if scores", "加入試算得分"),
+                        percent(plan.projection()),
+                        BLUE);
+                a.space(panel, 5);
+                a.add(
+                        panel,
+                        a.text(
+                                t("Based on ", "已計入 ")
+                                        + percent(plan.covered + plan.forecastWeight)
+                                        + t(" of course weight.", " 的課程權重。"),
+                                13,
+                                560,
+                                MUTED));
             }
-            if (Double.isFinite(stats.percent)) {
-                valueLine(panel, t("Recorded points", "已記錄得分"), percent(stats.percent), INK);
-                a.space(panel, 4);
-                a.add(panel, a.text(points(stats) + "  ·  " + count(stats.count), 14, 570, MUTED));
-                a.space(panel, 10);
-                meter(panel, stats.percent, a.color(course));
-                if (stats.count > 1) {
-                    double low = Double.POSITIVE_INFINITY, high = Double.NEGATIVE_INFINITY;
-                    for (JSONObject g : list)
-                        if (!GradeStats.omitted(g)) {
-                            double result = 100 * g.optDouble("score") / g.optDouble("total");
-                            low = Math.min(low, result);
-                            high = Math.max(high, result);
-                        }
-                    a.space(panel, 12);
-                    a.add(
-                            panel,
-                            a.text(
-                                    t(
-                                            "Lowest "
-                                                    + percent(low)
-                                                    + "   ·   Highest "
-                                                    + percent(high),
-                                            "單項最低 " + percent(low) + "   ·   最高 " + percent(high)),
-                                    13,
-                                    550,
-                                    INK));
-                }
+            double remaining = Math.max(0, plan.outstanding() - plan.forecastWeight);
+            double floor = plan.earned + plan.forecast;
+            if (remaining > GradePlan.EPS && plan.covered + plan.forecastWeight > GradePlan.EPS) {
                 a.space(panel, 8);
                 a.add(
                         panel,
                         a.text(
-                                t("Raw points before weighting.", "依原始得分計算，未套用成績權重。"),
-                                12.5f,
-                                490,
+                                t("Final range  ", "期末範圍  ")
+                                        + num(floor)
+                                        + "–"
+                                        + num(floor + remaining)
+                                        + t(" / 100", " 分"),
+                                14,
+                                680,
+                                INK));
+                a.space(panel, 4);
+                a.add(
+                        panel,
+                        a.text(
+                                t("Assumes 0–100% on remaining work.", "假設其餘項目得分為滿分的 0–100%。"),
+                                12,
+                                510,
                                 MUTED));
             }
-            a.space(a.main, 14);
+            if (plan.unassigned > GradePlan.EPS && !plan.items.isEmpty()) {
+                a.space(panel, 8);
+                a.add(
+                        panel,
+                        a.text(
+                                percent(plan.unassigned)
+                                        + t(
+                                                " has no allocation. Check category totals and"
+                                                    + " missing points.",
+                                                " 尚未分配，請檢查類別權重與各項滿分。"),
+                                13,
+                                620,
+                                RED));
+            }
         }
+        if (Double.isFinite(stats.percent)) {
+            a.space(panel, 12);
+            a.rule(panel);
+            a.space(panel, 10);
+            a.add(
+                    panel,
+                    a.text(
+                            t("Recorded points  ", "原始得分  ")
+                                    + points(stats)
+                                    + " · "
+                                    + percent(stats.percent),
+                            14,
+                            650,
+                            INK));
+            a.space(panel, 4);
+            a.add(
+                    panel,
+                    a.text(
+                            count(stats.count) + t(" · Before weighting", " · 未套用權重"),
+                            12.5f,
+                            540,
+                            MUTED));
+        }
+        a.space(panel, 13);
+        a.add(
+                panel,
+                a.button(
+                        t("Categories & weights", "類別與權重"),
+                        false,
+                        () -> controls.categories(course)));
+        a.space(a.main, 10);
+        a.add(
+                a.main,
+                a.note(
+                        t(
+                                "Tap an item to adjust its share or estimate a missing score. Local"
+                                    + " estimates may differ from COOL.",
+                                "點選項目即可調整佔比或試算未公布的成績。本機試算可能與 COOL 不同。")));
+        if (course.optBoolean("gradeDropRules")) {
+            a.space(a.main, 8);
+            a.add(
+                    a.main,
+                    a.note(
+                            t(
+                                    "This course has drop rules. Exclude dropped scores in item"
+                                        + " settings when COOL does not mark them.",
+                                    "此課程設有捨棄成績規則。若 COOL 未標示，請在項目設定中自行排除。")));
+        }
+        a.space(a.main, 14);
+    }
+
+    void course(JSONObject course, List<JSONObject> list) {
+        GradeStats stats = GradeStats.of(list);
+        GradePlan plan = new GradePlan(course, list);
+        summary(course, plan, stats);
         if (stats.omitted > 0) {
             a.add(
                     a.main,
@@ -250,7 +376,7 @@ final class GradeBook {
             LinearLayout rows = a.add(a.main, a.card());
             for (int i = 0; i < Math.min(a.limit, list.size()); i++) {
                 if (i > 0) a.rule(rows);
-                row(rows, list.get(i));
+                row(rows, list.get(i), plan.items.get(GradePlan.key(list.get(i))), plan.valid());
             }
         }
         if (!courseUrl(str(course, "url")).isEmpty()) official(course);
@@ -274,22 +400,42 @@ final class GradeBook {
     }
 
     private String date(JSONObject g) {
-        return (g.optBoolean("importDate") ? t("Imported ", "匯入於 ") : "")
+        if (str(g, "date").isEmpty()) return "";
+        return (g.optBoolean("virtual")
+                        ? t("Due ", "截止 ")
+                        : g.optBoolean("importDate") ? t("Imported ", "匯入於 ") : "")
                 + a.relative(str(g, "date"));
     }
 
-    private void row(LinearLayout parent, JSONObject g) {
+    private String gradeText(GradePlan.Item item) {
+        if (item.known()) return num(item.score) + " / " + num(item.total);
+        if (item.projected()) return num(item.target) + " / " + num(item.total);
+        if (Double.isFinite(item.score)) return num(item.score) + t(" pts", " 分");
+        return t("Pending", "待評分");
+    }
+
+    private String contribution(GradePlan.Item item, boolean valid) {
+        if (item.excluded) return t("Excluded from estimate", "不列入試算");
+        if (!valid) return t("Check weights", "請檢查權重");
+        if (item.bonus()) return t("Bonus  +", "加分  +") + num(item.bonus) + t(" pts", " 分");
+        return percent(item.weight)
+                + t(" of final", " 總成績")
+                + (Double.isFinite(item.contribution())
+                        ? " · " + num(item.contribution()) + t(" pts", " 分")
+                        : "");
+    }
+
+    private void row(LinearLayout parent, JSONObject g, GradePlan.Item item, boolean valid) {
         LinearLayout r = a.add(parent, a.pad(a.row(), 14, 14));
         LinearLayout left = a.fill(r, a.column());
         a.add(left, a.truncate(a.text(a.label(g), 15, 690, INK), 2));
         a.space(left, 5);
-        a.add(
-                left,
-                a.text(
-                        date(g) + (GradeStats.omitted(g) ? t(" · Excluded", " · 不列入計分") : ""),
-                        12,
-                        530,
-                        MUTED));
+        String category = item.category.label(a.zh);
+        if (valid && Double.isFinite(item.category.fixed))
+            category += " · " + percent(item.category.fixed);
+        a.add(left, a.truncate(a.text(category, 12, 580, MUTED), 1));
+        a.space(left, 3);
+        a.add(left, a.text(contribution(item, valid), 12, 550, MUTED));
         JSONObject data = GradeStats.distribution(g);
         if (data != null) {
             a.space(left, 5);
@@ -310,10 +456,25 @@ final class GradeBook {
         a.space(r, 7);
         LinearLayout score = a.fit(r, a.column());
         score.setGravity(Gravity.END);
-        double got = g.optDouble("score"), total = g.optDouble("total");
-        a.fit(score, a.text(num(got) + " / " + num(total), 14, 720, INK));
+        a.fit(score, a.text(gradeText(item), 14, 720, INK));
         a.space(score, 4);
-        a.fit(score, a.text(percent(100 * got / total), 12.5f, 610, GREEN));
+        String caption =
+                item.bonus()
+                        ? t("Bonus", "加分")
+                        : item.known()
+                                ? percent(100 * item.score / item.total)
+                                : item.projected()
+                                        ? t("What-if", "試算")
+                                        : item.total >= 0.01
+                                                ? t("Out of ", "滿分 ") + num(item.total)
+                                                : t("No total", "未設定滿分");
+        a.fit(
+                score,
+                a.text(
+                        caption,
+                        12.5f,
+                        610,
+                        item.known() ? GREEN : item.projected() ? BLUE : MUTED));
         a.space(r, 6);
         a.add(r, a.icon("ChevronRight", MUTED), 16, 16);
         a.hit(r, null, () -> detail(g));
@@ -323,16 +484,18 @@ final class GradeBook {
         double possible = GradeStats.possible(task);
         String url = link(str(task, "url"));
         if (!url.isEmpty()) {
-            for (JSONObject g : a.board.tables.get(GRADES).values()) {
+            for (JSONObject g : a.board.rows(GRADES, str(task, "courseId"))) {
                 if (url.equals(str(g, "url")) && str(g, "courseId").equals(str(task, "courseId"))) {
                     a.menu(
                             p,
                             "GraduationCap",
-                            t("Score", "成績")
-                                    + "  "
-                                    + num(g.optDouble("score"))
-                                    + " / "
-                                    + num(g.optDouble("total")),
+                            g.has("score")
+                                    ? t("Score", "成績")
+                                            + "  "
+                                            + num(g.optDouble("score"))
+                                            + " / "
+                                            + num(g.optDouble("total"))
+                                    : t("Pending score", "尚未評分"),
                             GradeStats.distribution(g) != null
                                     ? t("View class statistics", "查看班級統計")
                                     : t("View result", "查看詳情"),
@@ -352,21 +515,49 @@ final class GradeBook {
     }
 
     void detail(JSONObject g) {
-        double got = g.optDouble("score"), total = g.optDouble("total");
+        JSONObject course = a.board.course(g);
+        if (course == null) return;
+        GradePlan plan = new GradePlan(course, a.board.rows(GRADES, str(g, "courseId")));
+        GradePlan.Item item = plan.items.get(GradePlan.key(g));
+        if (item == null) return;
+        double got = item.score, total = item.total;
         LinearLayout p = a.sheet(a.label(g));
-        a.add(p, a.text(a.label(a.board.course(g)) + "  ·  " + date(g), 13, 570, MUTED));
+        a.add(
+                p,
+                a.text(
+                        a.label(course) + (date(g).isEmpty() ? "" : "  ·  " + date(g)),
+                        13,
+                        570,
+                        MUTED));
         a.space(p, 15);
         LinearLayout box = a.add(p, a.pad(a.round(a.column(), LIGHT, 14, 0), 15, 15));
-        valueLine(box, t("Your score", "你的得分"), percent(100 * got / total), BLUE);
-        a.space(box, 4);
-        a.add(box, a.text(num(got) + " / " + num(total) + t(" points", " 分"), 15, 670, INK));
-        if (GradeStats.omitted(g)) {
-            a.space(box, 6);
-            a.add(box, a.text(t("Excluded from course points", "不列入課程得分"), 13, 570, MUTED));
+        valueLine(
+                box,
+                item.projected() ? t("What-if", "試算") : t("Your score", "你的得分"),
+                gradeText(item),
+                BLUE);
+        a.space(box, 6);
+        a.add(
+                box,
+                a.text(
+                        item.category.label(a.zh) + " · " + contribution(item, plan.valid()),
+                        14,
+                        660,
+                        INK));
+        if (item.total >= 0.01 && !item.known() && !item.projected()) {
+            a.space(box, 5);
+            a.add(box, a.text(t("Points possible  ", "滿分  ") + num(item.total), 13, 550, MUTED));
         }
+        a.space(p, 12);
+        a.add(
+                p,
+                a.button(
+                        t("Adjust weight & estimate", "調整權重與試算"),
+                        false,
+                        () -> controls.estimate(g)));
         a.space(p, 17);
         JSONObject stats = GradeStats.distribution(g);
-        if (stats != null) distribution(p, stats, got, total);
+        if (stats != null && item.known()) distribution(p, stats, got, total);
         else if (a.connected && g.has("coolSync")) {
             a.add(
                     p,
@@ -385,12 +576,13 @@ final class GradeBook {
                             () -> a.university(str(g, "url"))));
             a.space(p, 8);
         }
-        a.add(
-                p,
-                a.button(
-                        t("Edit local grade", "編輯本機成績"),
-                        false,
-                        () -> a.edit.grade(g, str(g, "courseId"))));
+        if (!g.optBoolean("virtual"))
+            a.add(
+                    p,
+                    a.button(
+                            t("Edit local grade", "編輯本機成績"),
+                            false,
+                            () -> a.edit.grade(g, str(g, "courseId"))));
     }
 
     private void distribution(LinearLayout p, JSONObject stats, double score, double total) {

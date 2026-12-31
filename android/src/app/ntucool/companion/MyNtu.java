@@ -92,7 +92,8 @@ final class MyNtu {
                 .putString(FAVORITES, choices.ids())
                 .putString(HOME, choices.start == null ? LIST : choices.start.id)
                 .apply();
-        if (StudentActivity.HOME.equals(a.page)) a.render(true);
+        if (StudentActivity.HOME.equals(a.page) || StudentActivity.MYNTU.equals(a.page))
+            a.render(true);
     }
 
     private void picker() {
@@ -105,8 +106,11 @@ final class MyNtu {
     }
 
     void show() {
+        content(a.sheet("myNTU"));
+    }
+
+    void content(LinearLayout p) {
         MyNtuOptions choices = options();
-        LinearLayout p = a.sheet("myNTU");
         Site portal = MyNtuSites.find(PORTAL);
         if (choices.services.contains(portal)) {
             LinearLayout primary = a.add(p, a.round(a.pad(a.row(), 16, 15), BLUE, 16, 0));
@@ -199,7 +203,8 @@ final class MyNtu {
                 (button, on) -> {
                     prefs.edit().putBoolean(SHOW, on).apply();
                     shortcut.setVisibility(on ? View.VISIBLE : View.GONE);
-                    if (StudentActivity.HOME.equals(a.page)) a.render(true);
+                    if (StudentActivity.HOME.equals(a.page) || StudentActivity.MYNTU.equals(a.page))
+                        a.render(true);
                 });
         a.menu(
                 settings,
@@ -223,7 +228,8 @@ final class MyNtu {
                         t("Reset defaults", "恢復預設"),
                         () -> {
                             prefs.edit().clear().apply();
-                            if (StudentActivity.HOME.equals(a.page)) a.render(true);
+                            if (StudentActivity.HOME.equals(a.page)
+                                    || StudentActivity.MYNTU.equals(a.page)) a.render(true);
                             configure();
                         }));
         a.add(
@@ -252,6 +258,7 @@ final class MyNtu {
 
     private void save(LinearLayout list, MyNtuOptions choices) {
         prefs.edit().putString(FAVORITES, choices.ids()).apply();
+        if (StudentActivity.MYNTU.equals(a.page)) a.render(true);
         reorder(list, choices);
     }
 

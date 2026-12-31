@@ -60,6 +60,7 @@ final class Mailbox {
     private MailClient connection;
     private MailClient.Letter current, draftSource;
     private final MailAttachments preview;
+    private final WebmailInbox server;
     private List<MailClient.Attachment> files = Collections.emptyList();
     private Box box = Box.INBOX;
     private boolean signedIn, busy, attached, clipped, loaded;
@@ -80,6 +81,7 @@ final class Mailbox {
         a = student;
         saved = new SavedMail(student);
         preview = new MailAttachments(student);
+        server = new WebmailInbox(a, this);
     }
 
     private String t(String en, String tw) {
@@ -95,11 +97,49 @@ final class Mailbox {
     }
 
     boolean canRefresh() {
-        return visible() && signedIn && current == null && !busy && a.dialog == null;
+        return serverReady() && current == null && !server.reading() && a.dialog == null;
     }
 
     void refresh() {
-        if (canRefresh()) refresh(false);
+        if (!canRefresh()) return;
+        if (server.selected()) server.sync();
+        else refresh(false, box == Box.INBOX);
+    }
+
+    boolean serverReady() {
+        return visible() && signedIn && !busy && !server.running();
+    }
+
+    boolean serverOwner(MailClient client) {
+        return signedIn
+                && client == connection
+                && matches(client, a.campus.provider())
+                && authorized(attempt, a.campus.provider(), sharedSlot);
+    }
+
+    boolean readyForAutomaticSync() {
+        return foreground
+                && shown
+                && canRefresh()
+                && a.hasWindowFocus()
+                && !sharedSlot.isEmpty()
+                && serverOwner(connection)
+                && box == Box.INBOX
+                && filter.isEmpty()
+                && a.scroll.getScrollY() == 0;
+    }
+
+    void attachSync(Intent request) {
+        if (serverReady() && serverOwner(connection)) server.attach(request, connection);
+    }
+
+    void finishSync() {
+        server.finish();
+    }
+
+    void serverNotice() {
+        notice();
+        if (busy) loading(a.main);
     }
 
     void privacy(boolean shown) {
@@ -207,6 +247,7 @@ final class Mailbox {
     }
 
     private void release(boolean keepDraft) {
+        server.reset();
         ++attempt;
         sharedSlot = "";
         rememberOnSuccess = false;
@@ -262,6 +303,7 @@ final class Mailbox {
     }
 
     boolean back() {
+        if (server.back()) return true;
         if (current != null) {
             closeReader();
             message = "";
@@ -499,6 +541,7 @@ final class Mailbox {
     void draw() {
         reconnect();
         if (!signedIn) welcome();
+        else if (server.selected()) server.draw();
         else if (current != null) reader();
         else inbox();
     }
@@ -607,6 +650,17 @@ final class Mailbox {
 
     private void help() {
         LinearLayout p = a.sheet(t("About NTU mail", "關於臺大信箱"));
+        a.add(p, a.title(t("NTU server folders", "臺大伺服器資料夾"), 17));
+        a.space(p, 8);
+        a.add(
+                p,
+                a.note(
+                        t(
+                                "Sync reads the recent page of each available Webmail folder."
+                                    + " Results stay in memory for this sign-in. Refresh to check"
+                                    + " for changes. Reading a message may mark it read at NTU.",
+                                "同步會讀取網頁信箱各資料夾的近期郵件，結果只保留在此次登入的記憶體中。請重新整理以查看變更。開啟郵件可能在臺大伺服器標記為已讀。")));
+        a.space(p, 15);
         a.add(p, a.title(t("Native mail", "原生信箱"), 17));
         a.space(p, 8);
         a.add(
@@ -959,6 +1013,11 @@ final class Mailbox {
     }
 
     private void refresh(boolean more) {
+        refresh(more, false);
+    }
+
+    private void refresh(boolean more, boolean syncServer) {
+        boolean first = !signedIn;
         int before = more ? nextBefore : 0;
         Box folder = box;
         perform(
@@ -988,6 +1047,7 @@ final class Mailbox {
                                             "此手機的資料夾無法使用，目前顯示伺服器收件匣。");
                         if (!more) letters.clear();
                         letters.addAll(batch.letters);
+                        if (first || syncServer) server.afterInbox(first);
                     };
                 });
     }
@@ -1049,6 +1109,7 @@ final class Mailbox {
     private void openFolder(Box selected) {
         if (busy || !signedIn || connection == null) return;
         a.closeSheet();
+        server.leave();
         closeReader();
         box = selected;
         inboxY = nextBefore = total = 0;
@@ -1057,18 +1118,21 @@ final class Mailbox {
         refresh(false);
     }
 
-    private void folders() {
-        if (busy || !signedIn || connection == null) return;
+    void folders() {
+        if (!serverReady() || connection == null) return;
         LinearLayout p = a.sheet(t("Mail folders", "郵件資料夾"));
         a.add(p, a.truncate(a.note(connection.address), 2));
         a.space(p, 12);
+        server.picker(p);
         LinearLayout list = a.add(p, a.card());
         for (Box folder : new Box[] {Box.INBOX, Box.DRAFTS, Box.SENT, Box.JUNK, Box.TRASH}) {
             a.menu(
                     list,
-                    folder == box ? "CheckCircle2" : folderIcon(folder),
+                    folder == box && !server.selected() ? "CheckCircle2" : folderIcon(folder),
                     folderName(folder),
-                    folder == Box.INBOX ? t("From NTU", "來自臺大伺服器") : t("On this phone", "此手機"),
+                    folder == Box.INBOX
+                            ? t("POP inbox and attachments", "POP 收件匣與附件")
+                            : t("On this phone", "此手機"),
                     () -> openFolder(folder));
         }
         a.space(p, 13);
@@ -1076,9 +1140,9 @@ final class Mailbox {
                 p,
                 a.note(
                         t(
-                                "Only the inbox syncs with NTU. Use Webmail to see folders on the"
-                                        + " server.",
-                                "只有收件匣會與臺大同步。請開啟網頁信箱查看伺服器上的資料夾。")));
+                                "Folders saved on this phone stay separate from the server. Open"
+                                    + " Webmail to manage the originals.",
+                                "此手機儲存的資料夾與伺服器分開。請開啟網頁信箱管理原始郵件。")));
         a.space(p, 10);
         LinearLayout server = a.add(p, a.card());
         for (Box folder : new Box[] {Box.DRAFTS, Box.SENT, Box.JUNK, Box.TRASH}) {
@@ -1132,7 +1196,10 @@ final class Mailbox {
                                 : letters.size() + " / " + total,
                         TEAL,
                         MINT));
-        if (box != Box.INBOX) {
+        if (box == Box.INBOX) {
+            a.space(a.main, 9);
+            server.shortcut(a.main);
+        } else {
             a.space(a.main, 9);
             LinearLayout source = a.add(a.main, a.round(a.pad(a.row(), 12, 6), MINT, 12, 0));
             a.add(source, a.icon("LockKeyhole", TEAL), 16, 16);
@@ -1182,20 +1249,7 @@ final class Mailbox {
                                     query.setText("");
                                     dismissKeyboard(query);
                                 }));
-        a.space(bar, 9);
-        String action = draft() ? t("Resume draft", "繼續編輯草稿") : t("Compose", "撰寫郵件");
-        LinearLayout compose = a.fit(bar, a.round(a.pad(a.row(), 14, 12), TEAL, 13, 0));
-        compose.setMinimumHeight(a.dp(48));
-        a.add(compose, a.icon(draft() ? "FileText" : "SquarePen", WHITE), 20, 20);
-        boolean wide =
-                a.contentWidth() >= 360 && a.getResources().getConfiguration().fontScale <= 1.1f;
-        if (wide) {
-            a.space(compose, 7);
-            a.fit(compose, a.text(draft() ? t("Draft", "草稿") : t("Compose", "寫信"), 14, 680, WHITE));
-        }
-        a.hit(compose, action, () -> compose(null));
-        compose.setEnabled(!busy);
-        if (busy) compose.setAlpha(.55f);
+        composeButton(bar);
         notice();
         if (busy) loading(a.main);
         a.space(a.main, 13);
@@ -1291,13 +1345,31 @@ final class Mailbox {
         }
     }
 
-    private void options() {
+    void composeButton(LinearLayout bar) {
+        a.space(bar, 9);
+        String action = draft() ? t("Resume draft", "繼續編輯草稿") : t("Compose", "撰寫郵件");
+        LinearLayout compose = a.fit(bar, a.round(a.pad(a.row(), 14, 12), TEAL, 13, 0));
+        compose.setMinimumHeight(a.dp(48));
+        a.add(compose, a.icon(draft() ? "FileText" : "SquarePen", WHITE), 20, 20);
+        boolean wide =
+                a.contentWidth() >= 360 && a.getResources().getConfiguration().fontScale <= 1.1f;
+        if (wide) {
+            a.space(compose, 7);
+            a.fit(compose, a.text(draft() ? t("Draft", "草稿") : t("Compose", "寫信"), 14, 680, WHITE));
+        }
+        a.hit(compose, action, () -> compose(null));
+        compose.setEnabled(!busy);
+        if (busy) compose.setAlpha(.55f);
+    }
+
+    void options() {
         LinearLayout p = a.sheet(t("Mail options", "信箱選單"));
         a.add(p, a.note(connection.address));
         a.space(p, 14);
         LinearLayout list = a.add(p, a.card());
+        if (!busy) a.menu(list, "FolderOpen", t("Mail folders", "郵件資料夾"), this::folders);
         if (!busy)
-            a.menu(list, "FolderOpen", t("Mail folders", "郵件資料夾"), folderName(box), this::folders);
+            a.menu(list, "CloudDownload", t("Sync all server folders", "同步所有伺服器資料夾"), server::sync);
         a.menu(list, "Globe", t("Official Webmail", "校方網頁信箱"), this::web);
         a.menu(list, "CircleHelp", t("About mail", "關於信箱"), this::help);
         autoLoginRow(list);

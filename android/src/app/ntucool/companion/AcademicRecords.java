@@ -19,7 +19,9 @@ final class AcademicRecords {
                     "課程名稱|科目名稱|課名|活動名稱|學期|學年|course (title|name)|semester|term|activity name",
                     Pattern.CASE_INSENSITIVE);
     private static final Pattern GRADE =
-            Pattern.compile("成績|等第|grade(?! points)|^gpa$|名次|排名|^rank", Pattern.CASE_INSENSITIVE);
+            Pattern.compile(
+                    "成績|等第|分數|grade(?! points)|^score$|^gpa$|名次|排名|^rank",
+                    Pattern.CASE_INSENSITIVE);
 
     static String service(String url) {
         if (!CampusUrls.myNtu(url)) return "";
@@ -49,6 +51,29 @@ final class AcademicRecords {
             return Math.max(0, possible);
         }
 
+        boolean pending(List<String> values) {
+            int primary = primary(values);
+            if (keys.isEmpty())
+                return values.size() == 2
+                        && GRADE.matcher(values.get(0)).find()
+                        && waiting(values.get(1));
+            for (int i = 0; i < keys.size(); i++) {
+                if (i == primary
+                        || !GRADE.matcher(keys.get(i)).find()
+                        || keys.get(i).matches("(?i).*(?:grading|方式|進度|weight|狀態|status).*"))
+                    continue;
+                return i >= values.size() || waiting(values.get(i));
+            }
+            return false;
+        }
+
+        private static boolean waiting(String value) {
+            return value.trim()
+                    .matches(
+                            "(?i)^(?:—+|–+|-+|[＊*]+|n/?a|not (?:available|released|posted|yet"
+                                + " graded)|unavailable|pending|未公布|尚未公布|未登錄|未送交|未上傳|尚無成績|未繳交|未評分|待公布)?$");
+        }
+
         int highlight(List<String> values, int primary) {
             if (keys.isEmpty() && values.size() == 2 && values.get(1).length() <= 18) return 1;
             for (int i = 0; i < keys.size() && i < values.size(); i++)
@@ -63,6 +88,35 @@ final class AcademicRecords {
             return (i < keys.size() && !keys.get(i).isEmpty() ? keys.get(i) + "  " : "")
                     + row.get(i);
         }
+    }
+
+    // Match exact normalized titles or course codes. Never infer an official grade
+    // from a COOL total, a similarly named course or a private calculation.
+    private static String normalized(String text) {
+        return java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC)
+                .toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("[\\s_–—-]+", "");
+    }
+
+    java.util.Set<String> listedCourses() {
+        java.util.Set<String> listed = new java.util.HashSet<>();
+        for (Group g : groups) {
+            for (int i = 0; i < g.keys.size(); i++) {
+                if (!g.keys.get(i)
+                        .matches(
+                                "(?i).*(課程名稱|科目名稱|課號|科目代號|課程編號|課名|科目名|course( name| code|"
+                                    + " title)?|subject).*"))
+                    continue;
+                for (List<String> row : g.rows)
+                    if (i < row.size() && !row.get(i).isEmpty()) listed.add(normalized(row.get(i)));
+            }
+        }
+        return listed;
+    }
+
+    static boolean listed(java.util.Set<String> listed, String title, String code) {
+        return listed.contains(normalized(title))
+                || !code.isEmpty() && listed.contains(normalized(code));
     }
 
     private static String plain(Object obj, int limit) {
@@ -121,14 +175,14 @@ final class AcademicRecords {
             blocks =
                     zh
                             ? "[{name:'114 學年度 · 第一學期',keys:[],rows:[['平均績點','4.00'],['系排名','12 /"
-                                  + " 104'],['修得學分','12']]},{name:'課程成績',keys:['課程名稱','學分','成績'],rows:[['資料結構','3','A+'],['線性代數','3','A'],['微觀經濟學','3','A'],['學術英文','3','A-']]}]"
+                                  + " 104'],['修得學分','12']]},{name:'課程成績',keys:['課程名稱','學分','成績'],rows:[['資料結構','3','A+'],['線性代數','3','A'],['微觀經濟學','3','A'],['學術英文','3','A-'],['自然語言處理','3','']]}]"
                             : "[{name:'Fall 2025 · 114-1',keys:[],rows:[['Semester"
-                                    + " GPA','4.00'],['Department rank','12 / 104'],['Credits"
-                                    + " earned','12']]},{name:'Course grades',keys:['Course"
-                                    + " name','Credits','Grade'],rows:[['Data"
-                                    + " Structures','3','A+'],['Linear"
-                                    + " Algebra','3','A'],['Microeconomics','3','A'],['Academic"
-                                    + " English','3','A-']]}]";
+                                  + " GPA','4.00'],['Department rank','12 / 104'],['Credits"
+                                  + " earned','12']]},{name:'Course grades',keys:['Course"
+                                  + " name','Credits','Grade'],rows:[['Data"
+                                  + " Structures','3','A+'],['Linear"
+                                  + " Algebra','3','A'],['Microeconomics','3','A'],['Academic"
+                                  + " English','3','A-'],['Natural Language Processing','3','']]}]";
         } else {
             blocks =
                     zh

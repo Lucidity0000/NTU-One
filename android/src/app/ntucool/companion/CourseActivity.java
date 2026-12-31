@@ -1,0 +1,612 @@
+package app.ntucool.companion;
+
+import static app.ntucool.companion.Board.str;
+import static app.ntucool.companion.CourseApi.Kind.*;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.window.OnBackInvokedDispatcher;
+
+import app.ntucool.companion.CourseApi.Entry;
+import app.ntucool.companion.CourseApi.Kind;
+import app.ntucool.companion.CourseApi.Result;
+
+import org.json.JSONObject;
+
+import java.util.ArrayDeque;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Private, session-bound course reader. Only stable course identifiers enter this activity. */
+public final class CourseActivity extends Design {
+    private static final Kind[] TABS = {INFO, MODULES, FILES, DISCUSS};
+
+    static void links(StudentActivity a, JSONObject c) {
+        String id = a.demo ? "1" : CourseApi.courseId(c);
+        if (id.isEmpty()) return;
+        String owner = a.demo ? "1" : a.sync.active() ? a.prefs.getString("coolOwner", "") : "";
+        if (a.sync.active() && !CoolApi.validId(owner)) return;
+        a.space(a.main, 14);
+        LinearLayout controls = a.add(a.main, a.card());
+        controls.setOrientation(LinearLayout.HORIZONTAL);
+        Kind[] kinds = {INFO, MODULES, DISCUSS};
+        String[] icons = {"BookOpen", "FolderOpen", "Reply"};
+        String[] labels = {
+            a.t("Course info", "課程資訊"), a.t("Content", "課程內容"), a.t("Discussions", "討論區")
+        };
+        for (int i = 0; i < kinds.length; i++) {
+            Kind tab = kinds[i];
+            LinearLayout item = a.fill(controls, a.pad(a.column(), 2, 13));
+            item.setGravity(Gravity.CENTER);
+            a.add(item, a.icon(icons[i], BLUE), 21, 21);
+            a.space(item, 6);
+            TextView label = a.add(item, a.text(labels[i], a.width() < 365 ? 12 : 13, 690, INK));
+            label.setGravity(Gravity.CENTER);
+            a.hit(
+                    item,
+                    labels[i],
+                    () -> {
+                        Intent request =
+                                new Intent(a, CourseActivity.class)
+                                        .putExtra("course", id)
+                                        .putExtra("owner", owner)
+                                        .putExtra("zh", a.zh)
+                                        .putExtra("title", a.label(c))
+                                        .putExtra("tab", tab.name())
+                                        .putExtra("demo", a.demo)
+                                        .putExtra("code", str(c, "code"))
+                                        .putExtra("teacher", a.item(c, "teacher"));
+                        a.campus.course(request);
+                    });
+        }
+    }
+
+    private static final class Visit {
+        final Entry item;
+        int offset, number = 1;
+        Result data;
+
+        Visit(Entry item) {
+            this.item = item;
+        }
+    }
+
+    private String course, owner, title;
+    private CourseDemo sample;
+    private LinearLayout tabs, body;
+    private ScrollView scroll;
+    private View layout;
+    private Visit current;
+    private final ArrayDeque<Visit> history = new ArrayDeque<>();
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private volatile CourseTransfer transfer;
+    private volatile int generation;
+    private CourseMedia media;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        Intent intent = getIntent();
+        zh = intent.getBooleanExtra("zh", false);
+        course = intent.getStringExtra("course");
+        owner = intent.getStringExtra("owner");
+        title = intent.getStringExtra("title");
+        if (!CoolApi.validId(course)
+                || owner == null
+                || !owner.isEmpty() && !CoolApi.validId(owner)) {
+            finish();
+            return;
+        }
+        boolean demo = intent.getBooleanExtra("demo", false);
+        if (demo)
+            sample =
+                    new CourseDemo(
+                            zh,
+                            title,
+                            intent.getStringExtra("code"),
+                            intent.getStringExtra("teacher"));
+        else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        setupWindow();
+        if (Build.VERSION.SDK_INT >= 29)
+            shell.setImportantForContentCapture(
+                    View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS);
+        if (Build.VERSION.SDK_INT >= 33)
+            getOnBackInvokedDispatcher()
+                    .registerOnBackInvokedCallback(
+                            OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
+        String file = intent.getStringExtra("previewFile");
+        if (!demo && CoolApi.validId(file)) {
+            // An in-app browser download. Fetch by validated IDs, never the originating URL.
+            media = new CourseMedia(this, course, owner, null, new Entry(FILE, file, title, ""));
+            media.start();
+            return;
+        }
+        LinearLayout page = place(shell, column(), MATCH, MATCH, Gravity.CENTER, 0, 0);
+        layout = page;
+        LinearLayout top = add(page, pad(row(), 5, 4));
+        add(top, tool("ArrowLeft", t("Back", "返回"), INK, 21, 46, this::back), 46, 46);
+        LinearLayout context = fill(top, column());
+        context.setGravity(Gravity.CENTER);
+        fit(
+                context,
+                text(
+                        demo ? t("DEMO  ·  SAMPLE COURSE", "範例  ·  課程預覽") : "NTU COOL",
+                        11,
+                        710,
+                        BLUE));
+        TextView heading = add(context, truncate(title(title, 17), 1));
+        heading.setGravity(Gravity.CENTER);
+        add(top, tool("RefreshCw", t("Refresh", "重新整理"), BLUE, 19, 46, this::load), 46, 46);
+        tabs = add(page, pad(row(), gutter(), 5, gutter(), 10));
+        rule(page);
+        scroll = add(page, new ScrollView(this), MATCH, 0, 1);
+        scroll.setFillViewport(true);
+        scroll.setSaveEnabled(false);
+        scroll.setBackgroundColor(FAINT);
+        int margin = Math.max(gutter(), (width() - 750) / 2);
+        body = pad(column(), margin, 18, margin, 30);
+        scroll.addView(body, new FrameLayout.LayoutParams(MATCH, WRAP));
+        String tab = intent.getStringExtra("tab");
+        select(
+                "INFO".equals(tab)
+                        ? INFO
+                        : "DISCUSS".equals(tab) ? DISCUSS : "FILES".equals(tab) ? FILES : MODULES);
+    }
+
+    private String label(Kind tab) {
+        switch (tab) {
+            case INFO:
+                return t("Info", "資訊");
+            case MODULES:
+                return t("Modules", "單元");
+            case FILES:
+                return t("Files", "檔案");
+            default:
+                return t("Discuss", "討論");
+        }
+    }
+
+    private void select(Kind tab) {
+        history.clear();
+        tabs.removeAllViews();
+        for (Kind k : TABS) {
+            boolean checked = k == tab;
+            TextView chip =
+                    fill(
+                            tabs,
+                            round(
+                                    pad(text(label(k), 13, 700, checked ? WHITE : INK), 2, 10),
+                                    checked ? BLUE : WHITE,
+                                    12,
+                                    0));
+            chip.setGravity(Gravity.CENTER);
+            chip.setMinHeight(dp(42));
+            chip.setSelected(checked);
+            hit(chip, label(k), () -> select(k));
+        }
+        current = new Visit(new CourseApi(course, owner, zh, sample).home(tab));
+        load();
+    }
+
+    private void abort() {
+        ++generation;
+        CourseTransfer stop = transfer;
+        if (stop != null) stop.cancel();
+        transfer = null;
+    }
+
+    private void load() {
+        if (current == null) return;
+        abort();
+        int seq = generation;
+        Visit page = current;
+        page.data = null;
+        body.removeAllViews();
+        scroll.scrollTo(0, 0);
+        LinearLayout loading = add(body, pad(row(), 5, 14));
+        add(loading, new ProgressBar(this), 24, 24);
+        space(loading, 12);
+        fill(loading, note(t("Loading course…", "正在載入課程…")));
+        worker.execute(
+                () -> {
+                    if (seq != generation) return;
+                    try {
+                        CourseTransfer token = null;
+                        if (sample == null) {
+                            token = new CourseTransfer(CookieManager.getInstance()::getCookie);
+                            transfer = token;
+                            if (seq != generation) {
+                                token.cancel();
+                                return;
+                            }
+                        }
+                        CourseApi api =
+                                new CourseApi(course, owner, zh, sample == null ? token : sample);
+                        Result data = api.read(page.item, page.number);
+                        if (token != null) token.check();
+                        runOnUiThread(
+                                () -> {
+                                    if (!live(seq)) return;
+                                    owner = api.account;
+                                    transfer = null;
+                                    page.data = data;
+                                    page.offset = 0;
+                                    display();
+                                });
+                    } catch (Exception | LinkageError e) {
+                        runOnUiThread(
+                                () -> {
+                                    if (!live(seq)) return;
+                                    transfer = null;
+                                    error(e);
+                                });
+                    }
+                });
+    }
+
+    private boolean live(int seq) {
+        return seq == generation && !isDestroyed() && !isFinishing();
+    }
+
+    private void error(Throwable error) {
+        if (error instanceof CoolApi.SignIn && expired()) return;
+        body.removeAllViews();
+        boolean different = error instanceof CoolApi.AccountChanged;
+        if (different) history.clear();
+        boolean denied = error instanceof CoolApi.Denied;
+        String why =
+                different
+                        ? t(
+                                "This session belongs to another account. Reconnect the original"
+                                    + " account from Settings.",
+                                "此工作階段屬於其他帳號，請至設定重新連結原帳號。")
+                        : error instanceof CoolApi.SignIn
+                                ? t(
+                                        "Your COOL session expired. Sign in again to view this"
+                                            + " course.",
+                                        "COOL 登入已過期，請重新登入以查看課程。")
+                                : denied
+                                        ? t(
+                                                "COOL hasn’t granted access to this material. It"
+                                                    + " may be hidden or not yet released.",
+                                                "COOL 尚未授權查看此項目，可能已隱藏或尚未開放。")
+                                        : error instanceof CoolApi.Busy
+                                                ? t(
+                                                        "COOL is busy. Please try again shortly.",
+                                                        "COOL 忙碌中，請稍後再試。")
+                                                : error instanceof CoolApi.TooLarge
+                                                        ? t(
+                                                                "This page is too large for the"
+                                                                    + " native reader.",
+                                                                "此頁面太大，請在 COOL 開啟。")
+                                                        : t(
+                                                                "Check your connection and try"
+                                                                    + " again.",
+                                                                "請確認網路連線後再試一次。");
+        LinearLayout panel = add(body, pad(card(), 18, 18));
+        add(panel, title(t("Course unavailable", "暫時無法顯示課程"), 18));
+        space(panel, 9);
+        add(panel, note(why));
+        space(panel, 18);
+        add(panel, button(t("Try again", "再試一次"), true, this::load));
+        if (!different && sample == null)
+            add(panel, linkButton(t("Open in COOL", "在 COOL 開啟"), () -> official(current.item)));
+    }
+
+    boolean expired() {
+        if (layout == null || sample != null || getIntent().getBooleanExtra("retried", false))
+            return false;
+        setResult(Activity.RESULT_OK, new Intent().putExtra("courseExpired", true));
+        finish();
+        return true;
+    }
+
+    void official(Entry target) {
+        if (sample != null
+                || !target.web.startsWith(CampusUrls.COOL + "courses/" + course + "/")
+                || !"cool.ntu.edu.tw".equals(CampusUrls.host(target.web))) return;
+        setResult(Activity.RESULT_OK, new Intent().putExtra("courseUrl", target.web));
+        finish();
+    }
+
+    private void open(Entry item) {
+        if (item.locked) {
+            toast(t("This material is locked in COOL.", "此項目尚未在 COOL 開放。"));
+            return;
+        }
+        if (item.kind == WEB) {
+            official(item);
+            return;
+        }
+        if (item.kind == FILE) {
+            if (!item.mime.isEmpty() && !item.pdf() && !item.video()) {
+                official(item);
+                return;
+            }
+            layout.setVisibility(View.GONE);
+            media = new CourseMedia(this, course, owner, sample, item);
+            media.start();
+            return;
+        }
+        current.offset = scroll.getScrollY();
+        history.push(current);
+        current = new Visit(item);
+        load();
+    }
+
+    private void back() {
+        if (dialog != null) {
+            closeSheet();
+            return;
+        }
+        if (media != null) {
+            if (media.exitFullscreen()) return;
+            media.close();
+            media = null;
+            if (layout == null) finish();
+            else layout.setVisibility(View.VISIBLE);
+            return;
+        }
+        if (history.isEmpty()) {
+            finish();
+            return;
+        }
+        abort();
+        current = history.pop();
+        display();
+    }
+
+    void closeMedia() {
+        if (media != null) back();
+    }
+
+    @Override
+    public void onBackPressed() {
+        back();
+    }
+
+    @Override
+    protected void onPause() {
+        if (media != null) media.pause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        abort();
+        worker.shutdownNow();
+        if (media != null) {
+            media.close();
+            media = null;
+        }
+        super.onDestroy();
+    }
+
+    private void display() {
+        body.removeAllViews();
+        Entry item = current.item;
+        Result page = current.data;
+        String heading;
+        switch (item.kind) {
+            case INFO:
+                heading = t("Course information", "課程資訊");
+                break;
+            case MODULES:
+                heading = t("Course modules", "課程單元");
+                break;
+            case FILES:
+                heading = t("Course files", "課程檔案");
+                break;
+            case DISCUSS:
+                heading = t("Discussions", "討論區");
+                break;
+            default:
+                heading = page.title.isEmpty() ? item.name : page.title;
+                break;
+        }
+        add(body, title(heading, 21));
+        if (!page.by.isEmpty()) {
+            space(body, 6);
+            add(body, note(page.by));
+        }
+        if (item.kind == INFO) {
+            space(body, 14);
+            LinearLayout panel = add(body, pad(card(), 15, 14));
+            add(panel, title(page.title.isEmpty() ? title : page.title, 17));
+            for (String[] field : page.details) {
+                space(panel, 10);
+                add(panel, text(field[0], 12, 650, MUTED));
+                space(panel, 3);
+                add(panel, text(field[1], 15, 600, INK));
+            }
+            space(body, 19);
+            add(body, title(t("Syllabus", "課程大綱"), 17));
+            if (page.text.isEmpty()) {
+                space(body, 6);
+                add(body, note(t("No syllabus text has been posted.", "尚未公布課程大綱。")));
+            }
+        }
+        if (!page.text.isEmpty()) {
+            space(body, 11);
+            LinearLayout block = add(body, pad(card(), 16, 15));
+            prose(block, page.text);
+        }
+        if (sample == null && (item.kind == TOPIC || item.kind == PAGE || item.kind == INFO)) {
+            space(body, 12);
+            String action =
+                    page.embedded
+                            ? t("View embedded media in COOL", "在 COOL 觀看內嵌影音")
+                            : item.kind == TOPIC
+                                    ? t("View thread and reply in COOL", "在 COOL 閱讀討論串並回覆")
+                                    : item.kind == INFO
+                                            ? t("Full syllabus in COOL", "在 COOL 查看完整大綱")
+                                            : t("Open original page", "開啟原始頁面");
+            add(body, button(action, page.embedded || item.kind == TOPIC, () -> official(item)));
+        }
+        if (!page.note.isEmpty()) {
+            space(body, 12);
+            add(body, note(page.note));
+        }
+        if ((item.kind == TOPIC || item.kind == PAGE) && !page.items.isEmpty()) space(body, 6);
+        if (item.kind == DISCUSS && sample == null) {
+            space(body, 5);
+            add(
+                    body,
+                    linkButton(
+                            t("Open discussions in COOL", "在 COOL 開啟討論區"), () -> official(item)));
+        }
+        if (page.items.isEmpty()
+                && (item.kind == MODULES
+                        || item.kind == MODULE
+                        || item.kind == FILES
+                        || item.kind == DISCUSS)) {
+            space(body, 16);
+            add(body, note(t("No items have been shared here.", "此處尚無已分享的項目。")));
+        }
+        showRows(page);
+        if (page.more || current.number > 1) {
+            space(body, 15);
+            LinearLayout line = add(body, row());
+            if (current.number > 1)
+                fill(
+                        line,
+                        button(
+                                t("Previous", "上一頁"),
+                                false,
+                                () -> {
+                                    current.number--;
+                                    load();
+                                }));
+            fit(line, pad(text(" " + current.number + " ", 14, 690, MUTED), 9, 8));
+            if (page.more)
+                fill(
+                        line,
+                        button(
+                                t("Next", "下一頁"),
+                                false,
+                                () -> {
+                                    current.number++;
+                                    load();
+                                }));
+        }
+        if (sample == null
+                && (item.kind == MODULES
+                        || item.kind == MODULE
+                        || item.kind == FILES
+                        || item.kind == TOPIC)) {
+            space(body, 14);
+            add(
+                    body,
+                    linkButton(
+                            item.kind == TOPIC
+                                    ? t("All replies in COOL", "在 COOL 檢視所有回覆")
+                                    : t("Open in COOL", "在 COOL 開啟"),
+                            () -> official(item)));
+        }
+        int offset = current.offset;
+        scroll.post(() -> scroll.scrollTo(0, offset));
+    }
+
+    private void prose(LinearLayout parent, String content) {
+        TextView view = add(parent, text(content, 15, 470, INK));
+        view.setLineSpacing(dp(3), 1.12f);
+        view.setTextIsSelectable(true);
+        view.setSaveEnabled(false);
+    }
+
+    private void showRows(Result result) {
+        LinearLayout group = null;
+        boolean replies = false;
+        for (Entry item : result.items) {
+            if (item.kind == HEADING) {
+                group = null;
+                space(body, 16);
+                add(body, title(item.name, 16));
+                continue;
+            }
+            if (item.kind == REPLY) {
+                if (!replies) {
+                    space(body, 19);
+                    add(body, title(t("Replies", "回覆"), 17));
+                    replies = true;
+                }
+                space(body, 10);
+                LinearLayout card = add(body, pad(card(), 15, 14));
+                add(card, title(item.name, 15));
+                if (!item.sub.isEmpty()) {
+                    space(card, 3);
+                    add(card, text(item.sub, 12, 500, MUTED));
+                }
+                space(card, 9);
+                prose(card, item.text);
+                if (item.count > 0 && sample == null) {
+                    space(card, 8);
+                    add(
+                            card,
+                            linkButton(
+                                    t(
+                                            item.count == 1
+                                                    ? "1 nested reply in COOL"
+                                                    : item.count + " nested replies in COOL",
+                                            item.count + " 則回覆，至 COOL 查看"),
+                                    () -> official(current.item)));
+                }
+                group = null;
+                continue;
+            }
+            boolean topic = item.kind == TOPIC && current.item.kind == DISCUSS;
+            if (group == null || topic) {
+                space(body, 12);
+                group = add(body, card());
+            }
+            String detail = item.sub;
+            String glyph;
+            switch (item.kind) {
+                case MODULE:
+                    glyph = "FolderOpen";
+                    break;
+                case TOPIC:
+                    glyph = "Reply";
+                    break;
+                case PAGE:
+                    glyph = "BookOpen";
+                    break;
+                case FILE:
+                    glyph = item.video() ? "PanelsTopLeft" : "FileText";
+                    break;
+                default:
+                    glyph = "ArrowUpRight";
+                    break;
+            }
+            if (item.count >= 0) {
+                String n =
+                        item.kind == MODULE
+                                ? t(
+                                        item.count == 1 ? "1 item" : item.count + " items",
+                                        item.count + " 個項目")
+                                : t(
+                                        item.count == 1 ? "1 reply" : item.count + " replies",
+                                        item.count + " 則回覆");
+                detail = CourseApi.join(detail, n);
+            }
+            if (item.unread) detail = CourseApi.join(t("Unread", "未讀"), detail);
+            if (item.pinned) detail = CourseApi.join(t("Pinned", "置頂"), detail);
+            if (item.locked) {
+                glyph = "LockKeyhole";
+                detail = CourseApi.join(t("Locked", "尚未開放"), detail);
+            }
+            menu(group, glyph, item.name, detail, () -> open(item));
+        }
+    }
+}

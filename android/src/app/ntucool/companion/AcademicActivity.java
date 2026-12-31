@@ -42,12 +42,32 @@ public final class AcademicActivity extends SignInHost {
     private String slot = "";
 
     static Intent intent(StudentActivity a, MyNtuSites.Site site) {
-        return new Intent(a, AcademicActivity.class)
-                .putExtra("service", site.id)
-                .putExtra("zh", a.zh)
-                .putExtra("lang", a.myNtu.options().chinese(a.zh))
-                .putExtra("connected", a.sync.exists())
-                .putExtra("portalSlot", a.sync.saved.portalSlot());
+        Intent start =
+                new Intent(a, AcademicActivity.class)
+                        .putExtra("service", site.id)
+                        .putExtra("zh", a.zh)
+                        .putExtra("lang", a.myNtu.options().chinese(a.zh))
+                        .putExtra("connected", a.sync.exists())
+                        .putExtra("portalSlot", a.sync.saved.portalSlot());
+        if ("grades".equals(site.id) && a.sync.active()) {
+            java.util.ArrayList<String> courses = new java.util.ArrayList<>();
+            for (org.json.JSONObject course : a.board.rows(StudentActivity.COURSES, null)) {
+                if (course.optJSONObject("coolSync") == null) continue;
+                String title = a.label(course),
+                        id = Board.str(course, "id"),
+                        code = Board.str(course, "code");
+                if (title.isEmpty()
+                        || title.length() > 240
+                        || id.length() > 200
+                        || code.length() > 90) continue;
+                courses.add(id);
+                courses.add(title);
+                courses.add(code);
+                if (courses.size() >= 120) break;
+            }
+            if (!courses.isEmpty()) start.putStringArrayListExtra("plannerCourses", courses);
+        }
+        return start;
     }
 
     private String entry() {
@@ -164,7 +184,7 @@ public final class AcademicActivity extends SignInHost {
                 note(
                         t(
                                 "Connect your NTU ID to see the records NTU has released for your"
-                                    + " account.",
+                                        + " account.",
                                 "連結臺大帳號，即可查看校方已公布的個人紀錄。")));
         space(body, 15);
         add(body, button(t("Use one NTU login", "使用同一組臺大帳密"), true, this::settings));
@@ -284,9 +304,57 @@ public final class AcademicActivity extends SignInHost {
         }
         new AcademicPanel(this, body, data, action);
         space(body, 14);
-        add(
-                body,
-                text(t("Only records released by NTU are shown.", "僅顯示校方已公布的紀錄。"), 12, 520, MUTED));
+        if (!portfolio())
+            add(
+                    body,
+                    text(
+                            t("Unavailable grades are left out of calculations.", "尚無成績的科目不列入計算。"),
+                            12,
+                            520,
+                            MUTED));
+        missing(data);
+    }
+
+    private void missing(AcademicRecords records) {
+        if (portfolio()) return;
+        java.util.ArrayList<String> courses = getIntent().getStringArrayListExtra("plannerCourses");
+        if (courses == null || courses.isEmpty()) return;
+        java.util.Set<String> listed =
+                records == null ? java.util.Collections.emptySet() : records.listedCourses();
+        LinearLayout rows = null;
+        for (int i = 0; i + 2 < courses.size(); i += 3) {
+            String id = courses.get(i), name = courses.get(i + 1), code = courses.get(i + 2);
+            if (AcademicRecords.listed(listed, name, code)) continue;
+            if (rows == null) {
+                space(body, 18);
+                add(body, title(t("COOL courses", "COOL 課程"), 17));
+                space(body, 6);
+                add(
+                        body,
+                        note(
+                                t(
+                                        "No matching entry in this NTU report. Tap a course to"
+                                            + " check assignments or estimate a grade on this"
+                                            + " phone.",
+                                        "此份校方報表中找不到對應紀錄。點選課程可查看作業或在手機上試算成績。")));
+                space(body, 10);
+                rows = add(body, card());
+            }
+            menu(
+                    rows,
+                    "BookOpen",
+                    name,
+                    t("Official grade unavailable", "無可用的校方成績")
+                            + (code.isEmpty() ? "" : " · " + code),
+                    () -> {
+                        setResult(
+                                RESULT_OK,
+                                new Intent()
+                                        .putExtra("gradeCourse", id)
+                                        .putExtra("savedFailed", failedLogin()));
+                        super.finish();
+                    });
+        }
     }
 
     void problem(boolean unsupported) {
@@ -313,15 +381,16 @@ public final class AcademicActivity extends SignInHost {
                         unsupported
                                 ? t(
                                         "NTU may not have published this report yet, or the layout"
-                                            + " may have changed.",
+                                                + " may have changed.",
                                         "校方可能尚未公布資料，或資料格式已變更。")
                                 : t(
                                         "Check your connection and try again. You can manage your"
-                                            + " myNTU login in Auto-login.",
+                                                + " myNTU login in Auto-login.",
                                         "請檢查網路後重試，也可以在自動登入設定管理 myNTU 帳密。")));
         space(panel, 16);
         add(panel, button(t("Try again", "重試"), true, () -> load(entry())));
         add(panel, linkButton(t("Auto-login settings", "自動登入設定"), this::settings));
+        missing(null);
     }
 
     void showForm(WebView view, String url) {
@@ -329,6 +398,7 @@ public final class AcademicActivity extends SignInHost {
         if (slot.isEmpty() && !manual) {
             cancel();
             connect();
+            missing(null);
             return;
         }
         protect();

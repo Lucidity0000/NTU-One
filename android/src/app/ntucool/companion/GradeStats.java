@@ -18,7 +18,9 @@ final class GradeStats {
         int count = 0, omitted = 0;
         for (JSONObject grade : grades) {
             double score = number(grade, "score"), total = number(grade, "total");
-            if (!(score >= 0 && total >= 0.01)) continue;
+            // A visible zero-point Canvas bonus has no denominator of its own.
+            if (!(score >= 0 && (total >= 0.01 || total == 0 && grade.optBoolean("virtual"))))
+                continue;
             if (omitted(grade)) {
                 omitted++;
                 continue;
@@ -131,10 +133,15 @@ final class GradeStats {
     static void sanitize(String group, JSONObject row) {
         if ("courses".equals(group)) {
             if (!Double.isFinite(current(row))) row.remove("currentScore");
+            GradePlan.sanitize(row);
         } else if ("tasks".equals(group)) {
             if (!Double.isFinite(possible(row))) row.remove("pointsPossible");
+            if (!Double.isFinite(number(row, "releasedPoints"))) row.remove("releasedPoints");
+            if (!Boolean.TRUE.equals(row.opt("gradeItem"))) row.remove("gradeItem");
             if (!omitted(row)) row.remove("omitted");
         } else if ("grades".equals(group)) {
+            row.remove("virtual");
+            if (row.has("score") || !Boolean.TRUE.equals(row.opt("pending"))) row.remove("pending");
             if (row.has("scoreStatistics")) put(row, "scoreStatistics", distribution(row));
             if (!omitted(row)) row.remove("omitted");
             if (!Boolean.TRUE.equals(row.opt("importDate"))) row.remove("importDate");

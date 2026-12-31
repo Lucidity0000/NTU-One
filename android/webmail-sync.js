@@ -1,0 +1,245 @@
+// Called on the verified top-level Webmail page. Read only the authenticated folder controls,
+// list rows or requested message. The app follows only exact, already rendered links.
+// prettier-ignore
+request => {
+  'use strict'
+  const student = request.provider === 0
+  const origin = 'https://wmail1.cc.ntu.edu.tw'
+  const context = new URL(location.href)
+  if (
+    !isSecureContext ||
+    window !== top ||
+    location.origin !== origin ||
+    context.username ||
+    context.password ||
+    ![0, 1].includes(request.provider) ||
+    !(student ? /^\/rc\/(?:index\.php)?$/ : /^\/imp\/(?:mailbox|index|message|login)\.php$/).test(
+      context.pathname,
+    )
+  )
+    return { status: 'unsupported' }
+  if (
+    document.querySelector(
+      'input[type=password],form#login-form,form#imp_login,[autocomplete=one-time-code],[id*=captcha i]',
+    )
+  )
+    return { status: 'login' }
+  const wait = { status: 'wait' }
+  const norm = (s, max) =>
+    String(s || '')
+      .replace(/[\p{Cc}\p{Cf}]+/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, max)
+  const plain = (el, max) => norm(el?.textContent, max)
+  const env = student ? window.rcmail?.env : null
+  if (student && (!env || env.task !== 'mail')) return wait
+  if (
+    student &&
+    ((context.searchParams.has('_task') && context.searchParams.get('_task') !== 'mail') ||
+      context.searchParams.getAll('_action').length > 1 ||
+      !['', 'list', 'show'].includes(context.searchParams.get('_action') || ''))
+  )
+    return { status: 'unsupported' }
+  const account = (value) => {
+    if(typeof value !== 'string' || value.length>120 || /\p{Cf}/u.test(value))return ''
+    const s = value.trim().toLowerCase()
+    const m = s.match(/^([a-z0-9][a-z0-9_.-]{0,63})(?:@(?:(msa|ccms)\.)?ntu\.edu\.tw)?$/)
+    if(m?.[2] && m[2] !== (student ? 'msa' : 'ccms')) return ''
+    return m?.[1] || ''
+  }
+  // The message pane never supplies the logged-in identity or a folder URL.
+  const owners = new Set([account(env?.username)])
+  for (const label of document.querySelectorAll(
+    student
+      ? '#taskmenu .username, #header .username, #layout-menu .username, #layout-sidebar .username, #mailboxlist-container .username, .header .username'
+      : '#horde-user, #horde-sidebar .username, #horde-menu .username, #horde-userinfo .username',
+  )) {
+    if (!label.closest('#messagebody,#messagecontent,#messagelist,#messageBody,.message-part')) {
+      owners.add(account(label.textContent))
+      if (label.title.includes('@')) owners.add(account(label.title))
+    }
+  }
+  owners.delete('')
+  if (owners.size !== 1) return { status: 'identity' }
+  const owner = [...owners][0]
+  if (request.identify) return { status: 'verified', owner }
+  const safe = (value) =>
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= 220 &&
+    value === value.trim() &&
+    !/[\p{Cc}\p{Cf}]/u.test(value)
+  const uid = (value) => /^[1-9][0-9]{0,15}$/.test(value || '')
+  const mailbox = (link) =>
+    student
+      ? link.searchParams.get('_mbox')
+      : link.searchParams.get('mailbox') || link.searchParams.get('mbox')
+  const message = (link) => link.searchParams.get(student ? '_uid' : 'index')
+  const valid = (link, reading) => {
+    if (link.origin !== origin || link.username || link.password || link.hash) return false
+    const q = link.searchParams
+    const keys = [...q.keys()]
+    if (new Set(keys).size !== keys.length || !safe(mailbox(link))) return false
+    if (student) {
+      if (
+        !/^\/rc\/(?:index\.php)?$/.test(link.pathname) ||
+        q.get('_task') !== 'mail' ||
+        keys.some((k) => !['_task', '_mbox', '_action', '_uid'].includes(k))
+      )
+        return false
+      return reading
+        ? q.get('_action') === 'show' && uid(message(link))
+        : !q.has('_uid') && (!q.has('_action') || q.get('_action') === 'list')
+    }
+    if (
+      q.has('mailbox') === q.has('mbox') ||
+      keys.some((k) => !['mailbox', 'mbox', 'page', 'index'].includes(k)) ||
+      (q.has('page') && !/^[1-9][0-9]{0,6}$/.test(q.get('page')))
+    )
+      return false
+    return reading
+      ? link.pathname === '/imp/message.php' && uid(message(link))
+      : /^\/imp\/(?:mailbox|index)\.php$/.test(link.pathname) && !q.has('index')
+  }
+  const target = (el, reading) => {
+    if (!el?.getAttribute('href') || el.hasAttribute('download') || el.closest('[aria-disabled=true]') ||
+        (el.target && el.target !== '_self'))
+      return
+    try {
+      const link = new URL(el.href)
+      if (valid(link, reading)) return link
+    } catch {}
+  }
+
+  if (
+    request.uid &&
+    valid(context, true) &&
+    message(context) === request.uid &&
+    mailbox(context) === request.folder
+  ) {
+    const pane = document.querySelector(
+      student ? '#messagebody' : '#messageBody,#message-body,.messageBody',
+    )
+    if (!pane) return wait
+    const body = (pane.innerText || '')
+      .slice(0, 45000)
+      .replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, '')
+      .trim()
+    return { status: 'message', owner, folder: request.folder, uid: request.uid, body }
+  }
+
+  const names = {
+    inbox: ['inbox', '收件匣', '收件箱'],
+    drafts: ['drafts', 'draft', '草稿', '草稿匣', '草稿箱'],
+    sent: [
+      'sent',
+      'sent mail',
+      'sent items',
+      'sent-mail',
+      '寄件備份',
+      '寄件匣',
+      '已傳送',
+      '已寄出',
+      '已寄件',
+    ],
+    junk: ['junk', 'junk mail', 'spam', 'junk e-mail', '垃圾郵件', '廣告信', '垃圾信件', '垃圾信'],
+    trash: ['trash', 'deleted items', 'deleted messages', '刪除的郵件', '垃圾桶', '已刪除', '資源回收桶'],
+  }
+  const links = new Map()
+  const folders = []
+  let current = env?.mailbox || mailbox(context) || ''
+  const selector = student
+    ? '#mailboxlist a[href]'
+    : '#folderTree a[href],#horde-sidebar a[href],#imp-sidebar a[href],#folderlist a[href]'
+  let partial = false
+  for (const el of document.querySelectorAll(selector)) {
+    if (el.closest('#messagebody,#messageBody,#messagecontent,.message-part')) continue
+    const link = target(el, false)
+    if (!link) {
+      if(el.closest('li.mailbox'))partial=true
+      continue
+    }
+    const id = mailbox(link)
+    if (links.has(id)) continue
+    if (folders.length >= 48) {
+      partial = true
+      break
+    }
+    const item = el.closest('li')
+    const name = plain(el, 100).replace(/\s*\([0-9]+\)\s*$/, '') || norm(id, 100)
+    const normalized = [id.replace(/^inbox[./]/i, ''), name].map((s) => s.trim().toLowerCase())
+    const kinds = Object.keys(names).filter(
+      (k) =>
+        item?.classList.contains(k) ||
+        env?.[k + '_mailbox'] === id ||
+        normalized.some((n) => names[k].includes(n)),
+    )
+    const kind = kinds.length === 1 ? kinds[0] : ''
+    folders.push({ id, name, kind })
+    links.set(id, link.href)
+    if (!current && item?.classList.contains('selected')) current = id
+  }
+  if (!folders.length) return wait
+  if (request.folder && !links.has(request.folder)) return { status: 'missing', owner }
+  if (request.folder && request.folder === mailbox(context) && request.folder !== current) return wait
+  if (request.folder && request.folder !== current)
+    return { status: 'navigate', owner, next: links.get(request.folder) }
+  if (!links.has(current)) return wait
+  const listing = document.querySelector(
+    student ? '#messagelist' : '#messages,#messageList,#mailbox,#msglist',
+  )
+  if (
+    !listing ||
+    listing.closest('#messagebody,#messageBody,.message-part') ||
+    (student && window.rcmail.busy === true)
+  )
+    return wait
+  const rows = []
+  const seen = new Set()
+  let found = 0
+  for (const row of listing.querySelectorAll('tr')) {
+    const subject =
+      row.querySelector('td.subject .subject') || row.querySelector('td.subject,td.msgSubject,.msgSubject')
+    if (!subject) continue
+    found++
+    let id = ''
+    const anchors = subject.matches('a[href]') ? [subject] : subject.querySelectorAll('a[href]')
+    for (const anchor of anchors) {
+      const link = target(anchor, true)
+      if (!link || mailbox(link) !== current) continue
+      id = message(link)
+      if (request.uid && request.uid === id) return { status: 'navigate', owner, next: link.href }
+      break
+    }
+    if (id && seen.has(id)) continue
+    if (id) seen.add(id)
+    if (rows.length >= 48) break
+    const from = row.querySelector('.fromto,.from,.to,.sender,.msgFrom,.msgTo')
+    const date = row.querySelector('.date,.msgDate')
+    rows.push({
+      id,
+      subject: plain(subject, 200),
+      from: plain(from, 125),
+      date: plain(date, 44),
+      unread: row.classList.contains('unread'),
+    })
+  }
+  const count = Number(env?.messagecount)
+  if (
+    !rows.length &&
+    !(student && count === 0) &&
+    !document.querySelector('#messagelist .empty,#messagelist .nomessages,.emptyMailbox')
+  )
+    return wait
+  if (request.uid) return { status: 'missing', owner }
+  return {
+    status: 'folder',
+    owner,
+    current,
+    folders,
+    rows,
+    partial,
+    more: found > rows.length || count > rows.length,
+  }
+}

@@ -6,23 +6,27 @@ import java.io.InputStream;
 import java.net.URI;
 
 /**
- * Follow a verified webmail folder link after sign-in. No server mutations, login details, message
- * bodies, session cookies or individual mailbox names pass to Android.
+ * Follow a verified Webmail link, or read account-bound display data for a native sync. No
+ * credentials or session cookies cross this interface.
  */
 final class WebmailFolder {
     private final CampusActivity a;
     private final String box;
     private final int provider;
     private boolean consumed;
+    private final WebmailSync sync;
 
     private WebmailFolder(CampusActivity a, String box, int provider) {
         this.a = a;
         this.box = box;
         this.provider = provider;
+        sync = "sync".equals(box) || "selected".equals(box) ? new WebmailSync(a, provider) : null;
     }
 
     static WebmailFolder selected(CampusActivity a, String box, int provider) {
-        return "drafts".equals(box)
+        return "sync".equals(box)
+                        || "selected".equals(box)
+                        || "drafts".equals(box)
                         || "sent".equals(box)
                         || "junk".equals(box)
                         || "trash".equals(box)
@@ -30,7 +34,26 @@ final class WebmailFolder {
                 : null;
     }
 
+    boolean syncing() {
+        return "sync".equals(box);
+    }
+
+    boolean cancel() {
+        return syncing() && sync.cancel();
+    }
+
+    static boolean resource(String url) {
+        String host = CampusUrls.host(url);
+        return "wmail1.cc.ntu.edu.tw".equals(host)
+                || "webmail2.ntu.edu.tw".equals(host)
+                || "webmail.ntu.edu.tw".equals(host);
+    }
+
     void open(WebView view, String url) {
+        if (sync != null) {
+            sync.open(view, url);
+            return;
+        }
         if (consumed
                 || !"wmail1.cc.ntu.edu.tw".equals(CampusUrls.host(url))
                 || !URI.create(url).getRawPath().startsWith(provider == 0 ? "/rc/" : "/imp/"))

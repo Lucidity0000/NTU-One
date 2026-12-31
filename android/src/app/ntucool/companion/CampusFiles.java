@@ -9,6 +9,7 @@ import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebView;
+import android.widget.LinearLayout;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -85,10 +86,6 @@ final class CampusFiles {
                             "在此僅能儲存目前臺大服務提供的檔案。"));
             return;
         }
-        if (length > MAX) {
-            a.toast(a.t("Choose a file smaller than 100 MB.", "請選擇小於 100 MB 的檔案。"));
-            return;
-        }
         String type =
                 mime != null && mime.matches("[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+")
                         ? mime
@@ -104,13 +101,13 @@ final class CampusFiles {
             return;
         }
         final String safe = name;
-        a.confirm(
-                a.t("Save this file?", "儲存檔案？"),
-                safe + "\n" + CampusUrls.host(url),
-                a.t("Choose location", "選擇儲存位置"),
-                false,
+        Runnable chooseLocation =
                 () -> {
-                    if (!a.active(view) || !CampusUrls.canDownload(view.getUrl(), url)) return;
+                    if (!a.active(view)
+                            || !CampusUrls.canDownload(view.getUrl(), url)
+                            || owner != null
+                            || transfer != null
+                            || stopped) return;
                     file = url;
                     owner = view;
                     origin = CampusUrls.host(view.getUrl());
@@ -125,7 +122,55 @@ final class CampusFiles {
                         clearPending();
                         a.toast(a.getString(R.string.no_picker));
                     }
-                });
+                };
+        String course = CourseApi.webCourse(view.getUrl());
+        String id = CourseApi.fileId(course, url);
+        boolean video = CourseTransfer.video(safe, type);
+        if (!id.isEmpty()
+                && (video || CourseTransfer.pdf(safe, type))
+                && length <= (video ? CourseTransfer.VIDEO_LIMIT : CourseTransfer.PDF_LIMIT)) {
+            LinearLayout prompt = a.sheet(a.t("Course file", "課程檔案"));
+            a.add(prompt, a.title(safe, 17));
+            a.space(prompt, 6);
+            a.add(prompt, a.note(CourseApi.join("NTU COOL", CourseApi.bytes(length))));
+            a.space(prompt, 16);
+            a.add(
+                    prompt,
+                    a.button(
+                            video ? a.t("Watch video", "播放影片") : a.t("Preview PDF", "預覽 PDF"),
+                            true,
+                            () -> {
+                                a.closeSheet();
+                                if (!a.active(view)
+                                        || !course.equals(CourseApi.webCourse(view.getUrl()))
+                                        || stopped) return;
+                                a.startActivity(
+                                        new Intent(a, CourseActivity.class)
+                                                .putExtra("course", course)
+                                                .putExtra("previewFile", id)
+                                                .putExtra("owner", "")
+                                                .putExtra("title", safe)
+                                                .putExtra("zh", a.zh));
+                            }));
+            if (length <= MAX)
+                a.add(
+                        prompt,
+                        a.linkButton(
+                                a.t("Save a copy", "另存副本"),
+                                () -> {
+                                    a.closeSheet();
+                                    chooseLocation.run();
+                                }));
+        } else if (length > MAX) {
+            a.toast(a.t("Choose a file smaller than 100 MB.", "請選擇小於 100 MB 的檔案。"));
+        } else {
+            a.confirm(
+                    a.t("Save this file?", "儲存檔案？"),
+                    safe + "\n" + CampusUrls.host(url),
+                    a.t("Choose location", "選擇儲存位置"),
+                    false,
+                    chooseLocation);
+        }
     }
 
     void result(int request, int code, Intent data) {

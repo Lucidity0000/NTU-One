@@ -10,6 +10,7 @@ import android.os.Process;
 import android.os.SystemClock;
 import android.webkit.CookieManager;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -18,6 +19,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -90,19 +92,97 @@ public final class CoolProvider extends ContentProvider {
     private byte[] read(String expectedOwner) {
         try {
             final int started = generation.get();
-            final long deadline = SystemClock.elapsedRealtime() + 65_000L;
+            final long deadline = SystemClock.elapsedRealtime() + 100_000L;
             // This session stays inside :campus for the lifetime of the same-origin request.
             // Never read the SSO provider, forward a redirect or persist request headers.
             String session = CookieManager.getInstance().getCookie(CoolApi.ROOT);
             if (session == null || session.isEmpty()) return error("signin");
             CoolApi service =
                     new CoolApi(
-                            address -> {
-                                if (generation.get() != started) throw new CoolApi.SignIn();
-                                return get(address, session, deadline);
+                            new CoolApi.Transport() {
+                                private void valid() throws IOException {
+                                    if (generation.get() != started) throw new CoolApi.SignIn();
+                                    if (Thread.currentThread().isInterrupted()
+                                            || SystemClock.elapsedRealtime() > deadline)
+                                        throw new IOException();
+                                }
+
+                                public CoolApi.Response get(String address) throws IOException {
+                                    valid();
+                                    return CoolProvider.this.get(address, session, deadline);
+                                }
+
+                                public JSONArray gradePage(
+                                        String cid, List<String> known, String accountId)
+                                        throws IOException {
+                                    valid();
+                                    if (!CoolApi.validId(cid)
+                                            || !CoolApi.validId(accountId)
+                                            || !expectedOwner.isEmpty()
+                                                    && !expectedOwner.equals(accountId))
+                                        throw new CoolApi.AccountChanged();
+                                    String address = CampusUrls.COOL + "courses/" + cid + "/grades";
+                                    for (int step = 0; step < 2; step++) {
+                                        valid();
+                                        HttpsURLConnection connection =
+                                                (HttpsURLConnection)
+                                                        new URL(address).openConnection();
+                                        try {
+                                            connection.setUseCaches(false);
+                                            connection.setRequestMethod("GET");
+                                            connection.setInstanceFollowRedirects(false);
+                                            connection.setConnectTimeout(6500);
+                                            connection.setReadTimeout(9000);
+                                            connection.setRequestProperty("Accept", "text/html");
+                                            connection.setRequestProperty("Cookie", session);
+                                            int status = connection.getResponseCode();
+                                            if (status == 429) throw new CoolApi.Busy();
+                                            if (status == 401) throw new CoolApi.SignIn();
+                                            // Accept only Canvas's canonical self redirect. Never
+                                            // forward
+                                            // an arbitrary URL, even on the COOL domain.
+                                            if (step == 0 && status >= 300 && status < 400) {
+                                                String location =
+                                                        connection.getHeaderField("Location");
+                                                if (location != null
+                                                        && (address + "/" + accountId)
+                                                                .equals(
+                                                                        new URL(
+                                                                                        connection
+                                                                                                .getURL(),
+                                                                                        location)
+                                                                                .toString())) {
+                                                    address += "/" + accountId;
+                                                    continue;
+                                                }
+                                            }
+                                            String type = connection.getContentType();
+                                            if (status != 200
+                                                    || type == null
+                                                    || !type.toLowerCase(Locale.ROOT)
+                                                            .contains("text/html")
+                                                    || connection.getContentLengthLong()
+                                                            > CoolGradePage.LIMIT)
+                                                return new JSONArray();
+                                            String html =
+                                                    Board.text(
+                                                            connection.getInputStream(),
+                                                            CoolGradePage.LIMIT);
+                                            valid();
+                                            return CoolGradePage.parse(cid, accountId, html, known);
+                                        } catch (JSONException
+                                                | IllegalArgumentException malformed) {
+                                            throw new IOException();
+                                        } finally {
+                                            connection.disconnect();
+                                        }
+                                    }
+                                    return new JSONArray();
+                                }
                             },
                             Board.now().toLocalDate());
             JSONObject result = service.read(expectedOwner);
+            if (generation.get() != started) return error("signin");
             byte[] bytes = result.toString().getBytes(StandardCharsets.UTF_8);
             return bytes.length > CoolApi.LIMIT ? error("size") : bytes;
         } catch (CoolApi.AccountChanged e) {

@@ -59,6 +59,7 @@ public final class CampusActivity extends SignInHost {
     }
 
     private final Page[] pages = new Page[3];
+    private final CourseFullscreen courseVideo = new CourseFullscreen(this);
     private final LinearLayout[] buttons = new LinearLayout[2];
     private int current, provider;
     private boolean handoff, clearing, paused, loginOnly, portal, portalZh;
@@ -71,6 +72,12 @@ public final class CampusActivity extends SignInHost {
     private CoolSignIn automatic;
     private PortalRoute directory;
     private WebmailFolder serverFolder;
+    private boolean webMailLogin, webCoolLogin, returningToCool;
+
+    void webmailDone() {
+        if (!isFinishing() && !isDestroyed()) complete(new Intent().putExtra("webmailDone", true));
+    }
+
     private boolean catalog;
 
     static Intent intent(Activity a, String url, boolean zh, int provider, boolean handoff) {
@@ -152,8 +159,21 @@ public final class CampusActivity extends SignInHost {
                     WebmailFolder.selected(
                             this, getIntent().getStringExtra("serverFolder"), provider);
             String slot = getIntent().getStringExtra("studentMailSlot");
-            if (provider == 0 && serverFolder != null && slot != null && !slot.isEmpty())
+            if (provider == 0 && slot != null && !slot.isEmpty()) {
+                webMailLogin = true;
                 automatic = CoolSignIn.studentMail(this, slot);
+            }
+        }
+        if (!portal
+                && !loginOnly
+                && current == COOL
+                && state == null
+                && "cool.ntu.edu.tw".equals(CampusUrls.host(url))) {
+            String slot = getIntent().getStringExtra("coolSlot");
+            if (slot != null && !slot.isEmpty()) {
+                webCoolLogin = true;
+                automatic = new CoolSignIn(this, slot);
+            }
         }
         buildFrame();
         show(current);
@@ -476,6 +496,8 @@ public final class CampusActivity extends SignInHost {
     }
 
     private void back() {
+        if (courseVideo.hide()) return;
+        if (serverFolder != null && serverFolder.cancel()) return;
         if (clearing) return;
         if (dialog != null) {
             closeSheet();
@@ -524,6 +546,7 @@ public final class CampusActivity extends SignInHost {
     }
 
     private boolean allowedDestination(String url) {
+        if (serverFolder != null && serverFolder.syncing()) return WebmailFolder.resource(url);
         if (directory != null) return directory.accepts(url);
         if (catalog
                 && "adfs.ntu.edu.tw".equals(CampusUrls.host(url))
@@ -573,6 +596,16 @@ public final class CampusActivity extends SignInHost {
 
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+            if (serverFolder != null
+                    && serverFolder.syncing()
+                    && !WebmailFolder.resource(req.getUrl().toString()))
+                return new WebResourceResponse(
+                        "text/plain",
+                        "utf-8",
+                        403,
+                        "Blocked",
+                        null,
+                        new ByteArrayInputStream(new byte[0]));
             // POST form submissions skip shouldOverrideUrlLoading. Check the main request here too.
             if (req.isForMainFrame() && !allowedDestination(req.getUrl().toString())) {
                 view.post(
@@ -593,6 +626,7 @@ public final class CampusActivity extends SignInHost {
         @Override
         public void onPageStarted(WebView view, String url, Bitmap icon) {
             if (!live(view)) return;
+            if (p == page()) courseVideo.hide();
             if (portal && !AcademicRecords.service(url).isEmpty()) {
                 view.stopLoading();
                 complete(new Intent().putExtra("portalSite", AcademicRecords.service(url)));
@@ -630,8 +664,44 @@ public final class CampusActivity extends SignInHost {
                 p.host = actual;
                 contentReady(p);
                 p.committed = view.getCertificate() != null;
-                if (automatic != null && p.committed && url.equals(view.getUrl()))
-                    automatic.finished(view, url);
+                if (automatic != null && p.committed && url.equals(view.getUrl()) && p == page()) {
+                    if (webCoolLogin && current == COOL) {
+                        String target = getIntent().getStringExtra("url");
+                        String path = java.net.URI.create(url).getRawPath();
+                        if (CampusUrls.credentialPage(url) || CampusUrls.SSO.equals(url))
+                            returningToCool = true;
+                        if (!returningToCool
+                                && "cool.ntu.edu.tw".equals(actual)
+                                && ("/login".equals(path)
+                                        || "/login/canvas".equals(path)
+                                        || "/login/".equals(path))) {
+                            returningToCool = true;
+                            view.loadUrl(CampusUrls.SSO);
+                            return;
+                        }
+                        if (returningToCool
+                                && CampusUrls.dashboard(url)
+                                && !"".equals(CampusUrls.item(target))
+                                && !target.equals(url)) {
+                            returningToCool = false;
+                            webCoolLogin = false;
+                            view.loadUrl(target);
+                            return;
+                        }
+                    }
+                    if (webMailLogin
+                            || loginOnly
+                            || MyNtuSites.credentialPage(url)
+                            || CampusUrls.credentialPage(url)) view.requestFocus();
+                    view.post(
+                            () -> {
+                                if (live(view)
+                                        && p == page()
+                                        && p.committed
+                                        && url.equals(view.getUrl())
+                                        && automatic != null) automatic.finished(view, url);
+                            });
+                }
                 if (serverFolder != null
                         && current == MAIL
                         && page() == p
@@ -701,6 +771,29 @@ public final class CampusActivity extends SignInHost {
         }
 
         @Override
+        public void onShowCustomView(View view, CustomViewCallback callback) {
+            if (paused
+                    || loginOnly
+                    || portal
+                    || current != COOL
+                    || !active(p.view)
+                    || !p.committed
+                    || !hasWindowFocus()
+                    || dialog != null
+                    || !CampusUrls.uploadAllowed(p.view.getUrl())
+                    || !"cool.ntu.edu.tw".equals(CampusUrls.host(p.view.getUrl()))) {
+                callback.onCustomViewHidden();
+                return;
+            }
+            courseVideo.show(view, callback);
+        }
+
+        @Override
+        public void onHideCustomView() {
+            if (p == page()) courseVideo.hide();
+        }
+
+        @Override
         public void onProgressChanged(WebView view, int value) {
             if (p.view == view) status(p);
         }
@@ -733,7 +826,10 @@ public final class CampusActivity extends SignInHost {
     }
 
     boolean canSignIn(WebView view) {
-        return (loginOnly || portal || (serverFolder != null && current == MAIL && provider == 0))
+        return (loginOnly
+                        || portal
+                        || webCoolLogin && current == COOL
+                        || webMailLogin && current == MAIL && provider == 0)
                 && !paused
                 && active(view)
                 && page().committed
@@ -766,6 +862,7 @@ public final class CampusActivity extends SignInHost {
     }
 
     private void fail(Page p, int cause) {
+        if (p == page()) courseVideo.hide();
         if (clearing || isFinishing() || isDestroyed()) return;
         if (automatic != null) automatic.stop();
         p.problem = cause;
@@ -1041,6 +1138,7 @@ public final class CampusActivity extends SignInHost {
     }
 
     private void dispose(Page p) {
+        if (p == page()) courseVideo.hide();
         WebView view = p.view;
         if (view == null) return;
         p.view = null;
@@ -1065,6 +1163,7 @@ public final class CampusActivity extends SignInHost {
     @Override
     protected void onPause() {
         paused = true;
+        courseVideo.hide();
         if (automatic != null) automatic.stop();
         if (page() != null && page().view != null && page().problem == 0) page().view.onPause();
         super.onPause();
