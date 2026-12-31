@@ -13,6 +13,7 @@ import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -247,7 +248,11 @@ final class MailAttachments {
         picture.setImageBitmap(bitmap);
         picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
         picture.setContentDescription(label);
-        pan.addView(picture);
+        // HorizontalScrollView measures its direct child with unbounded width. Constrain
+        // the bitmap inside a wrapping frame so FIT_CENTER uses the actual zoom width.
+        FrameLayout page = new FrameLayout(a);
+        page.addView(picture, new FrameLayout.LayoutParams(1, 1));
+        pan.addView(page, new FrameLayout.LayoutParams(WRAP, WRAP));
         TextView zoom = a.add(area, a.linkButton(t("Enlarge", "放大"), () -> {}));
         Runnable size =
                 () -> {
@@ -263,9 +268,8 @@ final class MailAttachments {
                                                     ((long) bitmap.getHeight()
                                                             * width
                                                             / bitmap.getWidth())));
-                    picture.getLayoutParams().width = width;
-                    picture.getLayoutParams().height = height;
-                    picture.requestLayout();
+                    picture.setLayoutParams(new FrameLayout.LayoutParams(width, height));
+                    if (!zoom.isSelected()) pan.scrollTo(0, 0);
                     zoom.setText(
                             zoom.isSelected() ? t("Fit to width", "符合寬度") : t("Enlarge", "放大"));
                     zoom.setContentDescription(zoom.getText());
