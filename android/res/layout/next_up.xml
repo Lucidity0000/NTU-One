@@ -5,8 +5,7 @@
     android:paddingVertical="10dp"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_bg"
-    android:gravity="center_vertical">
+    android:background="@drawable/widget_bg">
     <LinearLayout android:orientation="horizontal"
         android:gravity="center_vertical" android:layout_width="match_parent" android:layout_height="wrap_content">
         <TextView android:text="NTU COOL" android:textColor="#1858CB" android:textSize="13sp"
@@ -17,10 +16,19 @@
             android:textColor="#194CA4" android:textSize="13sp" android:textStyle="bold"
             android:background="@drawable/widget_chip" android:maxLines="1"/>
     </LinearLayout>
-    <TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="@string/widget_name" android:textSize="17sp" android:textColor="#162640"
-        android:textStyle="bold" android:maxLines="1" android:ellipsize="end" android:layout_marginTop="4dp"/>
+    <LinearLayout android:orientation="vertical"
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:gravity="center_vertical">
+        <TextView android:id="@+id/widget_course" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textColor="#087565"
+            android:textSize="13sp" android:textStyle="bold" android:visibility="gone"
+            android:maxLines="1" android:ellipsize="end" android:layout_marginBottom="4dp"/>
+        <TextView android:id="@+id/widget_title" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="3"
+            android:text="@string/widget_name" android:textSize="17sp"
+            android:textColor="#162640" android:textStyle="bold"/>
+    </LinearLayout>
     <TextView android:id="@+id/widget_info" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:text="@string/go_tasks" android:textSize="13sp" android:textColor="#485C78"
-        android:maxLines="1" android:ellipsize="end" android:layout_marginTop="3dp"/>
+        android:maxLines="1" android:ellipsize="end"/>
 </LinearLayout>

@@ -107,6 +107,7 @@ public final class NextWidget extends AppWidgetProvider {
                         ? "sample"
                         : prefs.getBoolean("connected", false) ? CoolSync.SCHOOL : "personal";
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.next_up);
+        String course = "";
         String title = zh ? "沒有待辦事項" : "All caught up";
         String label = zh ? "查看待辦事項" : "View tasks";
         try {
@@ -125,6 +126,7 @@ public final class NextWidget extends AppWidgetProvider {
             }
             if (chosen != null) {
                 title = Board.name(chosen, "title", zh);
+                course = Board.name(board.course(chosen), "title", zh);
                 String due = Board.str(chosen, "due");
                 if (due.isEmpty()) label = zh ? "無截止日期" : "No deadline";
                 else {
@@ -147,6 +149,23 @@ public final class NextWidget extends AppWidgetProvider {
         v.setTextViewText(R.id.widget_mail, zh ? "信箱" : "Mail");
         v.setOnClickPendingIntent(R.id.summary, open(c, TASKS));
         v.setOnClickPendingIntent(R.id.widget_mail, open(c, MAIL));
+        // Modern launchers choose a layout for the actual widget size and orientation.
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            RemoteViews tall = new RemoteViews(v);
+            tall.setTextViewTextSize(
+                    R.id.widget_title, android.util.TypedValue.COMPLEX_UNIT_SP, 21f);
+            tall.setTextViewTextSize(
+                    R.id.widget_info, android.util.TypedValue.COMPLEX_UNIT_SP, 14f);
+            if (!course.isEmpty()) {
+                tall.setTextViewText(
+                        R.id.widget_course, course.substring(0, Math.min(130, course.length())));
+                tall.setViewVisibility(R.id.widget_course, android.view.View.VISIBLE);
+            }
+            java.util.Map<android.util.SizeF, RemoteViews> layouts = new java.util.HashMap<>();
+            layouts.put(new android.util.SizeF(180, 96), v);
+            layouts.put(new android.util.SizeF(190, 192), tall);
+            v = new RemoteViews(layouts);
+        }
         try {
             manager.updateAppWidget(ids, v);
         } catch (RuntimeException unavailable) {
