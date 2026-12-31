@@ -400,6 +400,10 @@ try {
   assert.deepEqual((await inspect('portfolio')).actions, ['Course list'])
   checks++
 
+  // Some semester reports offer a term picker before the first result table.
+  await expectPage(grades,
+    '<select name="semester"><option value="">Select</option><option>114-2</option></select>',
+    'grades', {kind:'grades',actions:['114-2'],groups:[],cut:false})
   assert.deepEqual(errors, [])
   assert.equal(fixtures.size, 0)
   assert.equal(blocked, 0)

@@ -148,7 +148,7 @@
     add(read(area.querySelector('h1,h2,h3,h4,.title')),[],rows)
   }
   const out = {kind,groups,actions,cut}
-  if (!count && (!portfolio || !actions.length)) return null
+  if (!count && !actions.length) return null
   while (JSON.stringify(out).length>220000 && groups.length) {
     const last=groups[groups.length-1]
     if (last.rows.length>2) last.rows.length=Math.floor(last.rows.length/2)

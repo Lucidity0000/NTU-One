@@ -55,6 +55,9 @@ public final class UniversityTest {
                 PortalRoute.launch("ntu319", choices.start.url, true)
                         .start(true, true)
                         .equals("https://nol2.aca.ntu.edu.tw/nol/auth.php"));
+        check(MyNtuOptions.matches("catalog", "", false).size() == 3);
+        check(!MyNtuOptions.matches("catalog", "", false).contains(find("ntu357")));
+        check(MyNtuOptions.matches("nol.ntu.edu.tw", "", true).contains(find("classic")));
         check(MyNtuOptions.matches("成績", "", false).contains(find("grades")));
         check(MyNtuOptions.matches("ePORTFOLIO", "", true).contains(find("portfolio")));
         check(

@@ -88,7 +88,9 @@ final class MyNtuOptions {
                                     + " "
                                     + s.category(false)
                                     + " "
-                                    + s.url
+                                    + (s.url.startsWith("mailto:")
+                                            ? s.url.substring(7)
+                                            : PortalRoute.authority(s.url))
                                     + " "
                                     + s.id)
                             .toLowerCase(Locale.ROOT)
