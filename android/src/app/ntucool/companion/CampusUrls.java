@@ -67,6 +67,22 @@ final class CampusUrls {
         return name.equals("cool.ntu.edu.tw") || name.equals("adfs.ntu.edu.tw");
     }
 
+    // Accept only NTU's SAML password step. NTU validates the SAML signature.
+    static boolean credentialPage(String url) {
+        if (!"adfs.ntu.edu.tw".equals(host(url))) return false;
+        URI u = URI.create(url);
+        if (!"/adfs/ls/".equals(u.getRawPath())
+                || u.getRawFragment() != null
+                || u.getRawQuery() == null) return false;
+        Set<String> expected = new HashSet<>(Arrays.asList("SAMLRequest", "SigAlg", "Signature"));
+        for (String param : u.getRawQuery().split("&")) {
+            int i = param.indexOf('=');
+            if (i <= 0 || i == param.length() - 1 || !expected.remove(param.substring(0, i)))
+                return false;
+        }
+        return expected.isEmpty();
+    }
+
     // These paths initiate an authenticated profile request. The URL alone never counts as login.
     static boolean dashboard(String url) {
         if (!"cool.ntu.edu.tw".equals(host(url))) return false;

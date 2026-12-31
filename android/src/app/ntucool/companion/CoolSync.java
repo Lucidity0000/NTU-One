@@ -23,11 +23,12 @@ final class CoolSync {
     static final String SCHOOL = "school";
     private static final int LOGIN = 834;
     private final StudentActivity a;
+    final SavedCool saved;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private static final String AUTO = "autoCool", NEEDS_LOGIN = "coolNeedsLogin";
     private final ForegroundLogin visit = new ForegroundLogin();
     private int sequence;
-    private boolean automatic;
+    private boolean automatic, usedSavedLogin;
     private long started;
     private String lastFailure = "";
     private boolean running;
@@ -35,6 +36,7 @@ final class CoolSync {
 
     CoolSync(StudentActivity student) {
         a = student;
+        saved = new SavedCool(student);
     }
 
     private String t(String en, String tw) {
@@ -61,7 +63,7 @@ final class CoolSync {
         return a.prefs.getBoolean(AUTO, false);
     }
 
-    private boolean needsLogin() {
+    boolean needsLogin() {
         return a.prefs.getBoolean(NEEDS_LOGIN, false);
     }
 
@@ -69,7 +71,10 @@ final class CoolSync {
         android.content.SharedPreferences.Editor edit = a.prefs.edit().putBoolean(AUTO, on);
         if (on) edit.remove(NEEDS_LOGIN);
         edit.apply();
-        if (!on && automatic && running) cancel();
+        if (!on) {
+            saved.forget();
+            if (automatic && running) cancel();
+        }
         if (on) visit.request();
         else visit.consumed();
     }
@@ -80,11 +85,19 @@ final class CoolSync {
                 panel,
                 a.note(
                         t(
-                                "Refresh courses when you open the app. If your session expires,"
-                                    + " NTU may ask you to sign in again. Your COOL password stays"
-                                    + " with NTU.",
-                                "開啟 App 時自動更新課程。登入過期時，臺大可能會請你重新登入。App 不會儲存 COOL 密碼。")));
-        box.setOnCheckedChangeListener((v, checked) -> setEnabled(checked));
+                                "Refresh courses when you open the app. Saving a password is"
+                                    + " optional. Turning this off removes the saved COOL login.",
+                                "開啟 App 時自動更新課程。可另選儲存密碼，關閉此功能會刪除已儲存的 COOL 帳密。")));
+        LinearLayout controls = a.add(panel, a.column());
+        saved.row(controls);
+        controls.setVisibility(enabled() ? View.VISIBLE : View.GONE);
+        box.setOnCheckedChangeListener(
+                (v, checked) -> {
+                    setEnabled(checked);
+                    controls.removeAllViews();
+                    if (checked) saved.row(controls);
+                    controls.setVisibility(checked ? View.VISIBLE : View.GONE);
+                });
     }
 
     void resume() {
@@ -93,6 +106,7 @@ final class CoolSync {
     }
 
     void pause() {
+        saved.pause();
         visit.pause(SystemClock.elapsedRealtime());
     }
 
@@ -101,6 +115,8 @@ final class CoolSync {
                 active() && !a.localReadError,
                 enabled() && !needsLogin(),
                 !running
+                        && !a.isFinishing()
+                        && !a.isDestroyed()
                         && a.hasWindowFocus()
                         && a.dialog == null
                         && !MAIL.equals(a.page)
@@ -208,9 +224,9 @@ final class CoolSync {
                 p,
                 a.note(
                         t(
-                                "Sign in on NTU’s page inside this app. NTU handles your password"
-                                        + " and any extra verification.",
-                                "在 App 內的臺大網頁登入，密碼與額外驗證皆由臺大處理。")));
+                                "Sign in through NTU inside the app. Choose Save COOL login below"
+                                        + " if you want this phone to sign you back in.",
+                                "在 App 內透過臺大登入。若要在過期後自動登入，請勾選自動登入並選擇「儲存 COOL 帳密」。")));
         a.space(p, 13);
         LinearLayout panel = a.add(p, a.pad(a.round(a.column(), LIGHT, 14, 0), 16, 15));
         LinearLayout row = a.add(panel, a.row());
@@ -237,18 +253,37 @@ final class CoolSync {
     }
 
     private void login() {
+        login(saved.slot());
+    }
+
+    void login(String slot) {
         visit.consumed();
+        if (running) cancel();
         a.closeSheet();
-        a.startActivityForResult(
+        Intent intent =
                 CampusActivity.intent(a, CampusUrls.SSO, a.zh, 0, false)
-                        .putExtra("loginOnly", true),
-                LOGIN);
+                        .putExtra("loginOnly", true);
+        if (!slot.isEmpty() && enabled()) intent.putExtra("coolSlot", slot);
+        a.startActivityForResult(intent, LOGIN);
     }
 
     boolean result(int request, int code, Intent data) {
         if (request != LOGIN) return false;
+        boolean ready =
+                code == Activity.RESULT_OK && data != null && data.getBooleanExtra("ready", false);
+        boolean used = data != null && data.getBooleanExtra("usedSaved", false);
+        boolean failed = data != null && data.getBooleanExtra("savedFailed", false);
+        if (failed || (used && !ready) || (saved.pending() && (!used || !ready))) {
+            saved.forget();
+            if (ready || used || failed)
+                a.toast(
+                        t(
+                                "COOL login wasn’t saved. You can set it up again in Settings.",
+                                "未保留 COOL 帳密，可在設定中重新儲存。"));
+        }
+        usedSavedLogin = ready && used && !failed;
         if (code != Activity.RESULT_OK) error("engine");
-        else if (data != null && data.getBooleanExtra("ready", false)) run(true);
+        else if (ready) run(true);
         return true;
     }
 
@@ -294,7 +329,10 @@ final class CoolSync {
             current.setOnDismissListener(
                     ignored -> {
                         if (a.dialog == current) a.dialog = null;
-                        if (seq == sequence && running) cancel();
+                        if (seq == sequence && running) {
+                            cancel();
+                            if (saved.pending()) saved.forget();
+                        }
                     });
         }
         worker.execute(
@@ -329,6 +367,7 @@ final class CoolSync {
                                                     && (!active()
                                                             || a.dialog != null
                                                             || MAIL.equals(a.page))) {
+                                        if (afterLogin && saved.pending()) saved.forget();
                                         if (auto && active() && enabled()) {
                                             // A later draw or focus change can retry once the
                                             // planner is safe to update.
@@ -355,6 +394,7 @@ final class CoolSync {
                                             .putBoolean("demo", false)
                                             .putString(SCHOOL, data)
                                             .apply();
+                                    if (afterLogin && usedSavedLogin) saved.verified(id);
                                     a.board = next;
                                     a.connected = true;
                                     a.demo = false;
@@ -385,10 +425,30 @@ final class CoolSync {
                 () -> {
                     if (!finish(seq, dialog)) return;
                     boolean expired = "signin".equals(message);
+                    if ((dialog && saved.pending()) || "account".equals(message)) saved.forget();
                     if ((expired || "account".equals(message)) && exists()) {
                         // A canceled NTU prompt stays canceled across restarts. The next attempt
                         // must come from the student, not another render or resume callback.
                         a.prefs.edit().putBoolean(NEEDS_LOGIN, true).apply();
+                    }
+                    long elapsed = SystemClock.elapsedRealtime() - started;
+                    boolean focused = a.hasWindowFocus() && !a.isFinishing() && a.dialog == null;
+                    if (expired && !dialog && active() && saved.available()) {
+                        boolean planner =
+                                !MAIL.equals(a.page)
+                                        && !MORE.equals(a.page)
+                                        && !SETTINGS.equals(a.page);
+                        if (visit.canUseSaved(focused, planner, elapsed)) {
+                            login();
+                            return;
+                        }
+                        if (!focused || !planner) {
+                            // Mail, a dialog or another app took focus during the refresh.
+                            // Check again on the next visible planner visit. No password was sent.
+                            a.prefs.edit().remove(NEEDS_LOGIN).apply();
+                            visit.request();
+                            return;
+                        }
                     }
                     if (automatic) {
                         if (!active()) return;
@@ -437,12 +497,14 @@ final class CoolSync {
     }
 
     void webCleared() {
+        saved.forget();
         cancel();
         lastFailure = "";
         a.prefs.edit().remove(AUTO).putBoolean(NEEDS_LOGIN, exists()).apply();
     }
 
     void clear() {
+        saved.forget();
         cancel();
         lastFailure = "";
         a.prefs

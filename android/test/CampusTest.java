@@ -46,6 +46,30 @@ final class CampusTest {
                 }) require(!allowed(page));
         require(signIn(SSO) && signIn("https://adfs.ntu.edu.tw/adfs/ls/"));
         require(!signIn(EXCHANGE) && !signIn(OTHER) && !signIn(STUDENT));
+        String step =
+                "https://adfs.ntu.edu.tw/adfs/ls/?SAMLRequest=demo%2B&SigAlg=test&Signature=synthetic";
+        require(credentialPage(step));
+        for (String bad :
+                new String[] {
+                    null,
+                    COOL,
+                    SSO,
+                    STUDENT,
+                    EXCHANGE,
+                    step.replace("https:", "http:"),
+                    step.replace("adfs.ntu.edu.tw", "adfs.ntu.edu.tw.invalid"),
+                    step.replace("adfs.ntu.edu.tw", "adfs.ntu.edu.tw@elsewhere.invalid"),
+                    step.replace("adfs.ntu.edu.tw", "cool.ntu.edu.tw"),
+                    step.replace("adfs.ntu.edu.tw", "adfs.ntu.edu.tw:444"),
+                    step.replace("/ls/", "/ls/../ls/"),
+                    step.replace("/ls/", "/other/"),
+                    step.replace("SAMLRequest=", "other="),
+                    step.replace("SigAlg=test", "SigAlg="),
+                    step.replace("&Signature=synthetic", ""),
+                    step + "&Signature=extra",
+                    step + "#fragment",
+                    step + "&extra=1"
+                }) require(!credentialPage(bad));
         require(dashboard(COOL) && dashboard(COOL + "courses?term=12"));
         require(!dashboard(SSO) && !dashboard("https://adfs.ntu.edu.tw/"));
         require(!dashboard(COOL + "login?next=/courses") && !dashboard(COOL + "courses/12"));

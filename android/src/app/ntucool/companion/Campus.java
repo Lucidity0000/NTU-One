@@ -338,9 +338,9 @@ final class Campus {
                         ? t(
                                 "Remove the COOL copy on this phone, including any notes and"
                                     + " changes in that workspace. Back it up first if needed."
-                                    + " Remove the saved mail login, sign out of mail and clear"
+                                    + " Remove both saved logins, sign out of mail and clear"
                                     + " website data. Your personal planner stays on this device.",
-                                "將移除此手機上的 COOL 資料與該空間的筆記及變更，請先備份。也會刪除已儲存的信箱帳密、登出信箱並清除 App"
+                                "將移除此手機上的 COOL 資料與該空間的筆記及變更，請先備份。也會刪除已儲存的 COOL 與信箱帳密、登出信箱並清除 App"
                                         + " 網站資料，個人計畫保留。")
                         : t(
                                 "Remove your saved login, sign out of native mail and clear NTU"

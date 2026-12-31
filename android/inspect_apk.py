@@ -14,7 +14,7 @@ for value in ("package: name='app.ntucool.companion'", "sdkVersion:'26'",
               "targetSdkVersion:'36'", "launchable-activity: name='app.ntucool.companion.StudentActivity'"):
     assert value in badging, (value, badging[:1200])
 assert "application-debuggable" not in badging
-assert "versionCode='8'" in badging and "versionName='1.4.0'" in badging
+assert "versionCode='9'" in badging and "versionName='1.5.0'" in badging
 assert re.findall(r"uses-permission: name='([^']+)'", info("permissions")) == ["android.permission.INTERNET"]
 manifest = subprocess.check_output([aapt, "dump", "xmltree", apk, "AndroidManifest.xml"], text=True)
 assert re.search(r"android:usesCleartextTraffic\(.*?\)=\(type 0x12\)0x0\b", manifest)
@@ -47,9 +47,10 @@ with ZipFile(apk) as archive:
     assert "assets/mobile/demo.json" in files and "assets/mobile/DM-Sans.ttf" in files
     assert len([name for name in files if name.startswith("assets/mobile/") and name.endswith(".png")]) >= 40
     assert {"META-INF/mailcap", "META-INF/javamail.default.providers", "META-INF/mailcap.default"} <= files
+    assert archive.read("assets/cool-login.js") == (Path(__file__).parent / "cool-login.js").read_bytes()
     dex = archive.read("classes.dex")
     if "android.permission.INTERNET" in info("permissions"):
-        for fragment in (b"SyntheticData", b"native13qa", b"Offline NTU QA", b"Mina Lin"):
+        for fragment in (b"SyntheticData", b"native13qa", b"FixtureRunner", b"MailVaultTest", b"localdevice150", b"Offline NTU QA", b"Mina Lin"):
             assert fragment not in dex, fragment
     assert dex.startswith(b"dex\n")
     for text in (b"android.intent.action.VIEW", b"android.intent.action.SENDTO",
@@ -60,7 +61,8 @@ with ZipFile(apk) as archive:
                  b"https://cool.ntu.edu.tw/api/v1/", b"users/self/profile", b"android.intent.action.OPEN_DOCUMENT", b"android.intent.action.CREATE_DOCUMENT",
                  b"https://cool.ntu.edu.tw/", b"https://webmail2.ntu.edu.tw/",
                  b"msa.ntu.edu.tw", b"ccms.ntu.edu.tw", b"smtps.ntu.edu.tw",
-                 b"AndroidKeyStore", b"AES/GCM/NoPadding", b"native-mail.bin",
+                 b"postWebMessage", b"createWebMessageChannel", b"https://adfs.ntu.edu.tw",
+                 b"AndroidKeyStore", b"AES/GCM/NoPadding", b"native-mail.bin", b"native-cool.bin",
                  b"Lcom/sun/mail/pop3/POP3SSLStore;", b"Lcom/sun/mail/smtp/SMTPSSLTransport;"):
         assert text in dex, text
     assert not any(name.startswith("lib/") for name in files), "Unexpected ABI restriction."

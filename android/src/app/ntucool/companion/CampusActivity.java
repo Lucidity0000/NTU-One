@@ -40,7 +40,7 @@ import java.io.ByteArrayInputStream;
 
 /**
  * Two NTU services can remain open side by side in memory. The web engine handles the login forms,
- * redirects, SAML and cookies. No JS bridge, form scraping or exported routes.
+ * redirects, SAML and cookies. The optional saved login is limited to a dedicated SSO visit.
  */
 public final class CampusActivity extends Design {
     private static final int COOL = 0, MAIL = 1;
@@ -67,6 +67,7 @@ public final class CampusActivity extends Design {
     private ProgressBar progress;
     private View previous, next, waiting;
     private CampusFiles files;
+    private CoolSignIn automatic;
 
     static Intent intent(Activity a, String url, boolean zh, int provider, boolean handoff) {
         return new Intent(a, CampusActivity.class)
@@ -102,6 +103,10 @@ public final class CampusActivity extends Design {
         if (!CampusUrls.allowed(url)) {
             finish();
             return;
+        }
+        if (loginOnly && state == null && CampusUrls.SSO.equals(url)) {
+            String slot = getIntent().getStringExtra("coolSlot");
+            if (slot != null && !slot.isEmpty()) automatic = new CoolSignIn(this, slot);
         }
         int first = CampusUrls.mail(url) ? MAIL : COOL;
         pages[COOL] = new Page(first == COOL ? url : CampusUrls.SSO);
@@ -330,6 +335,12 @@ public final class CampusActivity extends Design {
             WebView view = new WebView(this);
             p.view = view;
             view.setSaveEnabled(false);
+            if (automatic != null) {
+                view.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+                if (Build.VERSION.SDK_INT >= 29)
+                    view.setImportantForContentCapture(
+                            View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS);
+            }
             view.setFilterTouchesWhenObscured(true);
             view.setBackgroundColor(WHITE);
             WebSettings s = view.getSettings();
@@ -435,6 +446,12 @@ public final class CampusActivity extends Design {
     }
 
     private void complete(Intent result) {
+        if (automatic != null) {
+            automatic.stop();
+            if (result == null) result = new Intent();
+            result.putExtra("usedSaved", automatic.used());
+            result.putExtra("savedFailed", automatic.failed());
+        }
         setResult(RESULT_OK, result);
         finish();
     }
@@ -492,6 +509,7 @@ public final class CampusActivity extends Design {
         @Override
         public void onPageStarted(WebView view, String url, Bitmap icon) {
             if (!live(view)) return;
+            if (automatic != null) automatic.navigation();
             if (!allowedDestination(url)) {
                 view.stopLoading();
                 fail(p, OUTSIDE);
@@ -523,6 +541,8 @@ public final class CampusActivity extends Design {
                 p.host = actual;
                 contentReady(p);
                 p.committed = view.getCertificate() != null;
+                if (automatic != null && p.committed && url.equals(view.getUrl()))
+                    automatic.finished(view, url);
                 if (loginOnly
                         && p.committed
                         && url.equals(view.getUrl())
@@ -609,6 +629,30 @@ public final class CampusActivity extends Design {
         }
     }
 
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused && automatic != null && page() != null) automatic.focus(page().view);
+    }
+
+    boolean canSignIn(WebView view) {
+        return loginOnly
+                && !paused
+                && active(view)
+                && page().committed
+                && hasWindowFocus()
+                && view.isShown()
+                && view.isAttachedToWindow()
+                && dialog == null;
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        if (automatic != null && event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN)
+            automatic.stop();
+        return super.dispatchTouchEvent(event);
+    }
+
     boolean active(WebView view) {
         return view != null
                 && !isFinishing()
@@ -626,6 +670,7 @@ public final class CampusActivity extends Design {
 
     private void fail(Page p, int cause) {
         if (clearing || isFinishing() || isDestroyed()) return;
+        if (automatic != null) automatic.stop();
         p.problem = cause;
         p.committed = false;
         if (p == page()) recovery(p);
@@ -785,11 +830,11 @@ public final class CampusActivity extends Design {
                         confirm(
                                 t("Clear web sign-ins?", "清除網頁登入紀錄？"),
                                 t(
-                                        "This closes both websites and removes web sign-in data."
-                                            + " Native mail and saved courses stay on this device."
-                                            + " Use Clear sign-ins in Settings to remove all"
-                                            + " sessions.",
-                                        "此動作會關閉兩個網頁並清除網頁登入資料，保留原生信箱及已儲存的課程。若要清除所有登入紀錄，請到設定操作。"),
+                                        "Close both sites, clear web sessions and turn off COOL"
+                                            + " auto-login. This removes your saved COOL login."
+                                            + " Native mail and saved courses stay on this device.",
+                                        "關閉兩個網站，停用 COOL 自動登入，清除網頁登入紀錄及已儲存的 COOL"
+                                            + " 帳密。原生信箱與已儲存的課程會保留。"),
                                 t("Clear web sign-ins", "清除網頁登入紀錄"),
                                 true,
                                 this::clearSessions));
@@ -881,6 +926,7 @@ public final class CampusActivity extends Design {
     @Override
     protected void onPause() {
         paused = true;
+        if (automatic != null) automatic.stop();
         if (page() != null && page().view != null && page().problem == 0) page().view.onPause();
         super.onPause();
     }
@@ -903,6 +949,7 @@ public final class CampusActivity extends Design {
     @Override
     protected void onDestroy() {
         closeSheet();
+        if (automatic != null) automatic.stop();
         if (files != null) files.close();
         for (Page p : pages) if (p != null) dispose(p);
         if (cleaner != null) cleaner.destroy();

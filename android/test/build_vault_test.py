@@ -5,7 +5,7 @@
     adb shell am instrument -w app.ntucool.vaultcheck/app.ntucool.companion.MailVaultTest
     adb uninstall app.ntucool.vaultcheck
 
-Expect 'vault=PASS' and 'savedMail=PASS'. The test app has no permissions. It never contacts a server.
+Expect 'vault=PASS', 'savedMail=PASS' and 'coolVault=PASS'. The test app has no permissions. It never contacts a server.
 Each build gets a new temporary signing identity. Uninstall the previous test before reinstalling.
 """
 import os
@@ -47,7 +47,10 @@ with TemporaryDirectory(dir=out.parent) as scratch:
     manifest.write_text("""<manifest xmlns:android="http://schemas.android.com/apk/res/android"
         package="app.ntucool.vaultcheck" android:versionCode="1" android:versionName="test">
         <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
-        <application android:allowBackup="false" android:label="Offline mail storage test" />
+        <application android:allowBackup="false" android:label="Offline login storage test">
+            <provider android:authorities="app.ntucool.vaultcheck.reader" android:exported="false"
+                android:process=":campus" android:name="app.ntucool.companion.MailVaultTest$CampusReader" />
+        </application>
         <instrumentation android:name="app.ntucool.companion.MailVaultTest"
             android:targetPackage="app.ntucool.vaultcheck" />
     </manifest>""")
@@ -55,6 +58,7 @@ with TemporaryDirectory(dir=out.parent) as scratch:
     run("java", "-m", "jdk.compiler/com.sun.tools.javac.Main", "-encoding", "UTF-8",
         "-source", "8", "-target", "8", "-Xlint:-options", "-classpath",
         os.pathsep.join(map(str, [PLATFORM, MAIL, ACTIVATION])), "-d", classes,
+        SRC / "CoolVault.java", SRC / "LoginRecord.java",
         SRC / "MailVault.java", SRC / "MailClient.java", SRC / "SavedMail.java",
         Path(__file__).resolve().with_name("MailVaultTest.java"))
     run(TOOLS / "d8", "--release", "--min-api", "26", "--lib", PLATFORM,

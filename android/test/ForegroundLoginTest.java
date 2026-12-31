@@ -21,7 +21,12 @@ final class ForegroundLoginTest {
         require(!visit.canResumeSso(true, false, true, 5));
         require(!visit.canResumeSso(false, true, true, 5));
         require(!visit.canResumeSso(true, true, false, 5));
+        require(visit.canUseSaved(true, true, 5000));
+        require(!visit.canUseSaved(true, true, 20000));
+        require(!visit.canUseSaved(false, true, 500));
+        require(!visit.canUseSaved(true, false, 500));
         visit.pause(150);
+        require(!visit.canUseSaved(true, true, 500));
         require(!visit.canResumeSso(true, true, true, 100));
         visit.resume(150 + ForegroundLogin.TIMEOUT_MS - 1);
         require(!visit.claim(true, true, true));
@@ -38,6 +43,6 @@ final class ForegroundLoginTest {
         require(visit.claim(true, true, true));
         System.out.println(
                 "PASS  auto-login consent, foreground, focus, cooldown, cancellation and late SSO"
-                    + " checks");
+                        + " checks");
     }
 }

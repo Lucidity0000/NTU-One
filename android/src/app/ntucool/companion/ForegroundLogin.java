@@ -31,6 +31,10 @@ final class ForegroundLogin {
         return true;
     }
 
+    boolean canUseSaved(boolean focused, boolean plannerVisible, long elapsed) {
+        return foreground && focused && plannerVisible && elapsed >= 0 && elapsed < 20000L;
+    }
+
     boolean canResumeSso(boolean allowed, boolean home, boolean idle, long elapsed) {
         // Never interrupt another screen or steal focus after a long network wait.
         return foreground && allowed && home && idle && elapsed >= 0 && elapsed < 5000L;
