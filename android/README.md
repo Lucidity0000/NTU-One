@@ -86,7 +86,7 @@ Open **Course info** for the syllabus, **Content** for modules or files and **Di
 
 For a quick offline test, choose **Try demo**, open a sample course and select **Content → Files**. Open the two-page PDF and swipe up to move straight into page two. The sample video shows how grade weights work.
 
-Course PDFs and PDF mail attachments share a continuous viewer. Scroll vertically, tap **Enlarge** to zoom and pan sideways, or tap **Fit to width** to return to the original scale. The page number follows your position. For documents with three or more pages, drag the slider to jump to another page.
+Course PDFs and PDF mail attachments share a continuous viewer. Scroll vertically, tap **Enlarge** to zoom and pan sideways, or tap **Fit to width** to return to the original scale. The page number follows your position, and the viewer keeps your place when you rotate the phone. For documents with three or more pages, drag the slider to jump to another page.
 
 The app can preview supported COOL PDFs up to 40 MiB and play direct MP4 or WebM files up to 160 MiB in a native viewer. Playback depends on your device’s codecs. These previews use temporary private storage. Other content can open in the signed-in COOL viewer with fullscreen video support. External players, protected media, unsupported formats and restricted redirects may be unavailable.
 
@@ -136,7 +136,7 @@ On a new installation the planner starts empty. If you see sample classes, tap t
 
 在「課程資訊」查看授課大綱，從「課程內容」瀏覽單元與檔案，或到「討論區」閱讀主題與回覆。支援在 App 內預覽同站 PDF（最多 40 MiB）與播放 MP4、WebM（最多 160 MiB）。影片格式須為裝置支援。範例課程的「課程內容 → 檔案」提供兩頁的 PDF 和無聲試算短片，可離線體驗。互動內容、回覆與繳交作業可使用 App 內的 COOL 頁面。部分外部播放器或受保護的檔案可能無法開啟。
 
-課程與郵件附件的 PDF 都可以上下連續捲動，目前頁碼會隨閱讀位置更新。點選「放大」後可左右移動，點選「符合寬度」即可恢復原本的大小。三頁以上的文件可拖曳滑桿跳頁。
+課程與郵件附件的 PDF 都可以上下連續捲動，目前頁碼會隨閱讀位置更新，旋轉手機時也會保留閱讀位置。點選「放大」後可左右移動，點選「符合寬度」即可恢復原本的大小。三頁以上的文件可拖曳滑桿跳頁。
 
 ### 首頁與 myNTU
 

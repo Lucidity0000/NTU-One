@@ -76,7 +76,20 @@ final class PdfPreview extends FrameLayout {
         zoom.setMinHeight(a.dp(46));
         a.rule(panel);
 
-        pan = a.add(panel, new HorizontalScrollView(a), MATCH, 0, 1);
+        pan =
+                a.add(
+                        panel,
+                        new HorizontalScrollView(a) {
+                            @Override
+                            protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+                                super.onSizeChanged(w, h, oldw, oldh);
+                                // Read the old center before ListView lays out the new rows.
+                                if (w != oldw) resize();
+                            }
+                        },
+                        MATCH,
+                        0,
+                        1);
         // A horizontal scroller measures its direct child with unbounded width. Give
         // the list an explicit width inside the frame, even when enlarged.
         FrameLayout frame = new FrameLayout(a);
@@ -88,10 +101,6 @@ final class PdfPreview extends FrameLayout {
         list.setSaveEnabled(false);
         list.setSelector(new ColorDrawable(CLEAR));
         list.setRecyclerListener(v -> ((PageView) v).image.setImageDrawable(null));
-        pan.addOnLayoutChangeListener(
-                (v, l, t, r, b, ol, ot, or, ob) -> {
-                    if (r - l != or - ol) resize();
-                });
 
         Runnable open =
                 () -> {
@@ -188,7 +197,8 @@ final class PdfPreview extends FrameLayout {
         if (next <= 0 || next == width) return;
         int index = current;
         View anchor = list.getChildAt(index - list.getFirstVisiblePosition());
-        int center = list.canScrollVertically(-1) ? list.getHeight() / 2 : 0;
+        boolean atTop = !list.canScrollVertically(-1);
+        int center = atTop ? 0 : list.getHeight() / 2;
         float fraction =
                 anchor == null ? 0 : (float) (center - anchor.getTop()) / anchor.getHeight();
         width = next;
@@ -199,17 +209,27 @@ final class PdfPreview extends FrameLayout {
         // ListView restores the old absolute offset during a resize. Re-anchor the
         // same point on the page after it has measured the new rows, before drawing.
         pages.notifyDataSetChanged();
-        list.getViewTreeObserver()
-                .addOnPreDrawListener(
-                        new ViewTreeObserver.OnPreDrawListener() {
-                            public boolean onPreDraw() {
-                                list.getViewTreeObserver().removeOnPreDrawListener(this);
-                                if (closed || width != next) return true;
-                                list.setSelectionFromTop(
-                                        index, center - Math.round(fraction * height(index)));
-                                return false;
-                            }
-                        });
+        ViewTreeObserver tree = list.getViewTreeObserver();
+        tree.addOnPreDrawListener(
+                new ViewTreeObserver.OnPreDrawListener() {
+                    private boolean retried;
+
+                    public boolean onPreDraw() {
+                        // A size change during layout can take an extra pass to
+                        // reach the list. Earlier offsets get overwritten by ListView.
+                        if (!retried && !closed && width == next && list.getWidth() != next) {
+                            retried = true;
+                            list.requestLayout();
+                            return false;
+                        }
+                        tree.removeOnPreDrawListener(this);
+                        if (closed || width != next) return true;
+                        int target = atTop ? 0 : list.getHeight() / 2;
+                        list.setSelectionFromTop(
+                                index, target - Math.round(fraction * height(index)));
+                        return false;
+                    }
+                });
     }
 
     private int height(int index) {

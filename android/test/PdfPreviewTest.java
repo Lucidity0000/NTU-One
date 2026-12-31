@@ -221,6 +221,35 @@ public final class PdfPreviewTest extends Instrumentation {
         }
     }
 
+    private float position(ListView list, int index) {
+        View page = list.getChildAt(index - list.getFirstVisiblePosition());
+        if (page == null) return Float.NaN;
+        return (list.getHeight() / 2f - page.getTop()) / page.getHeight();
+    }
+
+    private void resize(ListView list, int index) throws Exception {
+        waitForIdleSync();
+        PdfPreview viewer = ui(() -> find(root(), PdfPreview.class));
+        int width = ui(viewer::getWidth);
+        int height = ui(viewer::getHeight);
+        float center = ui(() -> position(list, index));
+        for (boolean shrink : new boolean[] {true, false}) {
+            int newWidth = shrink ? width * 3 / 4 : width;
+            int newHeight = shrink ? height * 2 / 3 : height;
+            ui(
+                    () -> {
+                        viewer.setLayoutParams(new LinearLayout.LayoutParams(newWidth, newHeight));
+                        return null;
+                    });
+            await(
+                    "reading position after resize",
+                    () ->
+                            list.getWidth() == newWidth
+                                    && rendered(index)
+                                    && Math.abs(position(list, index) - center) < .01f);
+        }
+    }
+
     private void exercise() throws Exception {
         await("first two pages", () -> rendered(0) && rendered(1));
         ListView list = ui(() -> find(root(), ListView.class));
@@ -258,6 +287,7 @@ public final class PdfPreviewTest extends Instrumentation {
         await(
                 "fit and reset pan",
                 () -> list.getWidth() == pan.getWidth() && pan.getScrollX() == 0 && rendered(20));
+        resize(list, 20);
         // Visit enough tall pages to force bitmap eviction before returning to page one.
         for (int index : new int[] {5, 11, 17, 23, 29, 35, COUNT - 1}) {
             ui(
