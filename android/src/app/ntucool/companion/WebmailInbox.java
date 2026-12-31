@@ -240,6 +240,9 @@ final class WebmailInbox {
                                         + " again.",
                                 "無法確認此網頁信箱畫面。請開啟網頁信箱或重新同步。");
         }
+        // Reuse the text of a message the user already chose to open. Never follow
+        // a message link during folder sync just to obtain a preview.
+        if (opened != null && !body.isEmpty()) opened.preview = MailClient.snippet(body);
         incoming.clear();
         request = null;
         if (StudentActivity.MAIL.equals(a.page) && !a.isFinishing() && !a.isDestroyed())
@@ -492,6 +495,7 @@ final class WebmailInbox {
         LinearLayout list = a.add(a.main, a.card());
         List<View> rows = new ArrayList<>(), lines = new ArrayList<>();
         List<String> matches = new ArrayList<>();
+        boolean previews = mail.previewsEnabled();
         for (Row row : folder.rows) {
             a.rule(list);
             lines.add(list.getChildAt(list.getChildCount() - 1));
@@ -528,7 +532,9 @@ final class WebmailInbox {
                                     row.unread ? 640 : 500,
                                     row.unread ? INK : MUTED),
                             2));
-            matches.add((row.from + "\n" + row.subject).toLowerCase(Locale.ROOT));
+            String snippet = previews ? row.preview : "";
+            mail.addPreview(words, snippet);
+            matches.add((row.from + "\n" + row.subject + "\n" + snippet).toLowerCase(Locale.ROOT));
             a.hit(entry, null, () -> select(folder, row));
         }
         TextView empty =

@@ -27,6 +27,7 @@ final class WebmailSnapshot {
     static final class Row {
         final String id, subject, from, date;
         final boolean unread;
+        String preview;
 
         Row(JSONObject data) {
             id = field(data, "id", 16);
@@ -34,6 +35,7 @@ final class WebmailSnapshot {
             subject = field(data, "subject", 200);
             from = field(data, "from", 125);
             date = field(data, "date", 44);
+            preview = data.has("preview") ? field(data, "preview", 160) : "";
             unread = data.optBoolean("unread");
         }
     }

@@ -39,6 +39,97 @@ final class MailClientTest {
                 new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8)));
     }
 
+    private static void previews() throws Exception {
+        String plain = "Content-Type: text/plain; charset=UTF-8\r\n\r\n";
+        String html = "Content-Type: text/html; charset=UTF-8\r\n\r\n";
+        String mixed = "Content-Type: multipart/mixed; boundary=parts\r\n\r\n--parts\r\n";
+        String boundary = "\r\n--parts\r\n";
+        String file = "Content-Disposition: attachment; filename=note.txt\r\n" + plain;
+        equal("明天上課 Room 12", MailClient.preview(part(plain + " 明天上課\r\n\tRoom\u00a012\u202e")));
+        equal(
+                "Hello & welcome 校園",
+                MailClient.preview(
+                        part(
+                                html
+                                        + "<style>bad</style><script>bad()</script><form>secret</form><p>Hello"
+                                        + " &amp; welcome</p><img"
+                                        + " src='https://example.invalid/pixel'><div"
+                                        + " hidden>hidden</div><div style='display:"
+                                        + " none'>invisible</div><p>校園</p>")));
+        equal(
+                "明天上課",
+                MailClient.preview(
+                        part(
+                                "Content-Type: text/plain; charset=Big5\r\n"
+                                    + "Content-Transfer-Encoding: base64\r\n\r\n"
+                                    + "qfqk0aRXvdI=\r\n")));
+        equal(
+                "第一行",
+                MailClient.preview(
+                        part(
+                                "Content-Type: text/plain; charset=UTF-8\r\n"
+                                    + "Content-Transfer-Encoding: quoted-printable\r\n\r\n"
+                                    + "=E7=AC=AC=E4=B8=80=E8=A1=8C")));
+        equal("", MailClient.preview(part(plain + "x".repeat(70000))));
+        equal("", MailClient.preview(part(file + "private")));
+        equal("", MailClient.preview(part("Content-Type: application/pdf\r\n\r\n%PDF-1.7")));
+        equal("", MailClient.preview(part("Content-Type: multipart/mixed; boundary=bad\r\n\r\n")));
+        equal(
+                "Visible prefix",
+                MailClient.preview(
+                        part(mixed + file + "private" + boundary + plain + "Visible prefix")));
+        equal(
+                "Plain first",
+                MailClient.preview(
+                        part(
+                                mixed
+                                        + html
+                                        + "<p>html</p>"
+                                        + boundary
+                                        + plain
+                                        + "Plain first\r\n--parts--\r\n")));
+        String clipped =
+                MailClient.preview(part(plain + "x".repeat(158) + "📅" + "y".repeat(30000)));
+        check(clipped.length() <= MailClient.PREVIEW_CHARS && clipped.endsWith("x…"));
+        String notice =
+                "<h2 style='color: red'>Study group</h2><div"
+                    + " hidden>private</div><style>body{display:none}</style><iframe"
+                    + " src='https://example.invalid'>ignore</iframe><p><b"
+                    + " onclick='bad()'>Tomorrow</b> <a href='javascript:bad()'>room 204</a></p>"
+                    + "<form>password</form><script>bad()</script><img alt='校園公告'"
+                    + " src='https://example.invalid/tracker'>"
+                    + "<table><tr><td>Start</td><td>10am</td></tr></table>";
+        String formatted = MailClient.formattedText(notice);
+        check(formatted.contains("<h2>Study group</h2>") && formatted.contains("<b>Tomorrow</b>"));
+        check(
+                formatted.contains("room 204")
+                        && formatted.contains("校園公告")
+                        && formatted.contains("Start 10am"));
+        for (String forbidden :
+                new String[] {
+                    "private",
+                    "style",
+                    "iframe",
+                    "ignore",
+                    "onclick",
+                    "bad()",
+                    "<a ",
+                    "form",
+                    "password",
+                    "script",
+                    "<img",
+                    "example.invalid"
+                }) check(!formatted.contains(forbidden));
+        equal(
+                "Study group Tomorrow room 204 校園公告 Start 10am",
+                MailClient.preview(part(html + notice)));
+        String complex = "<p>&lt;img src=x&gt;</p>" + "<b>字</b>".repeat(2100);
+        check(!MailClient.formattedText(complex).contains("<"));
+        System.out.println(
+                "PASS  plain and HTML previews, encodings, truncated MIME, attachment exclusion and"
+                    + " bounds");
+    }
+
     private static void attachments() throws Exception {
         String generic =
                 "Content-Type: application/octet-stream\r\n"
@@ -116,6 +207,8 @@ final class MailClientTest {
             throws Exception {
         student.saveDraft("", "Storage fixture", "private device draft", "<message@example.org>");
         Letter draft = student.recent(Box.DRAFTS, 0).letters.get(0);
+        equal("private device draft", draft.preview);
+        equal("", student.recent(Box.DRAFTS, 0, false).letters.get(0).preview);
         equal("private device draft", student.read(draft).plain);
         equal("<message@example.org>", student.read(draft).parent);
         equal(Box.DRAFTS, draft.original);
@@ -163,6 +256,7 @@ final class MailClientTest {
         student.move(newest, Box.JUNK);
         Letter junk = student.recent(Box.JUNK, 0).letters.get(0);
         equal(Box.INBOX, junk.original);
+        equal("", junk.preview); // Moving a POP reference must never store the excerpt.
         // Shift the POP number. A matching UID and headers must identify the original.
         equal("第一行\r\n.Thank you!", student.read(junk.in(1, Box.JUNK)).plain);
         MailClient.Batch filtered = student.recent(Box.INBOX, 0);
@@ -329,6 +423,7 @@ final class MailClientTest {
 
     public static void main(String[] args) throws Exception {
         validation();
+        previews();
         attachments();
         if (args.length == 0) return;
         // This suite must never address NTU. Both ports are random and bind only to loopback.
@@ -354,7 +449,13 @@ final class MailClientTest {
             equal("Lab Team", newest.from);
             equal("team@example.org", newest.address);
             equal("office@example.org", newest.reply);
+            equal("第一行 .Thank you!", newest.preview);
+            equal("第一行 .Thank you!", batch.letters.get(2).preview);
+            MailClient.Batch headers = student.recent(Box.INBOX, 0, false);
+            equal("", headers.letters.get(0).preview);
+            equal(newest.key, headers.letters.get(0).key);
             MailClient.Batch older = student.recent(batch.letters.get(14).number);
+            equal("", older.letters.get(0).preview);
             equal(2, older.letters.size());
             equal(2, older.letters.get(0).number);
             equal(1, older.letters.get(1).number);
@@ -410,6 +511,7 @@ final class MailClientTest {
             equal(1, copies.total);
             Letter sent = copies.letters.get(0);
             equal("office@example.org", sent.to);
+            equal("Thanks! .hello 謝謝", sent.preview);
             equal("Thanks!\r\n.hello\r\n謝謝", student.read(sent).plain);
             student.move(sent, Box.TRASH);
             student.move(student.recent(Box.TRASH, 0).letters.get(0), Box.SENT);

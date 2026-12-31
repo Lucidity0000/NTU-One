@@ -52,6 +52,13 @@ public final class WebmailSnapshotTest {
         WebmailSnapshot example = new WebmailSnapshot(new JSONObject(folder().toString()));
         check(example.label.equals("讀書會") && example.more && example.rows.size() == 1);
         check(example.rows.get(0).unread && example.rows.get(0).subject.equals("下週的上課地點"));
+        check(example.rows.get(0).preview.isEmpty());
+        JSONObject preview = row().put("preview", "明天上課");
+        WebmailSnapshot withText =
+                new WebmailSnapshot(folder().put("rows", new JSONArray().put(preview)));
+        check(withText.rows.get(0).preview.equals("明天上課"));
+        for (Object bad : new Object[] {"a".repeat(161), "line\nbreak", "\u202e", false})
+            refuse(folder().put("rows", new JSONArray().put(row().put("preview", bad))));
         for (String standard : new String[] {"inbox", "drafts", "sent", "junk", "trash"}) {
             WebmailSnapshot box =
                     new WebmailSnapshot(

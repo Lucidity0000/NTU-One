@@ -115,9 +115,32 @@ try {
     id: '19',
     from: 'Instructor',
     subject: 'Office hours',
+    preview: '',
     date: 'Today',
     unread: true,
   })
+  const withPreview = await run(
+    list.replace(
+      '</a></span>',
+      '</a><span class="snippet"> 明天\n 上課 &amp; review <script>bad()</script></span></span>',
+    ),
+  )
+  assert.deepEqual(withPreview.rows[0], { ...first.rows[0], preview: '明天 上課 & review' })
+  const hidden = await run(list.replace('</tr>', '<td class="preview" hidden>private</td></tr>'))
+  assert.equal(hidden.rows[0].preview, '')
+  const limited = await run(list.replace('</tr>', '<td class="preview">' + 'z'.repeat(450) + '</td></tr>'))
+  assert.equal(limited.rows[0].preview, 'z'.repeat(160))
+  const unicode = await run(
+    list.replace('</tr>', '<td class="snippet">' + '文'.repeat(159) + '📚</td></tr>'),
+  )
+  assert.equal(unicode.rows[0].preview, '文'.repeat(159))
+  const unrelatedLink = await run(
+    list
+      .replace('<span class="subject">', '<span class="subject"><span class="preview">')
+      .replace('</a></span>', '</a></span></span>'),
+    open,
+  )
+  assert.equal(unrelatedLink.status, 'missing')
   for (const folder of first.folders.slice(1)) {
     const route = await run(list, { folder: folder.id })
     assert.equal(route.status, 'navigate')
@@ -201,6 +224,12 @@ try {
   const staff = await run(horde, { provider: 1 }, origin + '/imp/mailbox.php?mailbox=INBOX')
   assert.equal(staff.status, 'folder')
   assert.equal(staff.rows[0].id, '19')
+  const staffPreview = await run(
+    horde.replace('</tr>', '<td class="msgPreview">Please read the syllabus.</td></tr>'),
+    { provider: 1 },
+    origin + '/imp/mailbox.php?mailbox=INBOX',
+  )
+  assert.equal(staffPreview.rows[0].preview, 'Please read the syllabus.')
   console.log(
     'PASS  ' + runs + ' synthetic Webmail folder and message checks. No external requests or clicks.',
   )

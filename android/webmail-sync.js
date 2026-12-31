@@ -197,6 +197,9 @@ request => {
     return wait
   const rows = []
   const seen = new Set()
+  // Only use excerpts already present in the list. Following an unread link can
+  // change server state, so it remains exclusive to an explicit open request.
+  const excerpts = '.snippet,.preview,.message-preview,.message-snippet,.msgPreview,.msgSnippet'
   let found = 0
   for (const row of listing.querySelectorAll('tr')) {
     const subject =
@@ -206,6 +209,7 @@ request => {
     let id = ''
     const anchors = subject.matches('a[href]') ? [subject] : subject.querySelectorAll('a[href]')
     for (const anchor of anchors) {
+      if (anchor.closest(excerpts)) continue
       const link = target(anchor, true)
       if (!link || mailbox(link) !== current) continue
       id = message(link)
@@ -217,9 +221,19 @@ request => {
     if (rows.length >= 48) break
     const from = row.querySelector('.fromto,.from,.to,.sender,.msgFrom,.msgTo')
     const date = row.querySelector('.date,.msgDate')
+    const excerpt = row.querySelector(excerpts)
+    const preview = excerpt?.getClientRects().length
+      ? norm(excerpt.innerText, 160).replace(/[\uD800-\uDBFF]$/, '')
+      : ''
+    let title = subject
+    if (subject.querySelector(excerpts)) {
+      title = subject.cloneNode(true)
+      title.querySelectorAll(excerpts).forEach((node) => node.remove())
+    }
     rows.push({
       id,
-      subject: plain(subject, 200),
+      subject: plain(title, 200),
+      preview,
       from: plain(from, 125),
       date: plain(date, 44),
       unread: row.classList.contains('unread'),

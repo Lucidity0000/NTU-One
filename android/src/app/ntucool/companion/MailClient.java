@@ -3,6 +3,13 @@ package app.ntucool.companion;
 import com.sun.mail.pop3.POP3Folder;
 import com.sun.mail.pop3.POP3Message;
 
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
+import org.jsoup.nodes.TextNode;
+import org.jsoup.safety.Cleaner;
+import org.jsoup.safety.Safelist;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -45,6 +52,8 @@ final class MailClient implements AutoCloseable {
             SEND = "smtps.ntu.edu.tw";
     static final int RECEIVE_PORT = 995, SEND_PORT = 465, BATCH = 15;
     static final int MAX_MESSAGE = 6 * 1024 * 1024, MAX_TEXT = 160000;
+    static final int PREVIEW_LINES = 32, PREVIEW_CHARS = 160;
+    private static final int PREVIEW_BYTES = 16384;
     final String user, address, server;
     private char[] password;
     private final Session session;
@@ -79,6 +88,8 @@ final class MailClient implements AutoCloseable {
         final Box box, original;
         final int number;
         final long time;
+        // Display only. Never include body text in message identity or encrypted POP references.
+        String preview = "";
 
         Letter(
                 int number,
@@ -300,8 +311,12 @@ final class MailClient implements AutoCloseable {
     }
 
     Batch recent(Box box, int before) throws MessagingException, IOException {
+        return recent(box, before, true);
+    }
+
+    Batch recent(Box box, int before, boolean previews) throws MessagingException, IOException {
         check();
-        if (box != Box.INBOX) return local().list(this, box, before);
+        if (box != Box.INBOX) return local().list(this, box, before, previews);
         return receive(
                 inbox -> {
                     int total = inbox.getMessageCount();
@@ -317,21 +332,23 @@ final class MailClient implements AutoCloseable {
                             batch.storageUnavailable = true;
                         }
                     }
-                    // Cap the number of header requests even when many rows are filtered.
+                    // TOP returns headers plus at most the requested number of body lines.
+                    // Never use RETR or open a message to fill in a missing preview.
+                    boolean prefixes = previews;
                     int id = end;
                     while (id > 0 && batch.letters.size() < BATCH && end - id < 3 * BATCH) {
                         check();
                         POP3Message remote = (POP3Message) inbox.getMessage(id);
-                        // TOP fetches headers only, never a full message or attachment.
-                        try (InputStream top = remote.top(0)) {
+                        InputStream prefix = prefixes ? remote.top(PREVIEW_LINES) : null;
+                        if (prefix == null) prefixes = false; // Some servers allow only TOP 0.
+                        try (InputStream top = prefixes ? prefix : remote.top(0)) {
                             if (top == null) throw new IOException();
-                            Letter row =
-                                    header(
-                                            new MimeMessage(session, top),
-                                            id,
-                                            owner,
-                                            uid(inbox, remote));
-                            if (!hidden.contains(row.key)) batch.letters.add(row);
+                            MimeMessage message = new MimeMessage(session, top);
+                            Letter row = header(message, id, owner, uid(inbox, remote));
+                            if (!hidden.contains(row.key)) {
+                                if (prefixes) row.preview = preview(message);
+                                batch.letters.add(row);
+                            }
                         }
                         id--;
                     }
@@ -467,11 +484,72 @@ final class MailClient implements AutoCloseable {
 
     static Body body(MimeMessage message) throws MessagingException, IOException {
         Body result = new Body();
-        extract(message, result, 0);
+        extract(message, result, 0, false);
         return result;
     }
 
-    private static void extract(Part part, Body out, int depth)
+    static String snippet(String text) {
+        String line = text.replaceAll("[\\p{Z}\\p{Cc}\\p{Cf}]+", " ").trim();
+        if (line.length() <= PREVIEW_CHARS) return line;
+        int end = PREVIEW_CHARS - 1;
+        if (Character.isHighSurrogate(line.charAt(end - 1))) end--;
+        return line.substring(0, end).trim() + "…";
+    }
+
+    // A TOP response often ends halfway through a multipart message. A malformed or
+    // incomplete text part must never prevent the rest of the inbox from loading.
+    static String preview(MimeMessage message) {
+        Body prefix = new Body();
+        try {
+            // TOP is line-limited, but some senders generate exceptionally long lines.
+            if (message.getSize() > 64 * 1024) return "";
+            extract(message, prefix, 0, true);
+            String plain = snippet(prefix.plain);
+            if (!plain.isEmpty() || prefix.html.isEmpty()) return plain;
+            return snippet(visibleHtml(prefix.html).body().text());
+        } catch (MessagingException | IOException | RuntimeException malformed) {
+            return "";
+        }
+    }
+
+    private static Document visibleHtml(String html) {
+        Document parsed = Jsoup.parseBodyFragment(html);
+        Element body = parsed.body();
+        body.select(
+                        "head,title,script,style,noscript,template,form,iframe,object,svg,[hidden],[aria-hidden=true]")
+                .remove();
+        for (Element e : body.select("[style]")) {
+            String style = e.attr("style").toLowerCase(Locale.ROOT).replaceAll("\\s+", "");
+            if (style.contains("display:none") || style.contains("visibility:hidden")) e.remove();
+        }
+        // Preserve useful descriptions in image-only notices without loading any image.
+        for (Element image : body.select("img[alt]")) {
+            String alt = snippet(image.attr("alt"));
+            if (!alt.isEmpty()) image.replaceWith(new TextNode(" " + alt + " "));
+        }
+        return parsed;
+    }
+
+    // Native text formatting only. No attributes, link targets, interactive spans or resources
+    // are passed to Android's HTML-to-text converter, even when the sender supplied rich HTML.
+    static String formattedText(String html) {
+        if (html.isEmpty()) return "";
+        Document parsed = visibleHtml(html);
+        Element body = parsed.body();
+        if (body.getAllElements().size() > 2000) return new Element("p").text(body.text()).html();
+        for (Element cell : body.select("td,th")) cell.appendText(" ");
+        body.select("tr").tagName("div");
+        Safelist textOnly =
+                Safelist.none()
+                        .addTags("p", "div", "br", "blockquote", "ul", "li")
+                        .addTags("b", "strong", "i", "em", "u", "s", "tt")
+                        .addTags("h1", "h2", "h3", "h4", "h5", "h6");
+        Document safe = new Cleaner(textOnly).clean(parsed);
+        safe.outputSettings().prettyPrint(false);
+        return safe.body().html();
+    }
+
+    private static void extract(Part part, Body out, int depth, boolean preview)
             throws MessagingException, IOException {
         if (depth > 8 || ++out.parts > 48) {
             out.clipped = true;
@@ -492,17 +570,18 @@ final class MailClient implements AutoCloseable {
                     out.clipped = true;
                     break;
                 }
-                extract(children.getBodyPart(i), out, depth + 1);
+                extract(children.getBodyPart(i), out, depth + 1, preview);
+                if (preview && !out.plain.isEmpty()) break;
             }
             return;
         }
         boolean plain = part.isMimeType("text/plain");
         if (file || (!plain && !part.isMimeType("text/html"))) {
-            attachment(part, filename, out);
+            if (!preview) attachment(part, filename, out);
             return;
         }
         if (plain ? !out.plain.isEmpty() : !out.html.isEmpty()) return;
-        byte[] bytes = content(part, MAX_TEXT, out, true);
+        byte[] bytes = content(part, preview ? PREVIEW_BYTES : MAX_TEXT, out, true);
         String text = new String(bytes, charset(part)).trim();
         if (plain) out.plain = text;
         else out.html = text;

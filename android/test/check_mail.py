@@ -16,9 +16,11 @@ import threading
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "android/src/app/ntucool/companion/MailClient.java"
 DEPS = Path(os.getenv("NTU_MAIL_LIBS",ROOT / "android/build/mail"))
-LIBS = os.pathsep.join(str(DEPS / (name + ".jar")) for name in ["android-mail","android-activation"])
+PARSER = ROOT / "android/build/records/jsoup-1.18.3.jar"
+LIBS = os.pathsep.join(map(str, [DEPS / "android-mail.jar", DEPS / "android-activation.jar", PARSER]))
 TEST = ROOT / "android/test/MailClientTest.java"
 subprocess.run(["bash", "android/mail-deps.sh"], cwd=ROOT, check=True)
+subprocess.run(["bash", "android/records-deps.sh"], cwd=ROOT, check=True)
 
 
 def fixture(ordinal):
@@ -31,17 +33,19 @@ def fixture(ordinal):
     mail["Subject"] = "台大課程" if ordinal == 17 else f"Notice {ordinal}"
     mail.set_content("第一行\n.Thank you!\n", cte="base64")
     mail.add_alternative('<p>Calendar</p><img src="https://example.invalid/pixel">',subtype="html")
-    mail.add_attachment(b"not displayed",maintype="application",subtype="octet-stream",filename="private.bin")
+    content = b"not displayed" if ordinal != 15 else b"large attachment" * 1000
+    mail.add_attachment(content,maintype="application",subtype="octet-stream",filename="private.bin")
     return mail.as_bytes()
 
 
-# More than one batch. Message 16 advertises a body too large to preview.
+# More than one batch. Message 16 advertises a body too large for a full download.
 messages = {i: fixture(i) for i in range(1, 18)}
 sizes = {i: len(data) for i, data in messages.items()}
 sizes[16] = 8 * 1024 * 1024
 received = []
 uncertain = []
 reads = []
+tops = []
 errors = []
 
 
@@ -108,8 +112,16 @@ class Service(socketserver.StreamRequestHandler):
                     self.line(f"+OK {i} {sizes[i]}")
                 else:
                     if cmd == "TOP":
-                        assert args[1] == "0"
-                        data = data.split(b"\r\n\r\n")[0]+b"\r\n\r\n"
+                        lines = int(args[1])
+                        assert lines in (0, 32)
+                        tops.append((i, lines))
+                        if i == 2 and lines:
+                            self.line("-ERR headers only")
+                            continue
+                        header, body = data.split(b"\r\n\r\n", 1)
+                        data = header + b"\r\n\r\n" + b"".join(body.splitlines(True)[:lines])
+                        if i == 15:
+                            assert len(data) < 4096
                     self.line(f"+OK {len(data)} octets")
                     self.wfile.write(data.replace(b"\r\n.",b"\r\n..")+b".\r\n")
             else:
@@ -206,4 +218,7 @@ with tempfile.TemporaryDirectory() as root:
         assert ".hello" in reply.get_content() and "謝謝" in reply.get_content()
         assert [i for cmd,i in reads if cmd=="RETR"] == [17,17], reads
         assert ("LIST",16) in reads and ("RETR",16) not in reads
-        print("PASS  only selected content fetched, oversized body skipped, no deletion or automatic resends")
+        assert tops[:15] == [(i, 32) for i in range(17, 2, -1)], tops
+        assert tops[15:30] == [(i, 0) for i in range(17, 2, -1)], tops
+        assert tops[30:33] == [(2, 32), (2, 0), (1, 0)], tops
+        print("PASS  bounded TOP previews, headers-only mode and fallback, RETR only on open, no deletion or automatic resends")
