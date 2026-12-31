@@ -1,8 +1,10 @@
-# NTU COOL Companion for Android · 2.0.1
+# NTU One for Android · 2.0.2
+
+NTU One is the new name of NTU COOL Companion on Android. Install over the previous version to keep your data.
 
 ## Get started
 
-1. Open **NTU-COOL.apk** on Android 8.0 or later. Choose **Update** if you have an earlier copy from this project. Updating in place keeps your planner. If Android asks, temporarily allow installs from the file manager. Leave Play Protect enabled.
+1. Open **NTU-One.apk** on Android 8.0 or later. Choose **Update** if you have an earlier copy from this project. Updating in place keeps your planner. If Android asks, temporarily allow installs from the file manager. Leave Play Protect enabled.
 2. On **Home**, tap **Sign in to NTU COOL → Use one NTU login**. Enter your NTU ID without @ntu.edu.tw and your password. Select **Native Mail**, **Sync Student Webmail folders** and **myNTU**, then tap **Save and sign in**. If you prefer to enter your details on NTU’s page for this session, choose **Continue with NTU ID** instead. For fictional data, tap **Try demo** on an empty planner or **Profile → View demo**.
 3. Tap any **course** for its tasks, news, grades and dates. Tap a task for its description, notes and completion status. Pull down on a connected screen to refresh, or use the circular arrow on Home. Choose **Course info**, **Content** or **Discussions** for class materials and conversations. The arrow on the course cover opens the official class page inside the app.
 4. Open **Mail** to connect your inbox using the shared login. For another mailbox, select its type and sign in separately. Tap **Inbox ▾** for folders and **Sync all** for a fresh server list. Open a message and tap a filename to preview it or **Save a copy**. Use **Save to Drafts** in the composer to keep your message.
@@ -112,7 +114,7 @@ On a new installation the planner starts empty. If you see sample classes, tap t
 
 ## 安裝與登入
 
-1. 在 Android 8.0 以上的裝置開啟 **NTU-COOL.apk**，點選「安裝」或「更新」。請直接更新以保留原有資料。
+1. 在 Android 8.0 以上的裝置開啟 **NTU-One.apk**，點選「安裝」或「更新」。請直接更新以保留原有資料。
 2. 在首頁點選「登入 NTU COOL → 使用同一組臺大帳密」，輸入不含 @ntu.edu.tw 的臺大帳號及密碼，勾選「原生信箱」、「同步學號網頁信箱資料夾」和「myNTU」，再點「儲存並登入」。也可以選擇「使用臺大帳號繼續」，直接在校方頁面登入，不在 App 儲存密碼。若校方允許，App 會唯讀載入姓名、帳號識別碼、課程、作業、分數、公告及行事曆。尚未使用真實帳號驗證 App 內的登入流程。
 3. 開啟課程後，點選「待辦、公告、成績、行程」即可切換。下拉或點選首頁的更新圖示重新取得資料。課程封面右上角的箭頭可開啟校方網頁。修改與勾選完成僅保存在本機，作業仍需前往校方網頁繳交。校方撤回分數時，未經本機修改的同步成績也會移除。最新資訊請以校方為準。
 4. 開啟「信箱」時會以共用帳密連線至原生收件匣。也可選擇其他信箱類型並個別登入。點選「收件匣」切換資料夾。開啟郵件後點選附件即可預覽或儲存副本。Exchange 需另行登入。此為非官方 App，請核對網域，勿向他人提供密碼或驗證碼。
@@ -176,7 +178,7 @@ On a new installation the planner starts empty. If you see sample classes, tap t
 
 ## Build and verify
 
-The app ID is `app.ntucool.companion`. Version 2.0.1 (code 17) targets Android 16 (API 36) with a minimum of API 26. The launcher is StudentActivity. It uses standard Android views and the Android document picker, with no ABI-specific libraries, storage permissions or companion server. The non-exported CampusActivity hosts NTU pages in a separate process. The non-exported AcademicActivity and private CoolProvider share this process. AcademicActivity uses direct HTTPS with the NTU session, parses records locally with jsoup and uses a detached WebView when dynamic content requires it. Only a verified NTU authentication page can attach to its window. CoolProvider handles the COOL data connection. It uses the existing app session for same-origin, read-only HTTPS GET requests to fixed COOL endpoints. It blocks redirects and passes selected fields over an internal pipe. The optional sign-in helper uses an origin-restricted one-use WebMessagePort for a dedicated COOL, myNTU or explicitly opted-in Student Webmail login. The packaged sign-in scripts and academic reader contain no user data. The reader is restricted to the grade and ePortfolio routes at if190.aca.ntu.edu.tw and portal.aca.ntu.edu.tw. No Java object is exposed to JavaScript. The planner stores no passwords or sign-in tokens. On Android 9 and newer it uses a dedicated WebView data directory. The non-exported PlannerActivity is retained for upgrades from 1.0 so students can retrieve a backup from the original WebView storage.
+The app ID is `app.ntucool.companion`. Version 2.0.2 (code 18) targets Android 16 (API 36) with a minimum of API 26. The launcher is StudentActivity. It uses standard Android views and the Android document picker, with no ABI-specific libraries, storage permissions or companion server. The non-exported CampusActivity hosts NTU pages in a separate process. The non-exported AcademicActivity and private CoolProvider share this process. AcademicActivity uses direct HTTPS with the NTU session, parses records locally with jsoup and uses a detached WebView when dynamic content requires it. Only a verified NTU authentication page can attach to its window. CoolProvider handles the COOL data connection. It uses the existing app session for same-origin, read-only HTTPS GET requests to fixed COOL endpoints. It blocks redirects and passes selected fields over an internal pipe. The optional sign-in helper uses an origin-restricted one-use WebMessagePort for a dedicated COOL, myNTU or explicitly opted-in Student Webmail login. The packaged sign-in scripts and academic reader contain no user data. The reader is restricted to the grade and ePortfolio routes at if190.aca.ntu.edu.tw and portal.aca.ntu.edu.tw. No Java object is exposed to JavaScript. The planner stores no passwords or sign-in tokens. On Android 9 and newer it uses a dedicated WebView data directory. The non-exported PlannerActivity is retained for upgrades from 1.0 so students can retrieve a backup from the original WebView storage.
 
 Calendar imports support up to 2 MB and 2,000 items. Weekly, daily and common monthly and annual repeats are expanded across the past year and next two years. Unsupported entries are reported at preview. The JSON backup limit is 16 MB. Time-zone identifiers use the device IANA database. The native UI shares the web edition’s sample courses, icons and covers. Only the legacy 1.0 recovery screen retains the old campus artwork. The included DM Sans TTF is the Latin variable-weight file from @fontsource-variable/dm-sans, decompressed with fontTools. Its license accompanies the font.
 
@@ -185,10 +187,10 @@ Use Node.js 24 with npm, JDK 21, Python 3.10+, Bash 4+, curl, zip, unzip, sha256
 ```sh
 npm ci
 npm run apk
-(cd release && sha256sum -c NTU-COOL.apk.sha256)
+(cd release && sha256sum -c NTU-One.apk.sha256)
 ```
 
-The initial build downloads Android JavaMail and Activation 1.6.7 and jsoup 1.18.3 from Maven Central and checks pinned SHA-256 digests. Their licenses and notices are included in Settings. You can prepopulate `NTU_MAIL_LIBS` with both mail JARs and put the verified parser in `android/build/records/jsoup-1.18.3.jar` for offline builds. The build checks signing, alignment, package identity, launch activity, API levels, permissions, archive integrity and offline resources. The resulting files are `release/NTU-COOL.apk` and `release/NTU-COOL.apk.sha256`.
+The initial build downloads Android JavaMail and Activation 1.6.7 and jsoup 1.18.3 from Maven Central and checks pinned SHA-256 digests. Their licenses and notices are included in Settings. You can prepopulate `NTU_MAIL_LIBS` with both mail JARs and put the verified parser in `android/build/records/jsoup-1.18.3.jar` for offline builds. The build checks signing, alignment, package identity, launch activity, API levels, permissions, archive integrity and offline resources. The resulting files are `release/NTU-One.apk` and `release/NTU-One.apk.sha256`.
 
 On the first build, the script creates a private signing identity under `android/signing/` or an explicit `NTU_SIGNING_DIR`. Both the key and its password file are required for future releases. Keep them private, back them up securely, and leave them out of source archives. A fresh source checkout generates a different signer. Android accepts in-place updates only when the application ID and signing identity match. Increase the version code in `AndroidManifest.xml` for new releases.
 
@@ -196,7 +198,7 @@ Run the bottom bar, course content, Webmail folder, myNTU, grade weights, grade 
 
 ```sh
 node android/check-assets.mjs
-adb install -r release/NTU-COOL.apk
+adb install -r release/NTU-One.apk
 adb shell am start -W -n app.ntucool.companion/.StudentActivity
 ```
 

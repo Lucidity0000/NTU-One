@@ -14,7 +14,9 @@ for value in ("package: name='app.ntucool.companion'", "sdkVersion:'26'",
               "targetSdkVersion:'36'", "launchable-activity: name='app.ntucool.companion.StudentActivity'"):
     assert value in badging, (value, badging[:1200])
 assert "application-debuggable" not in badging
-assert "versionCode='17'" in badging and "versionName='2.0.1'" in badging
+for locale in ("", "-zh"):
+    assert f"application-label{locale}:'NTU One'" in badging
+assert "versionCode='18'" in badging and "versionName='2.0.2'" in badging
 assert re.findall(r"uses-permission: name='([^']+)'", info("permissions")) == ["android.permission.INTERNET"]
 manifest = subprocess.check_output([aapt, "dump", "xmltree", apk, "AndroidManifest.xml"], text=True)
 assert re.search(r"android:usesCleartextTraffic\(.*?\)=\(type 0x12\)0x0\b", manifest)

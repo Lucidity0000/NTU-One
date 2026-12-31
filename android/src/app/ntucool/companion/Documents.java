@@ -206,7 +206,7 @@ final class Documents {
     private void save(boolean json) {
         a.closeSheet();
         if (json && a.demo) return;
-        String name = json ? "NTU-COOL-" + a.today() + ".json" : "NTU-COOL.ics";
+        String name = json ? "NTU-One-" + a.today() + ".json" : "NTU-One.ics";
         output = json ? a.board.json(true) : PlannerCalendar.export(a.board, a.zh);
         if (output == null
                 || (json && output.getBytes(StandardCharsets.UTF_8).length > Board.MAX_BYTES)) {

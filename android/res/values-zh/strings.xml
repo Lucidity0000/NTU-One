@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">NTU COOL 學習助手</string>
+    <string name="app_name">NTU One</string>
     <string name="missing_webview">無法開啟 1.0 版計畫。請更新 Android System WebView 或 Chrome 後重試。新版 Android 計畫不需要 WebView。</string>
     <string name="native_planner">返回 Android 版計畫</string>
     <string name="retry">重試</string>

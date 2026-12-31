@@ -19,11 +19,11 @@ deps="${NTU_MAIL_LIBS:-$PWD/android/build/mail}"
 mail="$deps/android-mail.jar"
 activation="$deps/android-activation.jar"
 work="$(mktemp -d "$PWD/android/build/compile-XXXXXXXX")"
-out="${APK_OUT:-$PWD/release/NTU-COOL.apk}"
+out="${APK_OUT:-$PWD/release/NTU-One.apk}"
 mkdir -p "$work"/{classes,dex,generated,assets}
 node_modules/.bin/tsc --noEmit
 node_modules/.bin/vite build --mode android --outDir "$work/assets/planner" --target chrome96
-NOTICES_DIR="$work/assets/planner" node scripts/notices.mjs
+APP_TITLE="NTU One" NOTICES_DIR="$work/assets/planner" node scripts/notices.mjs
 # The two Android artifacts contain the same EPL license and notices.
 {
   printf '\n\nJakarta Mail and Activation for Android 1.6.7 (EPL-2.0)\n'
@@ -66,7 +66,7 @@ if [[ ! -e "$key" && ! -e "$pass" ]]; then
   node -e "process.stdout.write(require('node:crypto').randomBytes(36).toString('hex')+'\\n')" > "$pass"
   keytool -genkeypair -alias planner -keyalg RSA -keysize 3072 -sigalg SHA256withRSA \
       -storetype PKCS12 -keystore "$key" -storepass:file "$pass" -validity 14000 \
-      -dname "CN=NTU COOL Companion, O=Independent Student Planner" -noprompt
+      -dname "CN=NTU One, O=Independent Student Planner" -noprompt
 fi
 if [[ ! -s "$key" || ! -s "$pass" ]]; then
   echo "The release signing directory is incomplete. Restore the original key and password." >&2

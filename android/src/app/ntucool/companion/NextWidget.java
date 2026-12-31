@@ -40,9 +40,9 @@ public final class NextWidget extends AppWidgetProvider {
                 a.note(
                         a.t(
                                 "Touch and hold a blank part of your home screen. Choose Widgets,"
-                                    + " then look for NTU COOL Companion and drag Next up to your"
+                                    + " then look for NTU One and drag Next up to your"
                                     + " home screen.",
-                                "長按主畫面空白處，選擇「小工具」，找到「NTU COOL 學習助手」，將「下一個待辦」拖曳到主畫面。")));
+                                "長按主畫面空白處，選擇「小工具」，找到「NTU One」，將「下一個待辦」拖曳到主畫面。")));
     }
 
     static String screen(Intent i) {

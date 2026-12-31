@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { extname } from 'node:path'
 
-const apk = process.argv[2] || 'release/NTU-COOL.apk'
+const apk = process.argv[2] || 'release/NTU-One.apk'
 const origin = 'https://appassets.androidplatform.net'
 const mime = {
   '.html': 'text/html',

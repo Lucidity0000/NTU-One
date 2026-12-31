@@ -220,7 +220,7 @@ final class Sections {
                                 "Saved on this device. Back up before uninstalling or switching"
                                         + " phones. Times use Asia/Taipei.",
                                 "資料儲存在此裝置，請在解除安裝或更換手機前先備份。時間以台北時區為準。")));
-        LinearLayout about = group(t("NTU COOL Companion", "NTU COOL 學習助手"));
+        LinearLayout about = group(a.getString(R.string.app_name));
         a.menu(about, "CircleHelp", t("Help and support", "使用說明與支援"), this::help);
         a.menu(about, "FileText", t("Open-source licenses", "開放原始碼授權"), this::licenses);
         if (a.demo)
@@ -242,9 +242,13 @@ final class Sections {
                                         a.workspace(true);
                                     }));
         a.space(a.main, 18);
-        a.add(
-                a.main,
-                a.note(t("Independent Android app · Version 1.7.0", "非官方 Android 版 · 1.7.0")));
+        String info = t("Independent Android app", "非官方 Android 版");
+        try {
+            info += " · " + a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName;
+        } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+            // The independent app notice remains visible if the version is unavailable.
+        }
+        a.add(a.main, a.note(info));
     }
 
     void help() {

@@ -444,9 +444,9 @@ final class PlannerCalendar {
                 new StringBuilder(
                         "BEGIN:VCALENDAR\r\n"
                             + "VERSION:2.0\r\n"
-                            + "PRODID:-//NTU COOL Companion//Student Planner//EN\r\n"
+                            + "PRODID:-//NTU One//Student Planner//EN\r\n"
                             + "CALSCALE:GREGORIAN\r\n"
-                            + "X-WR-CALNAME:NTU COOL\r\n");
+                            + "X-WR-CALNAME:NTU One\r\n");
         String stamp = LocalDateTime.now(ZoneOffset.UTC).format(BASIC) + "Z";
         for (String key : new String[] {"events", "tasks"})
             for (JSONObject item : board.tables.get(key).values()) {

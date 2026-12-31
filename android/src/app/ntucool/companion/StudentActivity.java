@@ -563,8 +563,8 @@ public final class StudentActivity extends Design {
         add(brand, picture("icon"), 32, 32);
         space(brand, 7);
         TextView word = text("", typeSize(19), 800, INK);
-        SpannableString title = new SpannableString("NTU COOL");
-        title.setSpan(new ForegroundColorSpan(BLUE), 4, 8, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        SpannableString title = new SpannableString(getString(R.string.app_name));
+        title.setSpan(new ForegroundColorSpan(BLUE), 4, title.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         word.setLetterSpacing(-0.04f);
         word.setText(title);
         fit(brand, word);
