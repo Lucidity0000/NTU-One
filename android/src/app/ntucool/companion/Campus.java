@@ -60,8 +60,16 @@ final class Campus {
         Intent request = CampusActivity.intent(a, url, a.zh, provider(), !portal);
         if (portal) {
             MyNtuOptions options = a.myNtu.options();
-            request.putExtra("portalZh", options.chinese(a.zh));
+            boolean language = options.chinese(a.zh);
+            request.putExtra("portalZh", language);
             request.putExtra("portalFavorites", options.ids());
+            String slot = a.sync.saved.portalSlot();
+            String entry = MyNtuSites.automaticEntry(url, language);
+            // Only a directory entry point can initiate a fresh login attempt.
+            if (!slot.isEmpty() && !entry.isEmpty()) {
+                request.putExtra("url", entry);
+                request.putExtra("portalSlot", slot);
+            }
         }
         a.startActivityForResult(
                 request, portal ? OPEN_MYNTU : CampusUrls.mail(url) ? OPEN_MAIL : OPEN_COOL);
@@ -284,7 +292,10 @@ final class Campus {
 
     void autoLogin() {
         LinearLayout p = a.sheet(t("Auto-login", "自動登入"));
-        a.add(p, a.title("NTU COOL", 17));
+        if (a.sync.saved.stored()) {
+            a.sync.saved.manage(p);
+            return;
+        }
         a.sync.option(p);
         if (!a.sync.exists()) {
             a.space(p, 8);
@@ -325,7 +336,7 @@ final class Campus {
                 list,
                 "LockKeyhole",
                 t("Auto-login", "自動登入"),
-                t("Manage COOL and native mail on this device", "管理此裝置上的 COOL 和原生信箱登入"),
+                t("One NTU login for COOL, Mail and myNTU", "共用帳密登入 COOL、信箱和 myNTU"),
                 this::autoLogin);
         a.menu(
                 list,
@@ -353,9 +364,9 @@ final class Campus {
                         ? t(
                                 "Remove the COOL copy on this phone, including any notes and"
                                     + " changes in that workspace. Back it up first if needed."
-                                    + " Remove both saved logins, sign out of mail and clear"
-                                    + " website data. Your personal planner stays on this device.",
-                                "將移除此手機上的 COOL 資料與該空間的筆記及變更，請先備份。也會刪除已儲存的 COOL 與信箱帳密、登出信箱並清除 App"
+                                    + " Remove saved logins, sign out of mail and clear website"
+                                    + " data. Your personal planner stays on this device.",
+                                "將移除此手機上的 COOL 資料與該空間的筆記及變更，請先備份。也會刪除已儲存的臺大及信箱帳密、登出信箱並清除 App"
                                         + " 網站資料，個人計畫保留。")
                         : t(
                                 "Remove your saved login, sign out of native mail and clear NTU"
@@ -390,6 +401,20 @@ final class Campus {
         else if (data != null && data.getBooleanExtra("cleared", false)) {
             a.sync.webCleared();
             a.render(true);
+        } else if (request == OPEN_MYNTU) {
+            if (data != null && data.getBooleanExtra("savedFailed", false)) {
+                a.sync.saved.disablePortal();
+                a.toast(
+                        t(
+                                "myNTU auto-login paused. Check Auto-login in Settings.",
+                                "已暫停 myNTU 自動登入，請查看「設定 → 自動登入」。"));
+            }
+            if (data != null && data.getBooleanExtra("portalSignIn", false))
+                open(MyNtuSites.signIn(a.myNtu.options().chinese(a.zh)));
+            else if (data != null) {
+                MyNtuSites.Site site = MyNtuSites.find(data.getStringExtra("portalSite"));
+                if (site != null) a.myNtu.visit(site);
+            }
         } else if (data != null) handoff(data);
         return true;
     }

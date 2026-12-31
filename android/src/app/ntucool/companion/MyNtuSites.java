@@ -8,6 +8,13 @@ import java.util.regex.Pattern;
 final class MyNtuSites {
     private MyNtuSites() {}
 
+    static final String LOGIN_ORIGIN = "https://web2.cc.ntu.edu.tw";
+
+    // The public redirect with a service identifier (p6.php) is never a password step.
+    static boolean credentialPage(String url) {
+        return (LOGIN_ORIGIN + "/p/s/login2/p1.php").equals(url);
+    }
+
     static final class Site {
         final String id, icon, en, zh, url;
         private final String english;
@@ -102,6 +109,22 @@ final class MyNtuSites {
 
     static String signIn(boolean chinese) {
         return CampusUrls.MYNTU + "login.aspx" + (chinese ? "" : "?lang=eng");
+    }
+
+    /** Only exact, user-selected entry points can start an opted-in attempt. */
+    static String automaticEntry(String url, boolean chinese) {
+        Site portal = find("portal");
+        if (CampusUrls.MYNTU.equals(url)
+                || portal.url(true).equals(url)
+                || portal.url(false).equals(url)) return signIn(chinese);
+        if (signIn(true).equals(url)
+                || signIn(false).equals(url)
+                || find("grades").url.equals(url)
+                || find("records").url.equals(url)
+                || find("leave").url.equals(url)) return url;
+        String portfolio = find("portfolio").url;
+        if (portfolio.equals(url) || (portfolio + "login").equals(url)) return portfolio + "login";
+        return "";
     }
 
     // The NTU ID form posts to web2, independently of COOL's ADFS login. Only these

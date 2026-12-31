@@ -94,14 +94,15 @@ final class MyNtu {
             }
             group(p, others);
         }
-        a.space(p, 15);
-        a.add(
-                p,
-                a.note(
-                        t(
-                                "Sign in on the NTU page if prompted. The app keeps saved COOL and"
-                                        + " Mail passwords separate.",
-                                "臺大可能要求你在 App 內登入。此處不會自動填入已儲存的 COOL 或信箱密碼。")));
+        a.space(p, 12);
+        a.menu(
+                a.add(p, a.card()),
+                "LockKeyhole",
+                t("NTU auto-login", "臺大自動登入"),
+                a.sync.saved.portalSlot().isEmpty()
+                        ? t("Use one NTU login", "使用同一組臺大帳密")
+                        : t("On for myNTU", "已啟用 myNTU 自動登入"),
+                a.campus::autoLogin);
     }
 
     private void group(LinearLayout parent, List<Site> sites) {
@@ -150,6 +151,14 @@ final class MyNtu {
                 t("Website language", "網站語言"),
                 languageLabel(selected.language),
                 this::languagePicker);
+        a.menu(
+                settings,
+                "LockKeyhole",
+                t("NTU auto-login", "臺大自動登入"),
+                a.sync.saved.portalSlot().isEmpty()
+                        ? t("Off for myNTU", "已停用 myNTU 自動登入")
+                        : t("On for myNTU", "已啟用 myNTU 自動登入"),
+                a.campus::autoLogin);
         a.space(p, 8);
         a.section(
                 p,

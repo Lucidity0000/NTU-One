@@ -41,10 +41,12 @@ with TemporaryDirectory() as temp:
         *dest.glob("*.java"), JAVA / "Board.java", JAVA / "PlannerCalendar.java", JAVA / "CampusUrls.java",
         JAVA / "MyNtuSites.java", JAVA / "MyNtuOptions.java", ROOT / "android/test/MyNtuOptionsTest.java",
         JAVA / "GradeStats.java", ROOT / "android/test/GradeStatsTest.java",
+        JAVA / "LoginAccess.java", ROOT / "android/test/LoginAccessTest.java",
         JAVA / "ForegroundLogin.java", ROOT / "android/test/ForegroundLoginTest.java",
         JAVA / "CoolApi.java", ROOT / "android/test/CoolApiTest.java",
         JAVA / "CoolRecords.java", ROOT / "android/test/CoolRecordsTest.java",
         ROOT / "android/test/PlannerTest.java", ROOT / "android/test/CampusTest.java")
+    run("java", "-classpath", dest, "app.ntucool.companion.LoginAccessTest")
     run("java", "-classpath", dest, "app.ntucool.companion.ForegroundLoginTest")
     run("java", "-classpath", dest, "app.ntucool.companion.CampusTest")
     run("java", "-classpath", dest, "app.ntucool.companion.MyNtuOptionsTest")

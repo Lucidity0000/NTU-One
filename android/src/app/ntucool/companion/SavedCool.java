@@ -1,6 +1,7 @@
 package app.ntucool.companion;
 
 import static app.ntucool.companion.Design.*;
+import static app.ntucool.companion.LoginAccess.*;
 
 import android.app.Dialog;
 import android.content.SharedPreferences;
@@ -8,6 +9,7 @@ import android.text.InputType;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -18,11 +20,10 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Explicit local storage for COOL. Only the launcher writes this record. */
+/** One device-local login with per-service opt-ins. The launcher is the only writer. */
 final class SavedCool {
     private static final ExecutorService STORAGE = Executors.newSingleThreadExecutor();
     private static volatile int generation;
-    private static final String SLOT = "slot", OWNER = "owner", PENDING = "pending";
     private final StudentActivity a;
     private final SharedPreferences prefs;
     private final CoolVault vault;
@@ -50,35 +51,105 @@ final class SavedCool {
         return prefs.getBoolean(PENDING, false);
     }
 
+    private LoginAccess access() {
+        return new LoginAccess(
+                prefs.getAll(),
+                a.sync.exists() ? owner() : "",
+                a.sync.enabled(),
+                a.campus.provider());
+    }
+
+    boolean stored() {
+        return access().stored();
+    }
+
     boolean available() {
-        String id = owner();
-        return !pending()
-                && !id.isEmpty()
-                && a.sync.enabled()
-                && a.sync.exists()
-                && id.equals(prefs.getString(OWNER, ""))
-                && !prefs.getString(SLOT, "").isEmpty();
+        return !slot().isEmpty();
     }
 
     String slot() {
-        return available() ? prefs.getString(SLOT, "") : "";
+        return access().cool;
     }
 
-    void verified(String account) {
-        if (!pending() && !available()) return;
+    String portalSlot() {
+        return access().portal;
+    }
+
+    String mailSlot(int provider) {
+        return access().mail(provider);
+    }
+
+    private boolean sharedMail() {
+        return !mailSlot(a.campus.provider()).isEmpty();
+    }
+
+    // No second saved copy. MailClient owns its own short-lived character buffer.
+    void restoreMail(int provider, java.util.function.Consumer<MailClient> done) {
+        final String chosen = mailSlot(provider);
+        final int job = generation;
+        STORAGE.execute(
+                () -> {
+                    MailClient client = null;
+                    if (!chosen.isEmpty()
+                            && job == generation
+                            && chosen.equals(mailSlot(provider))) {
+                        try (CoolVault.Login login = vault.restore(chosen)) {
+                            client = new MailClient(login.user, login.password, provider);
+                        } catch (Exception | LinkageError unavailable) {
+                            // The caller disables the failed service. Never log the exception or
+                            // account.
+                        }
+                    }
+                    MailClient result = client;
+                    a.runOnUiThread(
+                            () -> {
+                                if (job != generation
+                                        || chosen.isEmpty()
+                                        || !chosen.equals(mailSlot(provider))
+                                        || a.isDestroyed()
+                                        || a.isFinishing()) {
+                                    if (result != null) result.close();
+                                    done.accept(null);
+                                    return;
+                                }
+                                done.accept(result);
+                            });
+                });
+    }
+
+    void verified(String account, boolean submitted) {
+        boolean first = pending();
+        if (!first && !available()) return;
         if (account.equals(owner()) && a.sync.enabled()) {
             prefs.edit()
                     .putString(OWNER, account)
-                    .putBoolean(CHECKED, true)
+                    .putBoolean(CHECKED, submitted)
                     .remove(PENDING)
                     .apply();
+            if (first && sharedMail()) a.mailbox.sharedChanged();
         } else forget();
+    }
+
+    void disableMail() {
+        prefs.edit().remove(MAIL_PROVIDER).apply();
+        forgetIfUnused();
+    }
+
+    void disablePortal() {
+        prefs.edit().remove(MYNTU).apply();
+        forgetIfUnused();
+    }
+
+    void forgetIfUnused() {
+        if (stored() && !a.sync.enabled() && !sharedMail() && portalSlot().isEmpty()) forget();
     }
 
     void forget() {
         ++generation;
         saving = 0;
+        boolean mail = prefs.getInt(MAIL_PROVIDER, -1) >= 0 && !pending();
         prefs.edit().clear().apply();
+        if (mail && a.mailbox != null) a.mailbox.cancelShared();
         STORAGE.execute(
                 () -> {
                     if (!vault.forget())
@@ -87,9 +158,9 @@ final class SavedCool {
                                     if (!a.isDestroyed())
                                         a.toast(
                                                 t(
-                                                        "COOL auto-fill is off. Couldn’t confirm"
+                                                        "Auto-login is off. Couldn’t confirm"
                                                                 + " password removal.",
-                                                        "已停用 COOL 自動填入，但無法確認密碼是否已移除。"));
+                                                        "已停用自動登入，但無法確認密碼是否已移除。"));
                                 });
                 });
     }
@@ -100,31 +171,195 @@ final class SavedCool {
         secureSheet = null;
     }
 
-    void row(LinearLayout panel) {
-        if (available()) {
+    void setup() {
+        if (stored()) {
+            a.campus.autoLogin();
+        } else if (!pending() && saving == 0) entry();
+    }
+
+    void intro(LinearLayout p) {
+        a.add(p, a.button(t("Use one NTU login", "使用同一組臺大帳密"), true, this::setup));
+        a.space(p, 7);
+        a.add(
+                p,
+                a.text(
+                        t(
+                                "Save once for COOL, native Mail and myNTU. Choose which services"
+                                        + " to use.",
+                                "儲存一次帳密，即可選擇在 COOL、原生信箱和 myNTU 自動登入。"),
+                        13,
+                        520,
+                        MUTED));
+    }
+
+    private String replacement() {
+        return t(
+                "Using this NTU login for Mail replaces the current Mail login and clears the inbox"
+                        + " and drafts on this phone.",
+                "若使用這組臺大帳密登入信箱，將取代原本的信箱登入資訊，並清除本機收件匣與草稿。");
+    }
+
+    private void chooseMail(boolean all) {
+        Runnable enable =
+                () -> {
+                    int provider = a.campus.provider();
+                    if (!stored() || provider == 2) return;
+                    if (all) {
+                        a.sync.setEnabled(true);
+                        prefs.edit().putBoolean(MYNTU, true).apply();
+                    }
+                    if (!sharedMail()) {
+                        prefs.edit().putInt(MAIL_PROVIDER, provider).apply();
+                        a.mailbox.sharedChanged();
+                    }
+                    a.campus.autoLogin();
+                };
+        if (a.mailbox.hasIndependentLogin()) {
+            a.confirm(
+                    t("Replace Mail login?", "取代信箱登入資訊？"),
+                    replacement(),
+                    t("Use NTU login", "使用臺大帳密"),
+                    false,
+                    enable);
+        } else enable.run();
+    }
+
+    private void turnOffMail() {
+        disableMail();
+        a.mailbox.cancelShared();
+        updated();
+    }
+
+    private void updated() {
+        if (!stored()) {
+            a.closeSheet();
+            a.render(true);
+            a.toast(
+                    t(
+                            "Last service turned off. Saved NTU login removed.",
+                            "已關閉最後一項服務，並刪除儲存的臺大帳密。"));
+        } else a.campus.autoLogin();
+    }
+
+    void manage(LinearLayout p) {
+        a.add(p, a.title(t("One NTU login", "共用臺大帳密"), 18));
+        a.space(p, 7);
+        a.add(
+                p,
+                a.note(
+                        t(
+                                "Choose where to use your encrypted NTU login on this phone.",
+                                "此手機已加密儲存一組帳密。選擇要自動登入的服務。")));
+        if (!prefs.getBoolean(CHECKED, false)) {
+            a.space(p, 6);
             a.add(
-                    panel,
-                    a.note(
-                            prefs.getBoolean(CHECKED, false)
-                                    ? t(
-                                            "Your COOL login is saved on this phone.",
-                                            "已在這支手機儲存 COOL 登入資訊。")
-                                    : t(
-                                            "Saved on this phone. NTU will check this login when"
-                                                + " your session expires.",
-                                            "已儲存於本機，登入過期後才會透過臺大驗證帳密。")));
-            a.add(
-                    panel,
-                    a.linkButton(
-                            t("Forget COOL login", "刪除 COOL 帳密"),
-                            () -> {
-                                forget();
-                                a.closeSheet();
-                                a.toast(t("Saved COOL login removed", "已移除 COOL 登入資訊"));
-                            }));
-        } else {
-            a.add(panel, a.linkButton(t("Save COOL login", "儲存 COOL 帳密"), this::entry));
+                    p,
+                    a.text(
+                            t(
+                                    "COOL will check the saved details when its session expires.",
+                                    "COOL 登入過期後，校方才會驗證已儲存的帳密。"),
+                            13,
+                            520,
+                            MUTED));
         }
+        a.space(p, 13);
+        LinearLayout list = a.add(p, a.pad(a.card(), 8, 3));
+        int provider = a.campus.provider();
+        boolean mail = sharedMail(), portal = !portalSlot().isEmpty();
+        CheckBox cool = a.loginCheck(list, "NTU COOL", a.sync.enabled(), BLUE);
+        cool.setOnCheckedChangeListener(
+                (v, on) -> {
+                    a.sync.setEnabled(on);
+                    updated();
+                });
+        a.rule(list);
+        if (provider != 2) {
+            CheckBox inbox = a.loginCheck(list, t("Native Mail", "原生信箱"), mail, BLUE);
+            inbox.setOnCheckedChangeListener(
+                    (v, on) -> {
+                        if (on) chooseMail(false);
+                        else if (a.mailbox.hasSharedDraft()) {
+                            a.confirm(
+                                    t("Sign out of Mail?", "登出信箱？"),
+                                    t(
+                                            "The current draft will be lost. Other services keep"
+                                                + " their settings.",
+                                            "未寄出的草稿會遺失，其他服務不受影響。"),
+                                    t("Sign out", "登出"),
+                                    true,
+                                    this::turnOffMail);
+                        } else turnOffMail();
+                    });
+        } else {
+            a.menu(
+                    list,
+                    "Mail",
+                    t("Choose a mailbox", "選擇信箱"),
+                    t("Exchange requires separate sign-in.", "Exchange 需另外登入。"),
+                    a.campus::chooseAccount);
+        }
+        a.rule(list);
+        CheckBox site = a.loginCheck(list, "myNTU", portal, BLUE);
+        site.setOnCheckedChangeListener(
+                (v, on) -> {
+                    if (on) prefs.edit().putBoolean(MYNTU, true).apply();
+                    else disablePortal();
+                    updated();
+                });
+        if (provider != 2 && !(mail && portal && available())) {
+            a.space(p, 12);
+            a.add(p, a.button(t("Use for all three", "三項服務皆使用此帳密"), true, () -> chooseMail(true)))
+                    .setFilterTouchesWhenObscured(true);
+        }
+        a.space(p, 10);
+        a.add(
+                p,
+                a.text(
+                        t(
+                                "NTU may still ask for verification. Turning off every service"
+                                        + " removes the saved password. Open web sessions may stay"
+                                        + " signed in.",
+                                "校方仍可能要求額外驗證。關閉所有服務會刪除已儲存的密碼，已登入的網頁可能仍會保持登入狀態。"),
+                        13,
+                        500,
+                        MUTED));
+        if (!mail && a.mailbox.hasIndependentLogin()) {
+            a.space(p, 9);
+            a.mailbox.autoLoginRow(a.add(p, a.card()));
+        }
+        a.space(p, 12);
+        a.add(
+                p,
+                a.button(
+                        t("Done", "完成"),
+                        false,
+                        () -> {
+                            a.closeSheet();
+                            a.render(true);
+                        }));
+        a.add(
+                p,
+                a.linkButton(
+                        t("Forget NTU login", "刪除臺大帳密"),
+                        () -> {
+                            a.confirm(
+                                    t("Forget NTU login?", "刪除臺大帳密？"),
+                                    t(
+                                            "Remove the saved login from this phone and close any"
+                                                    + " mailbox using it, including drafts. Saved"
+                                                    + " courses and website sessions stay on this"
+                                                    + " device.",
+                                            "從此手機刪除已儲存的帳密，並關閉使用此登入的信箱及清除草稿。已儲存的課程及網頁登入狀態會保留。"),
+                                    t("Forget NTU login", "刪除臺大帳密"),
+                                    true,
+                                    () -> {
+                                        a.sync.setEnabled(false);
+                                        if (stored()) forget();
+                                        a.closeSheet();
+                                        a.render(true);
+                                        a.toast(t("Saved NTU login removed", "已刪除臺大帳密"));
+                                    });
+                        }));
     }
 
     private void protect(EditText e, boolean password) {
@@ -145,20 +380,35 @@ final class SavedCool {
     }
 
     private void entry() {
-        if (!a.sync.enabled()) return;
+        if (a.sync.busy()) {
+            a.toast(t("Wait for COOL to finish updating, then try again.", "請等待 COOL 更新完成後再試。"));
+            return;
+        }
         boolean signIn = !a.sync.exists() || a.sync.needsLogin();
-        LinearLayout p = a.sheet(t("Save COOL login", "儲存 COOL 帳密"));
+        LinearLayout p = a.sheet(t("One NTU login", "共用臺大帳密"));
         Dialog sheet = secureSheet = a.dialog;
         sheet.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         a.add(
                 p,
                 a.note(
                         t(
-                                "This independent app will encrypt your NTU ID and password on this"
-                                        + " phone. When COOL expires, it will try once on"
-                                        + " adfs.ntu.edu.tw. NTU may still ask for verification.",
-                                "此非官方 App 會在本機加密儲存臺大帳密。COOL 登入過期後，會在 adfs.ntu.edu.tw"
-                                        + " 嘗試登入一次。校方仍可能要求額外驗證。")));
+                                "This independent app encrypts your NTU ID and password on this"
+                                        + " phone. COOL signs in first. NTU may still ask for"
+                                        + " verification.",
+                                "此非官方 App 會在本機加密儲存臺大帳密，先登入 COOL。校方仍可能要求額外驗證。")));
+        if (!a.sync.exists()) {
+            a.space(p, 5);
+            a.add(
+                    p,
+                    a.text(
+                            t(
+                                    "Read-only sync saves your COOL profile, courses, tasks,"
+                                            + " grades, news and calendar here.",
+                                    "唯讀同步會在本機儲存 COOL 個人資料、課程、待辦、成績、公告及行事曆。"),
+                            13,
+                            510,
+                            MUTED));
+        }
         if (a.sync.exists()) {
             a.space(p, 10);
             a.add(
@@ -175,7 +425,7 @@ final class SavedCool {
                         a.note(
                                 t(
                                         "NTU will check these details the next time your session"
-                                            + " expires.",
+                                                + " expires.",
                                         "登入過期後，才會透過臺大驗證帳密。")));
         }
         a.space(p, 14);
@@ -198,17 +448,39 @@ final class SavedCool {
                     if (a.dialog == sheet) a.dialog = null;
                     if (secureSheet == sheet) secureSheet = null;
                 });
+        int provider = a.campus.provider();
+        boolean existing = a.mailbox.hasIndependentLogin();
+        a.add(p, a.text(t("Also sign in automatically", "一併自動登入"), 14, 690, INK));
+        CheckBox mail =
+                provider == 2 ? null : a.loginCheck(p, t("Native Mail", "原生信箱"), !existing, BLUE);
+        if (provider == 2)
+            a.add(p, a.note(t("Exchange requires separate sign-in.", "Exchange 需另外登入。")));
+        else if (existing) a.add(p, a.text(replacement(), 13, 550, 0xff875200));
+        else
+            a.add(
+                    p,
+                    a.pad(
+                            a.text(
+                                    t("Mailbox · ", "信箱類型 · ") + a.campus.kind(provider),
+                                    12,
+                                    520,
+                                    MUTED),
+                            37,
+                            0,
+                            0,
+                            0));
+        CheckBox portal = a.loginCheck(p, "myNTU", true, BLUE);
         a.add(
                 p,
                 a.text(
                         t(
-                                "Use only on a private phone. Anyone who can unlock it may access"
-                                        + " your courses.",
-                                "請僅在私人手機上使用。能解鎖手機的人也可能存取你的課程。"),
+                                "Use a private phone. Anyone who unlocks it can open these"
+                                        + " services.",
+                                "請使用私人手機，能解鎖手機的人也能開啟這些服務。"),
                         13,
                         560,
                         0xff875200));
-        a.space(p, 14);
+        a.space(p, 12);
         TextView save =
                 a.add(
                         p,
@@ -218,8 +490,9 @@ final class SavedCool {
                                         : t("Save on this phone", "儲存在此手機"),
                                 true,
                                 () -> {
-                                    if (a.dialog != sheet || !a.sync.enabled() || saving != 0)
-                                        return;
+                                    if (a.dialog != sheet
+                                            || saving != 0
+                                            || a.campus.provider() != provider) return;
                                     String name = user.getText().toString().trim();
                                     if (!name.matches("[a-zA-Z0-9][a-zA-Z0-9_.-]{0,23}")) {
                                         user.setError(
@@ -242,7 +515,13 @@ final class SavedCool {
                                     pass.getText().getChars(0, password.length, password, 0);
                                     pass.getText().clear();
                                     user.getText().clear();
-                                    save(name, password, signIn);
+                                    a.sync.setEnabled(true);
+                                    save(
+                                            name,
+                                            password,
+                                            signIn,
+                                            mail != null && mail.isChecked() ? provider : -1,
+                                            portal.isChecked());
                                 }));
         save.setFilterTouchesWhenObscured(true);
         pass.setOnEditorActionListener(
@@ -251,7 +530,7 @@ final class SavedCool {
         a.add(p, a.linkButton(t("Cancel", "取消"), a::closeSheet));
     }
 
-    private void save(String user, char[] password, boolean signIn) {
+    private void save(String user, char[] password, boolean signIn, int mail, boolean portal) {
         String slot = UUID.randomUUID().toString();
         String id = owner();
         int job = saving = ++generation;
@@ -308,13 +587,15 @@ final class SavedCool {
                                         .putString(SLOT, slot)
                                         .putString(OWNER, id)
                                         .putBoolean(PENDING, signIn)
+                                        .putInt(MAIL_PROVIDER, mail)
+                                        .putBoolean(MYNTU, portal)
                                         .apply();
                                 if (signIn) a.sync.login(slot);
-                                else
-                                    a.toast(
-                                            t(
-                                                    "Login saved for the next time COOL expires.",
-                                                    "已儲存帳密，將於 COOL 登入過期時使用。"));
+                                else {
+                                    if (sharedMail()) a.mailbox.sharedChanged();
+                                    a.render(true);
+                                    a.toast(t("NTU login saved on this phone.", "已在本機儲存臺大帳密。"));
+                                }
                             });
                 });
     }

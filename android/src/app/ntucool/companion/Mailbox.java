@@ -37,6 +37,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 import javax.mail.AuthenticationFailedException;
 
@@ -45,8 +46,11 @@ final class Mailbox {
     private final StudentActivity a;
     private final SavedMail saved;
     private CheckBox remember;
-    private boolean foreground, attempted, rememberOnSuccess;
-    private int attempt;
+    private boolean attempted, rememberOnSuccess;
+    private volatile boolean foreground, shown;
+    private volatile int attempt;
+    // Shared login is an opt-in reference. Never copy it into the standalone Mail vault.
+    private String sharedSlot = "", rejectedSlot = "", draftOwner = "";
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final List<MailClient.Letter> letters = new ArrayList<>();
     private final Set<String> opened = new HashSet<>();
@@ -91,8 +95,10 @@ final class Mailbox {
     }
 
     void privacy(boolean shown) {
+        this.shown = shown;
         if (shown) a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         else {
+            if (!draftOwner.isEmpty()) clearDraft();
             if (signedIn && a.getCurrentFocus() instanceof EditText)
                 dismissKeyboard(a.getCurrentFocus());
             clearFields();
@@ -148,12 +154,47 @@ final class Mailbox {
     }
 
     void signOut() {
+        if (shared()) a.sync.saved.disableMail();
+        else forget();
+        release();
+        attempted = true;
+    }
+
+    boolean hasIndependentLogin() {
+        return saved.enabled(0)
+                || saved.enabled(1)
+                || saved.saving()
+                || (sharedSlot.isEmpty() && (connection != null || busy));
+    }
+
+    boolean hasSharedDraft() {
+        return shared() && draft();
+    }
+
+    /** Called only after explicit consent to replace any independent Mail login. */
+    void sharedChanged() {
+        if (configuredSlot(a.campus.provider()).isEmpty()) return;
         forget();
         release();
+        attempted = false;
+        if (visible()) a.render(false);
+    }
+
+    /** The caller already revoked Mail access. Leave the separate Mail vault alone. */
+    void cancelShared() {
+        if (sharedSlot.isEmpty()) return;
+        release();
+        attempted = true;
+        if (visible()) a.render(false);
     }
 
     private void release() {
+        release(false);
+    }
+
+    private void release(boolean keepDraft) {
         ++attempt;
+        sharedSlot = "";
         rememberOnSuccess = false;
         pausedAt = 0;
         a.shell.removeCallbacks(expire);
@@ -161,6 +202,8 @@ final class Mailbox {
             confirmation.dismiss();
             confirmation = null;
         }
+        if (keepDraft && connection != null && draft()) draftOwner = connection.address;
+        else clearDraft();
         if (connection != null) connection.close();
         connection = null;
         signedIn = false;
@@ -168,7 +211,6 @@ final class Mailbox {
         current = null;
         total = inboxY = 0;
         message = body = filter = operation = "";
-        clearDraft();
         letters.clear();
         opened.clear();
         clearFields();
@@ -182,7 +224,7 @@ final class Mailbox {
     }
 
     private void clearDraft() {
-        draftTo = draftSubject = draftBody = parent = replyKey = "";
+        draftTo = draftSubject = draftBody = parent = replyKey = draftOwner = "";
         uncertain = false;
     }
 
@@ -214,7 +256,15 @@ final class Mailbox {
     }
 
     boolean autoLogin() {
-        return saved.enabled(a.campus.provider()) || saved.saving();
+        return shared() || saved.enabled(a.campus.provider()) || saved.saving();
+    }
+
+    private String configuredSlot(int provider) {
+        return provider == 0 || provider == 1 ? a.sync.saved.mailSlot(provider) : "";
+    }
+
+    private boolean shared() {
+        return !sharedSlot.isEmpty() || !configuredSlot(a.campus.provider()).isEmpty();
     }
 
     private void forget() {
@@ -230,6 +280,7 @@ final class Mailbox {
     }
 
     private void rememberVerified() {
+        if (shared() || connection == null || !signedIn) return;
         MailClient verified = connection;
         saved.remember(
                 verified,
@@ -261,6 +312,15 @@ final class Mailbox {
                     "Exchange",
                     t("NTU manages sign-in on the university page.", "登入狀態由臺大網頁管理。"),
                     this::web);
+        } else if (shared()) {
+            a.menu(
+                    list,
+                    "LockKeyhole",
+                    t("Turn off shared login for Mail", "停用信箱共用登入"),
+                    t(
+                            "Sign out of Mail only. Other services keep their settings.",
+                            "只登出信箱，其他服務不受影響。"),
+                    this::turnOff);
         } else if (autoLogin()) {
             a.menu(
                     list,
@@ -294,56 +354,114 @@ final class Mailbox {
     }
 
     private void turnOff() {
+        if (hasSharedDraft()) {
+            a.confirm(
+                    t("Sign out of Mail?", "登出信箱？"),
+                    t(
+                            "Your draft will be lost. Other services keep their settings.",
+                            "未寄出的草稿會遺失。其他服務不受影響。"),
+                    t("Sign out", "登出"),
+                    true,
+                    this::disable);
+        } else disable();
+    }
+
+    private void disable() {
         a.closeSheet();
-        if (signedIn) forget();
+        if (signedIn && !shared()) forget();
         else signOut();
         a.render(true);
         a.toast(t("Mail auto-login is off", "已關閉信箱自動登入"));
     }
 
-    // A failed or canceled attempt can only be retried explicitly. Merely drawing the
-    // screen again (including rotating the phone) must never retry a rejected password.
+    // All slot and provider reads are local. Repeat the check on the worker just before I/O.
+    private boolean authorized(int request, int provider, String slot) {
+        return request == attempt
+                && provider == a.campus.provider()
+                && slot.equals(configuredSlot(provider));
+    }
+
+    private static boolean matches(MailClient client, int provider) {
+        return client != null
+                && (provider == 0 && MailClient.STUDENTS.equals(client.server)
+                        || provider == 1 && MailClient.OTHERS.equals(client.server));
+    }
+
+    // Re-rendering (including on rotation) must never retry a rejected password.
     private boolean reconnect() {
-        int provider = a.campus.provider();
         if (!foreground
                 || !visible()
                 || attempted
                 || connection != null
                 || busy
-                || a.dialog != null
-                || !saved.enabled(provider)) return false;
+                || a.dialog != null) return false;
+        int provider = a.campus.provider();
+        String slot = configuredSlot(provider);
+        if (slot.isEmpty() && !saved.enabled(provider)) return false;
         attempted = true;
+        if (!slot.isEmpty() && slot.equals(rejectedSlot)) {
+            a.sync.saved.disableMail();
+            message = rejected();
+            return false;
+        }
         final int request = ++attempt;
+        sharedSlot = slot;
         busy = true;
         operation = t("Signing in to Mail…", "正在登入信箱…");
         message = "";
         clearFields();
-        saved.restore(
-                provider,
+        Consumer<MailClient> done =
                 restored -> {
                     if (request != attempt || a.isDestroyed() || a.isFinishing()) {
                         if (restored != null) restored.close();
                         return;
                     }
                     busy = false;
-                    if (!foreground || !visible() || a.campus.provider() != provider) {
+                    if (!authorized(request, provider, slot)
+                            || (slot.isEmpty() && !saved.enabled(provider))) {
                         if (restored != null) restored.close();
-                        attempted = false;
+                        release();
+                        update(false);
                         return;
                     }
-                    if (restored == null) {
-                        forget();
+                    if (!foreground || !visible() || a.dialog != null) {
+                        if (restored != null) restored.close();
+                        release();
+                        attempted = false;
+                        if (visible()) a.render(false);
+                        return;
+                    }
+                    if (!matches(restored, provider)) {
+                        if (restored != null) restored.close();
+                        if (slot.isEmpty()) forget();
+                        else a.sync.saved.disableMail();
+                        release();
                         message =
                                 t(
-                                        "Couldn’t unlock the saved login. Please sign in again.",
-                                        "無法解鎖已儲存的登入資訊，請重新登入。");
+                                        "Couldn’t unlock the saved login. Please sign in to Mail"
+                                            + " again.",
+                                        "無法解鎖已儲存的登入資訊，請重新登入信箱。");
                         update(false);
                         return;
                     }
                     connection = restored;
                     refresh(false);
-                });
+                };
+        if (slot.isEmpty()) saved.restore(provider, done);
+        else a.sync.saved.restoreMail(provider, done);
         return true;
+    }
+
+    private String rejected() {
+        return draftOwner.isEmpty()
+                ? t(
+                        "NTU couldn’t verify this mailbox. Shared login is off for Mail. Check the"
+                            + " mailbox type or sign in to Mail separately.",
+                        "臺大無法驗證信箱，已停用信箱共用登入。請確認信箱類型，或單獨登入信箱。")
+                : t(
+                        "NTU rejected this login. Shared login is off for Mail. Sign in to the same"
+                            + " mailbox before leaving this tab to recover your draft.",
+                        "臺大無法驗證帳密，已停用信箱共用登入。離開此頁籤前重新登入同一信箱，即可取回草稿。");
     }
 
     void draw() {
@@ -421,7 +539,12 @@ final class Mailbox {
                             12,
                             0));
         } else if (autoLogin()) {
-            a.add(area, a.note(t("Auto-login is on for this mailbox.", "這個信箱已啟用自動登入。")));
+            a.add(
+                    area,
+                    a.note(
+                            shared()
+                                    ? t("Mail uses your saved NTU login.", "信箱使用已儲存的臺大帳密。")
+                                    : t("Auto-login is on for this mailbox.", "這個信箱已啟用自動登入。")));
             a.space(area, 12);
             a.add(
                     area,
@@ -520,6 +643,33 @@ final class Mailbox {
         }
         signInZh = a.zh;
         signIn = a.add(area, a.column());
+        TextView unified =
+                a.add(
+                        signIn,
+                        a.linkButton(
+                                t("Use one NTU login", "使用同一組臺大帳密"),
+                                () -> {
+                                    if (signIn == null
+                                            || busy
+                                            || !visible()
+                                            || provider != a.campus.provider()) return;
+                                    password.getText().clear();
+                                    username.getText().clear();
+                                    remember.setChecked(false);
+                                    dismissKeyboard(signIn);
+                                    a.sync.saved.setup();
+                                }));
+        unified.setFilterTouchesWhenObscured(true);
+        a.add(
+                signIn,
+                a.text(
+                        t(
+                                "For COOL, myNTU and Mail. Or sign in to Mail only below.",
+                                "適用於 COOL、myNTU 和信箱。也可以在下方單獨登入信箱。"),
+                        12.5f,
+                        490,
+                        MUTED));
+        a.space(signIn, 13);
         username =
                 a.field(
                         signIn,
@@ -582,7 +732,7 @@ final class Mailbox {
 
     private void connect() {
         int provider = a.campus.provider();
-        if (!visible() || busy || signIn == null || provider == 2) return;
+        if (!visible() || busy || signIn == null || provider == 2 || shared()) return;
         String name = MailClient.userName(username.getText().toString());
         if (name.isEmpty()) {
             username.requestFocus();
@@ -648,6 +798,17 @@ final class Mailbox {
         perform(t("Sending…", "正在寄送…"), false, null, true, task);
     }
 
+    // A sign-out, provider change or new opt-in invalidates both queued work and late results.
+    private boolean isCurrent(MailClient using, int request, int provider, String slot) {
+        if (request != attempt || using != connection || a.isDestroyed() || a.isFinishing())
+            return false;
+        if (authorized(request, provider, slot) && matches(using, provider)) return true;
+        release();
+        attempted = true;
+        update(false);
+        return false;
+    }
+
     private void perform(
             String label,
             boolean preserve,
@@ -656,6 +817,10 @@ final class Mailbox {
             Action task) {
         if (connection == null || busy) return;
         final MailClient using = connection;
+        final int request = attempt, provider = a.campus.provider();
+        final String slot = sharedSlot;
+        if (!isCurrent(using, request, provider, slot)) return;
+        final boolean unlocking = !slot.isEmpty() && !signedIn;
         if (visible() && a.getCurrentFocus() instanceof EditText)
             dismissKeyboard(a.getCurrentFocus());
         busy = true;
@@ -664,11 +829,22 @@ final class Mailbox {
         update(preserve);
         io.execute(
                 () -> {
+                    if (!authorized(request, provider, slot)
+                            || (unlocking && (!foreground || !shown))) {
+                        a.runOnUiThread(
+                                () -> {
+                                    if (!isCurrent(using, request, provider, slot)) return;
+                                    release();
+                                    attempted = false;
+                                    update(false);
+                                });
+                        return;
+                    }
                     try {
                         Runnable apply = task.run(using);
                         a.runOnUiThread(
                                 () -> {
-                                    if (using != connection || a.isDestroyed()) return;
+                                    if (!isCurrent(using, request, provider, slot)) return;
                                     busy = false;
                                     if (reading != null && reading != current) {
                                         update(true);
@@ -680,22 +856,31 @@ final class Mailbox {
                     } catch (Exception | LinkageError failure) {
                         a.runOnUiThread(
                                 () -> {
-                                    if (using != connection || a.isDestroyed()) return;
+                                    if (!isCurrent(using, request, provider, slot)) return;
                                     busy = false;
+                                    boolean rejected =
+                                            failure instanceof AuthenticationFailedException;
+                                    if (rejected && !sending && !slot.isEmpty()) {
+                                        rejectedSlot = slot;
+                                        a.sync.saved.disableMail();
+                                        release(foreground && visible());
+                                        attempted = true;
+                                        message = rejected();
+                                        update(false);
+                                        return;
+                                    }
                                     if (reading != null && reading != current) {
                                         update(true);
                                         return;
                                     }
-                                    boolean rejected =
-                                            failure instanceof AuthenticationFailedException;
                                     if (rejected && !sending && autoLogin()) forget();
                                     if (!signedIn) release();
                                     message =
                                             rejected && sending
                                                     ? t(
                                                             "NTU couldn’t authorize sending. Your"
-                                                                + " draft is here. Try official"
-                                                                + " Webmail.",
+                                                                    + " draft is here. Try official"
+                                                                    + " Webmail.",
                                                             "臺大無法授權寄信，草稿已保留。請改用校方網頁信箱。")
                                                     : problem(failure);
                                     if (failure instanceof MailClient.SendUncertain)
@@ -742,6 +927,10 @@ final class Mailbox {
                 c -> {
                     MailClient.Batch batch = c.recent(before);
                     return () -> {
+                        // A draft protected after POP rejection is accessible only once the same
+                        // address signs back in on this tab. Never reveal it to another mailbox.
+                        if (!draftOwner.isEmpty() && !draftOwner.equals(c.address)) clearDraft();
+                        draftOwner = "";
                         signedIn = true;
                         if (rememberOnSuccess) {
                             rememberOnSuccess = false;
@@ -963,11 +1152,17 @@ final class Mailbox {
                 () ->
                         a.confirm(
                                 t("Sign out?", "登出？"),
-                                t(
-                                        "Remove your saved mail login and clear the inbox and"
-                                                + " drafts on this phone. Webmail stays signed in"
-                                                + " separately.",
-                                        "移除此手機儲存的信箱帳密、收件匣和草稿。網頁信箱仍會保持登入。"),
+                                shared()
+                                        ? t(
+                                                "Turn off shared login for Mail and clear this"
+                                                    + " inbox and drafts. Other services keep their"
+                                                    + " settings.",
+                                                "停用信箱共用登入，並清除此手機的收件匣與草稿。其他服務的設定不變。")
+                                        : t(
+                                                "Remove your saved mail login and clear the inbox"
+                                                    + " and drafts on this phone. Webmail stays"
+                                                    + " signed in separately.",
+                                                "移除此手機儲存的信箱帳密、收件匣和草稿。網頁信箱仍會保持登入。"),
                                 t("Sign out", "登出"),
                                 true,
                                 () -> {

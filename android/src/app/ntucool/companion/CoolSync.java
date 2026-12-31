@@ -67,12 +67,12 @@ final class CoolSync {
         return a.prefs.getBoolean(NEEDS_LOGIN, false);
     }
 
-    private void setEnabled(boolean on) {
+    void setEnabled(boolean on) {
         android.content.SharedPreferences.Editor edit = a.prefs.edit().putBoolean(AUTO, on);
         if (on) edit.remove(NEEDS_LOGIN);
         edit.apply();
         if (!on) {
-            saved.forget();
+            saved.forgetIfUnused();
             if (automatic && running) cancel();
         }
         if (on) visit.request();
@@ -80,24 +80,20 @@ final class CoolSync {
     }
 
     void option(LinearLayout panel) {
-        CheckBox box = a.loginCheck(panel, t("Auto-login to COOL", "自動登入 COOL"), enabled(), BLUE);
-        a.add(
-                panel,
-                a.note(
-                        t(
-                                "Refresh courses when you open the app. Saving a password is"
-                                    + " optional. Turning this off removes the saved COOL login.",
-                                "開啟 App 時自動更新課程。可另選儲存密碼，關閉此功能會刪除已儲存的 COOL 帳密。")));
-        LinearLayout controls = a.add(panel, a.column());
-        saved.row(controls);
-        controls.setVisibility(enabled() ? View.VISIBLE : View.GONE);
-        box.setOnCheckedChangeListener(
-                (v, checked) -> {
-                    setEnabled(checked);
-                    controls.removeAllViews();
-                    if (checked) saved.row(controls);
-                    controls.setVisibility(checked ? View.VISIBLE : View.GONE);
-                });
+        if (saved.stored()) {
+            a.menu(
+                    a.add(panel, a.card()),
+                    "LockKeyhole",
+                    t("Manage NTU login", "管理臺大帳密"),
+                    t("COOL, native Mail and myNTU", "COOL、原生信箱及 myNTU"),
+                    a.campus::autoLogin);
+            return;
+        }
+        saved.intro(panel);
+        a.space(panel, 10);
+        CheckBox box =
+                a.loginCheck(panel, t("Refresh COOL on startup", "啟動時更新 COOL"), enabled(), BLUE);
+        box.setOnCheckedChangeListener((v, checked) -> setEnabled(checked));
     }
 
     void resume() {
@@ -224,9 +220,9 @@ final class CoolSync {
                 p,
                 a.note(
                         t(
-                                "Sign in through NTU inside the app. Choose Save COOL login below"
-                                        + " if you want this phone to sign you back in.",
-                                "在 App 內透過臺大登入。若要在過期後自動登入，請勾選自動登入並選擇「儲存 COOL 帳密」。")));
+                                "Sign in once on this phone or use NTU’s sign-in page for this"
+                                        + " session.",
+                                "可在本機儲存共用帳密，或僅透過臺大網頁登入本次工作階段。")));
         a.space(p, 13);
         LinearLayout panel = a.add(p, a.pad(a.round(a.column(), LIGHT, 14, 0), 16, 15));
         LinearLayout row = a.add(panel, a.row());
@@ -242,10 +238,10 @@ final class CoolSync {
                                     + " announcements on this device. Your personal planner stays"
                                     + " separate. Clear sign-ins to remove this copy.",
                                 "將姓名、課程、作業、分數、行事曆與公告載入本機，與個人計畫分開。清除登入紀錄即可移除這份資料。")));
-        a.space(p, 8);
-        option(p);
-        a.space(p, 17);
-        a.add(p, a.button(t("Continue with NTU ID", "使用臺大帳號繼續"), true, this::login));
+        a.space(p, 16);
+        saved.intro(p);
+        a.space(p, 14);
+        a.add(p, a.button(t("Continue with NTU ID", "使用臺大帳號繼續"), false, this::login));
         a.space(p, 6);
         a.add(
                 p,
@@ -273,13 +269,17 @@ final class CoolSync {
                 code == Activity.RESULT_OK && data != null && data.getBooleanExtra("ready", false);
         boolean used = data != null && data.getBooleanExtra("usedSaved", false);
         boolean failed = data != null && data.getBooleanExtra("savedFailed", false);
-        if (failed || (used && !ready) || (saved.pending() && (!used || !ready))) {
-            saved.forget();
+        // A still-active university SSO session can take us straight to the dashboard.
+        // A skipped password form never counts as verifying the password.
+        boolean skipped = ready && data.getBooleanExtra("existingSession", false);
+        if (failed || (saved.pending() && (!ready || (!used && !skipped)))) {
+            if (saved.pending()) saved.forget();
+            else if (failed) setEnabled(false);
             if (ready || used || failed)
                 a.toast(
                         t(
-                                "COOL login wasn’t saved. You can set it up again in Settings.",
-                                "未保留 COOL 帳密，可在設定中重新儲存。"));
+                                "COOL auto-login paused. Check your login in Settings.",
+                                "已暫停 COOL 自動登入，請到設定確認帳密。"));
         }
         usedSavedLogin = ready && used && !failed;
         if (code != Activity.RESULT_OK) error("engine");
@@ -394,7 +394,8 @@ final class CoolSync {
                                             .putBoolean("demo", false)
                                             .putString(SCHOOL, data)
                                             .apply();
-                                    if (afterLogin && usedSavedLogin) saved.verified(id);
+                                    if (afterLogin && (usedSavedLogin || saved.pending()))
+                                        saved.verified(id, usedSavedLogin);
                                     a.board = next;
                                     a.connected = true;
                                     a.demo = false;
@@ -402,7 +403,11 @@ final class CoolSync {
                                     NextWidget.changed(a);
                                     if (first) {
                                         a.resetTabs();
-                                        a.go(HOME);
+                                        boolean inbox =
+                                                MAIL.equals(a.page)
+                                                        && !saved.mailSlot(a.campus.provider())
+                                                                .isEmpty();
+                                        a.go(inbox ? MAIL : HOME);
                                     } else a.render(true);
                                     if (!auto)
                                         a.toast(
@@ -497,7 +502,8 @@ final class CoolSync {
     }
 
     void webCleared() {
-        saved.forget();
+        saved.disablePortal();
+        setEnabled(false);
         cancel();
         lastFailure = "";
         a.prefs.edit().remove(AUTO).putBoolean(NEEDS_LOGIN, exists()).apply();

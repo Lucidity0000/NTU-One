@@ -112,6 +112,15 @@ public final class CampusActivity extends Design {
         portal = CampusUrls.myNtu(url);
         if (portal || loginOnly) {
             portalZh = getIntent().getBooleanExtra("portalZh", zh);
+            // Scope the second password adapter to a native, allowlisted myNTU launch.
+            // An activity recreation, general browsing or submitting a form cannot re-arm it.
+            if (portal
+                    && state == null
+                    && !loginOnly
+                    && url.equals(MyNtuSites.automaticEntry(url, portalZh))) {
+                String slot = getIntent().getStringExtra("portalSlot");
+                if (slot != null && !slot.isEmpty()) automatic = new CoolSignIn(this, slot, true);
+            }
             handoff = false;
             current = portal ? MYNTU : COOL;
             pages[current] = new Page(url);
@@ -474,8 +483,9 @@ public final class CampusActivity extends Design {
 
     private void complete(Intent result) {
         if (automatic != null) {
-            automatic.stop();
             if (result == null) result = new Intent();
+            result.putExtra("existingSession", automatic.existingSession());
+            automatic.stop();
             result.putExtra("usedSaved", automatic.used());
             result.putExtra("savedFailed", automatic.failed());
         }
@@ -663,7 +673,7 @@ public final class CampusActivity extends Design {
     }
 
     boolean canSignIn(WebView view) {
-        return loginOnly
+        return (loginOnly || portal)
                 && !paused
                 && active(view)
                 && page().committed
@@ -789,6 +799,16 @@ public final class CampusActivity extends Design {
         menu(list, icon, name, () -> navigate(url));
     }
 
+    // Only a native service tap can request another myNTU destination with the current
+    // settings. Never forward a URL or a redirect supplied by a webpage to the planner.
+    private void portalLink(LinearLayout list, String icon, MyNtuSites.Site site) {
+        menu(
+                list,
+                icon,
+                site.label(zh),
+                () -> complete(new Intent().putExtra("portalSite", site.id)));
+    }
+
     private void shortcuts() {
         boolean mail = current == MAIL;
         LinearLayout inner = sheet(portal ? "myNTU" : mail ? "NTU Webmail" : "NTU COOL");
@@ -797,11 +817,9 @@ public final class CampusActivity extends Design {
             MyNtuOptions picks =
                     new MyNtuOptions(
                             getIntent().getStringExtra("portalFavorites"), null, null, true);
-            shortcut(links, "University", t("Open myNTU", "開啟 myNTU"), root());
-            for (MyNtuSites.Site site : picks.favorites)
-                shortcut(links, "Star", site.label(zh), site.url(portalZh));
-            for (MyNtuSites.Site site : picks.others())
-                shortcut(links, site.icon, site.label(zh), site.url(portalZh));
+            portalLink(links, "University", MyNtuSites.find("portal"));
+            for (MyNtuSites.Site site : picks.favorites) portalLink(links, "Star", site);
+            for (MyNtuSites.Site site : picks.others()) portalLink(links, site.icon, site);
         } else if (mail) {
             shortcut(links, "Mail", t("Student Webmail", "學號信箱"), CampusUrls.STUDENT);
             shortcut(links, "User", t("Hospital staff & alumni", "醫院員工與非學號校友"), CampusUrls.OTHER);
@@ -854,12 +872,14 @@ public final class CampusActivity extends Design {
             }
         }
         menu(links, "PanelsTopLeft", t("Shortcuts", "常用功能"), this::shortcuts);
-        if (portal || current == COOL)
-            shortcut(
+        if (portal)
+            menu(
                     links,
                     "LogIn",
                     t("Sign in with NTU ID", "使用臺大帳號登入"),
-                    portal ? MyNtuSites.signIn(portalZh) : CampusUrls.SSO);
+                    () -> complete(new Intent().putExtra("portalSignIn", true)));
+        else if (current == COOL)
+            shortcut(links, "LogIn", t("Sign in with NTU ID", "使用臺大帳號登入"), CampusUrls.SSO);
         if (handoff)
             menu(
                     links,
@@ -874,11 +894,10 @@ public final class CampusActivity extends Design {
                         confirm(
                                 t("Clear web sign-ins?", "清除網頁登入紀錄？"),
                                 t(
-                                        "Close NTU pages, clear web sessions and turn off COOL"
-                                            + " auto-login. This removes your saved COOL login."
-                                            + " Native mail and saved courses stay on this device.",
-                                        "關閉臺大網頁，停用 COOL 自動登入，清除網頁登入紀錄及已儲存的 COOL"
-                                                + " 帳密。原生信箱與已儲存的課程會保留。"),
+                                        "Close NTU pages and disable COOL and myNTU auto-login."
+                                            + " Saved courses and native Mail stay on this phone. A"
+                                            + " login used by Mail stays saved.",
+                                        "清除網頁登入紀錄，停用 COOL 與 myNTU 自動登入。保留已儲存的課程、原生信箱及信箱使用的帳密。"),
                                 t("Clear web sign-ins", "清除網頁登入紀錄"),
                                 true,
                                 this::clearSessions));

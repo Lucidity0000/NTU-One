@@ -21,7 +21,8 @@ import java.util.concurrent.Executors;
  * callable Android object in the page.
  */
 final class CoolSignIn {
-    private static final Uri ORIGIN = Uri.parse("https://adfs.ntu.edu.tw");
+    private final Uri origin;
+    private final boolean portal;
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final CampusActivity a;
@@ -32,8 +33,22 @@ final class CoolSignIn {
     private boolean attempted, stopped, opening, sent, navigated, failed;
 
     CoolSignIn(CampusActivity activity, String slot) {
+        this(activity, slot, false);
+    }
+
+    CoolSignIn(CampusActivity activity, String slot, boolean portal) {
         this.a = activity;
         this.slot = slot;
+        this.portal = portal;
+        origin = Uri.parse(portal ? MyNtuSites.LOGIN_ORIGIN : "https://adfs.ntu.edu.tw");
+    }
+
+    private boolean accepts(String page) {
+        return portal ? MyNtuSites.credentialPage(page) : CampusUrls.credentialPage(page);
+    }
+
+    boolean existingSession() {
+        return !portal && !attempted && !stopped && waitingForFocus == null;
     }
 
     boolean used() {
@@ -69,7 +84,7 @@ final class CoolSignIn {
                 && a.canSignIn(view)
                 && page.equals(view.getUrl())
                 && view.getCertificate() != null
-                && CampusUrls.credentialPage(page);
+                && accepts(page);
     }
 
     void focus(WebView view) {
@@ -78,25 +93,40 @@ final class CoolSignIn {
     }
 
     void finished(WebView view, String page) {
-        if (sent && navigated && !failed && "adfs.ntu.edu.tw".equals(CampusUrls.host(page))) {
+        if (sent
+                && navigated
+                && !failed
+                && (portal
+                        ? MyNtuSites.credentialPage(page)
+                        : "adfs.ntu.edu.tw".equals(CampusUrls.host(page)))) {
             // A second password page after submission must never trigger another attempt.
             // Ask only whether it exists. Never read the student's input.
-            view.evaluateJavascript(
-                    "location.origin==='https://adfs.ntu.edu.tw'&&!!document.querySelector('form#MainForm"
-                        + " input#ContentPlaceHolder1_PasswordTextBox[type=password]')",
-                    result -> {
-                        if ("true".equals(result) && a.active(view) && page.equals(view.getUrl())) {
-                            failed = true;
-                            a.toast(
-                                    a.t(
-                                            "Please sign in manually. The saved login will be"
-                                                    + " removed.",
-                                            "請手動登入。此次儲存的登入資訊將移除。"));
-                        }
-                    });
+            try {
+                view.evaluateJavascript(
+                        portal
+                                ? "location.origin==='https://web2.cc.ntu.edu.tw'&&!!document.querySelector('form[name=p1]"
+                                      + " input[name=pass][type=password]')"
+                                : "location.origin==='https://adfs.ntu.edu.tw'&&!!document.querySelector('form#MainForm"
+                                      + " input#ContentPlaceHolder1_PasswordTextBox[type=password]')",
+                        result -> {
+                            if ("true".equals(result)
+                                    && a.active(view)
+                                    && page.equals(view.getUrl())) {
+                                failed = true;
+                                a.toast(
+                                        a.t(
+                                                "Auto-login paused for this service. Check your NTU"
+                                                        + " login.",
+                                                "這項服務的自動登入已暫停。請確認臺大帳密。"));
+                            }
+                        });
+            } catch (RuntimeException unsupported) {
+                // Never retry if the WebView disappears while checking for rejection.
+                stop();
+            }
             return;
         }
-        if (attempted || stopped || !CampusUrls.credentialPage(page)) return;
+        if (attempted || stopped || !accepts(page)) return;
         if (!a.hasWindowFocus()) {
             waitingForFocus = page;
             ui.removeCallbacks(timeout);
@@ -109,7 +139,8 @@ final class CoolSignIn {
         ui.postDelayed(timeout, 15000);
         IO.execute(
                 () -> {
-                    try (InputStream in = a.getAssets().open("cool-login.js")) {
+                    try (InputStream in =
+                            a.getAssets().open(portal ? "myntu-login.js" : "cool-login.js")) {
                         String source = Board.text(in, 20000);
                         ui.post(() -> install(view, page, source));
                     } catch (Exception unavailable) {
@@ -152,7 +183,7 @@ final class CoolSignIn {
                                         }
                                     });
                             view.postWebMessage(
-                                    new WebMessage(nonce, new WebMessagePort[] {pair[1]}), ORIGIN);
+                                    new WebMessage(nonce, new WebMessagePort[] {pair[1]}), origin);
                         } catch (RuntimeException unsupported) {
                             stop();
                         }

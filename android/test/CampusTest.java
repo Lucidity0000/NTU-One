@@ -4,6 +4,77 @@ import static app.ntucool.companion.CampusUrls.*;
 import static app.ntucool.companion.PlannerTest.*;
 
 final class CampusTest {
+    private static void myNtuLogin() {
+        String origin = "https://web2.cc.ntu.edu.tw";
+        String form = origin + "/p/s/login2/p1.php";
+        equal(MyNtuSites.LOGIN_ORIGIN, origin);
+        require(MyNtuSites.credentialPage(form) && !credentialPage(form));
+        require(myNtu(form) && !signIn(form) && !uploadAllowed(form));
+        equal(MyNtuSites.automaticEntry(form, false), "");
+        for (String page :
+                new String[] {
+                    null,
+                    "",
+                    MYNTU,
+                    COOL,
+                    SSO,
+                    STUDENT,
+                    "https://adfs.ntu.edu.tw/adfs/ls/",
+                    form.replace("https:", "http:"),
+                    form.replace(origin, origin + ":443"),
+                    form.replace(origin, origin + ":8443"),
+                    form.replace(origin, origin + ".invalid"),
+                    form.replace(origin, origin + "@example.invalid"),
+                    form.replace(origin, "https://example.invalid@web2.cc.ntu.edu.tw"),
+                    form.replace("p1.php", "p6.php?url=demo"),
+                    form.replace("p1.php", "P1.php"),
+                    form.replace("p1.php", "./p1.php"),
+                    form.replace("p1.php", "%701.php"),
+                    form.replace("p1.php", "another/../p1.php"),
+                    form + "?",
+                    form + "?next=demo",
+                    form + "#",
+                    form + "#next",
+                    form + "/"
+                }) require(!MyNtuSites.credentialPage(page));
+        for (boolean zh : new boolean[] {true, false}) {
+            String login = MYNTU + "login.aspx" + (zh ? "" : "?lang=eng");
+            equal(MyNtuSites.signIn(zh), login);
+            equal(MyNtuSites.automaticEntry(login, zh), login);
+            equal(MyNtuSites.automaticEntry(MYNTU, zh), login);
+            equal(MyNtuSites.automaticEntry(null, zh), "");
+            equal(MyNtuSites.automaticEntry(SSO, zh), "");
+            equal(MyNtuSites.automaticEntry(login + "#other", zh), "");
+            equal(MyNtuSites.automaticEntry(origin + "/p/s/login2/p6.php?url=demo", zh), "");
+            for (MyNtuSites.Site site : MyNtuSites.ALL) {
+                String url = site.url(zh);
+                String entry = MyNtuSites.automaticEntry(url, zh);
+                switch (site.id) {
+                    case "portal":
+                        equal(entry, login);
+                        break;
+                    case "leave":
+                    case "records":
+                    case "grades":
+                        equal(entry, url);
+                        break;
+                    case "portfolio":
+                        equal(entry, "https://portal.aca.ntu.edu.tw/eportfolio/login");
+                        break;
+                    default:
+                        equal(entry, "");
+                }
+                if (!entry.isEmpty()) {
+                    require(myNtu(entry) && !MyNtuSites.credentialPage(entry));
+                    equal(MyNtuSites.automaticEntry(entry, zh), entry);
+                }
+                equal(MyNtuSites.automaticEntry(url + "#other", zh), "");
+                equal(MyNtuSites.automaticEntry(url + "?other", zh), "");
+                equal(MyNtuSites.automaticEntry(url.replace("https:", "http:"), zh), "");
+            }
+        }
+    }
+
     private static void portal() {
         require(MyNtuSites.find(null) == null && MyNtuSites.find("unknown") == null);
         equal(MyNtuSites.find("portal").url(true), MYNTU + "?lang=tw");
@@ -74,6 +145,7 @@ final class CampusTest {
     }
 
     public static void main(String[] args) {
+        myNtuLogin();
         portal();
         for (String page :
                 new String[] {
