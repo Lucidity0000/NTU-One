@@ -62,6 +62,22 @@ final class CampusUrls {
         return !host(url).isEmpty();
     }
 
+    static boolean signIn(String url) {
+        String name = host(url);
+        return name.equals("cool.ntu.edu.tw") || name.equals("adfs.ntu.edu.tw");
+    }
+
+    // These paths initiate an authenticated profile request. The URL alone never counts as login.
+    static boolean dashboard(String url) {
+        if (!"cool.ntu.edu.tw".equals(host(url))) return false;
+        String path = URI.create(url).getRawPath();
+        return path.isEmpty()
+                || path.equals("/")
+                || path.equals("/dashboard")
+                || path.equals("/courses")
+                || path.equals("/courses/");
+    }
+
     static boolean mail(String url) {
         String name = host(url);
         return name.equals("webmail2.ntu.edu.tw")

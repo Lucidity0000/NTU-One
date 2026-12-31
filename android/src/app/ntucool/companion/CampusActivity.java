@@ -60,7 +60,8 @@ public final class CampusActivity extends Design {
     private final Page[] pages = new Page[2];
     private final LinearLayout[] buttons = new LinearLayout[2];
     private int current, provider;
-    private boolean handoff, clearing, paused;
+    private boolean handoff, clearing, paused, loginOnly;
+    private TextView continueButton;
     private FrameLayout viewport;
     private LinearLayout address;
     private ProgressBar progress;
@@ -86,6 +87,7 @@ public final class CampusActivity extends Design {
         setupWindow();
         zh = getIntent().getBooleanExtra("zh", false);
         handoff = getIntent().getBooleanExtra("handoff", false);
+        loginOnly = getIntent().getBooleanExtra("loginOnly", false);
         provider = CampusUrls.account(getIntent().getIntExtra("provider", 0));
         if (Build.VERSION.SDK_INT >= 33)
             getOnBackInvokedDispatcher()
@@ -122,15 +124,21 @@ public final class CampusActivity extends Design {
         LinearLayout body = place(shell, column(), MATCH, MATCH, Gravity.CENTER, 0, 0);
         LinearLayout top = add(body, pad(row(), 4, 5));
         fillOrFitIcon(top, "X", t("Close services", "關閉校園服務"), this::closePortal);
-        LinearLayout tabs = fill(top, round(pad(row(), 3, 3), FAINT, 13, LINE));
-        for (int i = 0; i < 2; i++) {
-            final int which = i;
-            LinearLayout tab = buttons[i] = fill(tabs, row());
-            tab.setMinimumHeight(dp(37));
-            tab.setGravity(Gravity.CENTER);
-            hit(tab, i == 0 ? "NTU COOL" : "NTU Webmail", () -> show(which));
+        if (loginOnly) {
+            TextView label = fill(top, title(t("Sign in to NTU COOL", "登入 NTU COOL"), 17));
+            label.setGravity(Gravity.CENTER);
+            fillOrFitIcon(top, "RefreshCw", t("Reload", "重新整理"), this::reload);
+        } else {
+            LinearLayout tabs = fill(top, round(pad(row(), 3, 3), FAINT, 13, LINE));
+            for (int i = 0; i < 2; i++) {
+                final int which = i;
+                LinearLayout tab = buttons[i] = fill(tabs, row());
+                tab.setMinimumHeight(dp(37));
+                tab.setGravity(Gravity.CENTER);
+                hit(tab, i == 0 ? "NTU COOL" : "NTU Webmail", () -> show(which));
+            }
+            fillOrFitIcon(top, "Ellipsis", t("Service menu", "服務選單"), this::menu);
         }
-        fillOrFitIcon(top, "Ellipsis", t("Service menu", "服務選單"), this::menu);
         address = add(body, pad(row(), 10, 0, 10, 6));
         address.setGravity(Gravity.CENTER);
         progress =
@@ -143,6 +151,15 @@ public final class CampusActivity extends Design {
         viewport = add(body, new FrameLayout(this), MATCH, 0, 1);
         rule(body);
         LinearLayout controls = add(body, pad(row(), 6, 1));
+        if (loginOnly) {
+            continueButton =
+                    fill(
+                            controls,
+                            button(t("Continue to courses", "進入課程"), true, this::finishLogin));
+            controls.setPadding(dp(16), dp(8), dp(16), dp(8));
+            controls.setVisibility(View.GONE);
+            return;
+        }
         previous =
                 fill(
                         controls,
@@ -161,7 +178,17 @@ public final class CampusActivity extends Design {
         add(top, tool(icon, label, INK, 22, 46, doIt), 46, 46);
     }
 
+    private void finishLogin() {
+        Page p = page();
+        if (!loginOnly
+                || !p.committed
+                || !active(p.view)
+                || !"cool.ntu.edu.tw".equals(CampusUrls.host(p.view.getUrl()))) return;
+        complete(new Intent().putExtra("ready", true));
+    }
+
     private void tabs() {
+        if (loginOnly) return;
         for (int i = 0; i < 2; i++) {
             boolean active = i == current;
             int accent = i == COOL ? BLUE : Campus.TEAL;
@@ -205,8 +232,14 @@ public final class CampusActivity extends Design {
                         590,
                         secure ? INK : MUTED));
         boolean ok = p.view != null && p.problem == 0;
-        availability(previous, ok && p.view.canGoBack());
-        availability(next, ok && p.view.canGoForward());
+        if (loginOnly) {
+            ((View) continueButton.getParent())
+                    .setVisibility(
+                            secure && "cool.ntu.edu.tw".equals(p.host) ? View.VISIBLE : View.GONE);
+        } else {
+            availability(previous, ok && p.view.canGoBack());
+            availability(next, ok && p.view.canGoForward());
+        }
         int value = ok ? p.view.getProgress() : 100;
         progress.setProgress(value);
         progress.setVisibility(value == 100 ? View.INVISIBLE : View.VISIBLE);
@@ -326,7 +359,11 @@ public final class CampusActivity extends Design {
             view.setWebChromeClient(new Chrome(p));
             view.setDownloadListener(
                     (url, agent, disposition, mime, length) -> {
-                        if (view != p.view || p != page() || p.problem != 0 || clearing) return;
+                        if (loginOnly
+                                || view != p.view
+                                || p != page()
+                                || p.problem != 0
+                                || clearing) return;
                         if (!offerFeed(url)) files.download(view, url, disposition, mime, length);
                     });
             attach(p);
@@ -367,7 +404,8 @@ public final class CampusActivity extends Design {
             closeSheet();
             return;
         }
-        if (page().problem != 0 || page().view == null || !page().view.canGoBack()) closePortal();
+        if (loginOnly || page().problem != 0 || page().view == null || !page().view.canGoBack())
+            closePortal();
         else previous();
     }
 
@@ -401,6 +439,10 @@ public final class CampusActivity extends Design {
         finish();
     }
 
+    private boolean allowedDestination(String url) {
+        return loginOnly ? CampusUrls.signIn(url) : CampusUrls.allowed(url);
+    }
+
     private final class Client extends WebViewClient {
         private final Page p;
 
@@ -419,11 +461,11 @@ public final class CampusActivity extends Design {
             if (!req.isForMainFrame()) return !"https".equals(req.getUrl().getScheme());
             if (p == page() && offerFeed(url)) return true;
             String updated = CampusUrls.upgrade(url);
-            if (!updated.isEmpty()) {
+            if (!loginOnly && !updated.isEmpty()) {
                 view.loadUrl(updated);
                 return true;
             }
-            if (CampusUrls.allowed(url)) return false;
+            if (allowedDestination(url)) return false;
             if (p == page()) unsupported();
             return true;
         }
@@ -431,7 +473,7 @@ public final class CampusActivity extends Design {
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
             // POST form submissions skip shouldOverrideUrlLoading. Check the main request here too.
-            if (req.isForMainFrame() && !CampusUrls.allowed(req.getUrl().toString())) {
+            if (req.isForMainFrame() && !allowedDestination(req.getUrl().toString())) {
                 view.post(
                         () -> {
                             if (live(view)) fail(p, OUTSIDE);
@@ -450,7 +492,7 @@ public final class CampusActivity extends Design {
         @Override
         public void onPageStarted(WebView view, String url, Bitmap icon) {
             if (!live(view)) return;
-            if (!CampusUrls.allowed(url)) {
+            if (!allowedDestination(url)) {
                 view.stopLoading();
                 fail(p, OUTSIDE);
                 return;
@@ -463,7 +505,7 @@ public final class CampusActivity extends Design {
         @Override
         public void onPageCommitVisible(WebView view, String url) {
             if (!live(view)) return;
-            if (!CampusUrls.allowed(url)) {
+            if (!allowedDestination(url)) {
                 fail(p, OUTSIDE);
                 return;
             }
@@ -481,6 +523,13 @@ public final class CampusActivity extends Design {
                 p.host = actual;
                 contentReady(p);
                 p.committed = view.getCertificate() != null;
+                if (loginOnly
+                        && p.committed
+                        && url.equals(view.getUrl())
+                        && CampusUrls.dashboard(url)) {
+                    finishLogin();
+                    return;
+                }
             }
             status(p);
         }
@@ -552,7 +601,7 @@ public final class CampusActivity extends Design {
         @Override
         public boolean onShowFileChooser(
                 WebView view, ValueCallback<Uri[]> response, FileChooserParams params) {
-            if (!active(view) || !CampusUrls.uploadAllowed(view.getUrl())) {
+            if (loginOnly || !active(view) || !CampusUrls.uploadAllowed(view.getUrl())) {
                 response.onReceiveValue(null);
                 return true;
             }
@@ -731,16 +780,17 @@ public final class CampusActivity extends Design {
         menu(
                 links,
                 "LogOut",
-                t("Clear sign-ins", "清除登入紀錄"),
+                t("Clear web sign-ins", "清除網頁登入紀錄"),
                 () ->
                         confirm(
-                                t("Clear sign-ins?", "清除登入紀錄？"),
+                                t("Clear web sign-ins?", "清除網頁登入紀錄？"),
                                 t(
-                                        "This closes both pages and clears their sign-in data on"
-                                                + " this device. Any unsaved changes on these pages"
-                                                + " will be lost.",
-                                        "此動作會關閉兩個頁面並清除裝置上的登入紀錄。未儲存的網頁變更將會遺失。"),
-                                t("Clear sign-ins", "清除登入紀錄"),
+                                        "This closes both websites and removes web sign-in data."
+                                            + " Native mail and saved courses stay on this device."
+                                            + " Use Clear sign-ins in Settings to remove all"
+                                            + " sessions.",
+                                        "此動作會關閉兩個網頁並清除網頁登入資料，保留原生信箱及已儲存的課程。若要清除所有登入紀錄，請到設定操作。"),
+                                t("Clear web sign-ins", "清除網頁登入紀錄"),
                                 true,
                                 this::clearSessions));
         menu(links, "X", t("Close services", "關閉校園服務"), this::closePortal);
@@ -759,6 +809,7 @@ public final class CampusActivity extends Design {
     private void clearSessions() {
         if (clearing) return;
         clearing = true;
+        CoolProvider.endSession();
         closeSheet();
         files.cancel();
         for (Page p : pages) if (p != null) dispose(p);

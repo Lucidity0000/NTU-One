@@ -56,7 +56,25 @@ public final class StudentActivity extends Design {
     };
     SharedPreferences prefs;
     Board board;
-    boolean demo;
+    boolean demo, connected;
+    CoolSync sync;
+    private String parentPage = HOME;
+    private int parentY, parentLimit;
+    private String parentFilter = "open", parentSubject = "";
+    private final java.util.Map<String, Integer> offsets = new java.util.HashMap<>();
+    private String tasksTab = "open", subjectTab = "";
+    private int taskLimit = 35;
+    private LocalDate calendarTab;
+    private String lastScreen = "";
+
+    void resetTabs() {
+        offsets.clear();
+        tasksTab = "open";
+        subjectTab = "";
+        calendarTab = null;
+        taskLimit = 35;
+    }
+
     boolean localReadError;
     String page = HOME, courseId = "", filter = "open", courseFilter = "", name = "";
     LocalDateTime time;
@@ -105,6 +123,8 @@ public final class StudentActivity extends Design {
         zh = prefs.getBoolean("zh", "zh".equals(Locale.getDefault().getLanguage()));
         name = prefs.getString("name", "");
         demo = prefs.getBoolean("demo", prefs.contains("sample"));
+        sync = new CoolSync(this);
+        connected = !demo && sync.exists() && prefs.getBoolean("connected", false);
         edit = new Editors(this);
         sections = new Sections(this);
         files = new Documents(this);
@@ -113,6 +133,11 @@ public final class StudentActivity extends Design {
         load();
         if (saved != null) {
             page = saved.getString("page", HOME);
+            parentPage = saved.getString("parentPage", HOME);
+            parentY = saved.getInt("parentY", 0);
+            parentLimit = saved.getInt("parentLimit", 35);
+            parentFilter = saved.getString("parentFilter", "open");
+            parentSubject = saved.getString("parentSubject", "");
             courseId = saved.getString("course", "");
             filter = saved.getString("filter", "open");
             courseFilter = saved.getString("subject", "");
@@ -120,7 +145,16 @@ public final class StudentActivity extends Design {
             if (!courseFilter.isEmpty() && board.find(COURSES, courseFilter) == null)
                 courseFilter = "";
         }
+        if (saved == null && !NextWidget.screen(getIntent()).isEmpty())
+            page = NextWidget.screen(getIntent());
         render(false);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String target = NextWidget.screen(intent);
+        if (!target.isEmpty() && !target.equals(page) && dialog == null) go(target);
     }
 
     @Override
@@ -143,6 +177,11 @@ public final class StudentActivity extends Design {
     @Override
     protected void onSaveInstanceState(Bundle out) {
         out.putString("page", page);
+        out.putString("parentPage", parentPage);
+        out.putInt("parentY", parentY);
+        out.putInt("parentLimit", parentLimit);
+        out.putString("parentFilter", parentFilter);
+        out.putString("parentSubject", parentSubject);
         out.putString("course", courseId);
         out.putString("filter", filter);
         out.putString("subject", courseFilter);
@@ -161,12 +200,14 @@ public final class StudentActivity extends Design {
     @Override
     protected void onActivityResult(int req, int result, Intent data) {
         super.onActivityResult(req, result, data);
-        if (!campus.handleResult(req, result, data)) files.result(req, result, data);
+        if (!sync.result(req, result, data) && !campus.handleResult(req, result, data))
+            files.result(req, result, data);
     }
 
     @Override
     protected void onDestroy() {
         closeSheet();
+        if (sync != null) sync.close();
         if (mailbox != null) mailbox.close();
         if (files != null) files.close();
         super.onDestroy();
@@ -181,14 +222,20 @@ public final class StudentActivity extends Design {
     private void back() {
         if (dialog != null) closeSheet();
         else if (MAIL.equals(page) && mailbox.back()) return;
-        else if (SINGLE.equals(page)) go(COURSES);
-        else if (SETTINGS.equals(page) || GRADES.equals(page) || NEWS.equals(page)) go(MORE);
-        else if (!HOME.equals(page)) go(HOME);
+        else if (detail(page)) {
+            page = parentPage;
+            parentPage = HOME;
+            filter = parentFilter;
+            courseFilter = parentSubject;
+            limit = Math.max(35, parentLimit);
+            render(false);
+            restoreY(parentY);
+        } else if (!HOME.equals(page)) go(HOME);
         else moveTaskToBack(true);
     }
 
     String boardKey() {
-        return demo ? "sample" : "personal";
+        return demo ? "sample" : connected ? CoolSync.SCHOOL : "personal";
     }
 
     void load() {
@@ -216,6 +263,7 @@ public final class StudentActivity extends Design {
             return;
         }
         prefs.edit().putString(boardKey(), board.json(false)).apply();
+        NextWidget.changed(this);
     }
 
     void changed() {
@@ -225,28 +273,104 @@ public final class StudentActivity extends Design {
     }
 
     void workspace(boolean isDemo) {
+        resetTabs();
+        connected = false;
         demo = isDemo;
-        prefs.edit().putBoolean("demo", demo).apply();
+        prefs.edit().putBoolean("demo", demo).putBoolean("connected", false).apply();
         load();
+        NextWidget.changed(this);
         go(HOME);
     }
 
     Board personal() throws JSONException {
-        if (!demo && !localReadError) return board;
+        if (!demo && !connected && !localReadError) return board;
         String raw = prefs.getString("personal", null);
         return raw == null ? new Board() : Board.read(raw, false);
     }
 
     void importPersonal(Board value) {
+        resetTabs();
+        connected = false;
         demo = false;
         board = value;
         localReadError = false;
-        prefs.edit().putBoolean("demo", false).putString("personal", board.json(false)).apply();
+        prefs.edit()
+                .putBoolean("connected", false)
+                .putBoolean("demo", false)
+                .putString("personal", board.json(false))
+                .apply();
+        NextWidget.changed(this);
         go(HOME);
+    }
+
+    boolean canPull() {
+        return dialog == null
+                && (MAIL.equals(page)
+                        ? mailbox.canRefresh()
+                        : sync.active()
+                                && !sync.busy()
+                                && !SETTINGS.equals(page)
+                                && !MORE.equals(page));
+    }
+
+    void pull() {
+        if (MAIL.equals(page)) mailbox.refresh();
+        else sync.refresh();
+    }
+
+    private boolean detail(String target) {
+        return SINGLE.equals(target)
+                || SETTINGS.equals(target)
+                || NEWS.equals(target)
+                || GRADES.equals(target);
+    }
+
+    private void restoreY(int y) {
+        ScrollView target = scroll;
+        if (y > 0)
+            target.post(
+                    () -> {
+                        if (target == scroll) target.scrollTo(0, y);
+                    });
+    }
+
+    private void tab(String target) {
+        if (target.equals(page)) {
+            if (MAIL.equals(page) && mailbox.back()) return;
+            scroll.smoothScrollTo(0, 0);
+            return;
+        }
+        if (!detail(page) && !MAIL.equals(page)) offsets.put(page, scroll.getScrollY());
+        if (TASKS.equals(page)) {
+            tasksTab = filter;
+            subjectTab = courseFilter;
+            taskLimit = limit;
+        }
+        if (CALENDAR.equals(page)) calendarTab = selected;
+        if (TASKS.equals(target)) {
+            page = target;
+            filter = tasksTab;
+            courseFilter = board.find(COURSES, subjectTab) == null ? "" : subjectTab;
+            limit = taskLimit;
+            render(false);
+        } else if (CALENDAR.equals(target) && calendarTab != null) {
+            page = target;
+            selected = calendarTab;
+            limit = 35;
+            render(false);
+        } else go(target);
+        if (!MAIL.equals(target)) restoreY(offsets.getOrDefault(target, 0));
     }
 
     void go(String target) {
         closeSheet();
+        if (detail(target) && !detail(page)) {
+            parentPage = page;
+            parentY = scroll == null ? 0 : scroll.getScrollY();
+            parentLimit = limit;
+            parentFilter = filter;
+            parentSubject = courseFilter;
+        }
         page = target;
         filter = "open";
         courseFilter = "";
@@ -265,6 +389,7 @@ public final class StudentActivity extends Design {
     }
 
     String who() {
+        if (connected && !sync.name().isEmpty()) return sync.name();
         return demo ? t("Alex Chen", "陳柏宇") : name.isEmpty() ? t("Student", "同學") : name;
     }
 
@@ -332,7 +457,14 @@ public final class StudentActivity extends Design {
         int max = width() > 820 ? 820 : MATCH;
         place(head, header(), max, WRAP, Gravity.CENTER, 0, 0);
         rule(base);
-        scroll = add(base, new ScrollView(this), MATCH, 0, 1);
+        sync.progress(base);
+        FrameLayout stage = add(base, new FrameLayout(this), MATCH, 0, 1);
+        FrameLayout indicator = round(new FrameLayout(this), WHITE, 21, LINE);
+        place(indicator, icon("RefreshCw", BLUE), 22, 22, Gravity.CENTER, 0, 0);
+        scroll = place(stage, new PullScroll(this, indicator), MATCH, MATCH, Gravity.CENTER, 0, 0);
+        place(stage, indicator, 42, 42, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 0, 0);
+        indicator.setElevation(dp(3));
+        indicator.setVisibility(View.INVISIBLE);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setFillViewport(true);
         FrameLayout wrapper = new FrameLayout(this);
@@ -370,6 +502,19 @@ public final class StudentActivity extends Design {
             default:
                 home();
         }
+        if (!lastScreen.isEmpty()
+                && !page.equals(lastScreen)
+                && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            scroll.setAlpha(.65f);
+            scroll.setTranslationY(dp(7));
+            scroll.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(155)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                    .start();
+        }
+        lastScreen = page;
         rule(base);
         FrameLayout bottom = add(base, new FrameLayout(this), MATCH, WRAP);
         bottom.setBackgroundColor(WHITE);
@@ -459,16 +604,22 @@ public final class StudentActivity extends Design {
             String target = TABS[i];
             boolean selected = target.equals(active);
             int ink = selected ? BLUE : 0xff62728b;
-            LinearLayout tab = pad(column(), 1, 10, 1, 9);
+            LinearLayout tab = pad(column(), 1, 6, 1, 7);
             tab.setGravity(Gravity.CENTER);
-            add(tab, icon(NAV_ICONS[i], ink), 21, 21);
-            space(tab, 5);
+            FrameLayout pill =
+                    add(
+                            tab,
+                            round(new FrameLayout(this), selected ? 0xffe4edff : CLEAR, 16, 0),
+                            Math.min(57, (width() - 10) / 5),
+                            31);
+            place(pill, icon(NAV_ICONS[i], ink), 21, 21, Gravity.CENTER, 0, 0);
+            space(tab, 3);
             TextView v = text(labels[i], 11, selected ? 750 : 570, ink);
             v.setGravity(Gravity.CENTER);
             fit(tab, v);
             tab.setSelected(selected);
             tab.setMinimumHeight(dp(62));
-            fill(nav, hit(tab, labels[i], () -> go(target)));
+            fill(nav, hit(tab, labels[i], () -> tab(target)));
         }
         return nav;
     }
@@ -533,7 +684,11 @@ public final class StudentActivity extends Design {
                         ? t("Good morning", "早安")
                         : time.getHour() < 18 ? t("Good afternoon", "午安") : t("Good evening", "晚安");
         String who =
-                demo ? t("Alex", "柏宇") : name.trim().isEmpty() ? "" : name.trim().split("\\s+")[0];
+                demo
+                        ? t("Alex", "柏宇")
+                        : connected
+                                ? sync.name().split("\\s+")[0]
+                                : name.trim().isEmpty() ? "" : name.trim().split("\\s+")[0];
         String hello = greet + (who.isEmpty() ? "" : t(", ", "，") + who) + t("! ", "！") + "👋";
         TextView greeting =
                 truncate(text(hello, Math.max(20, Math.min(25, width() * .061f)), 770, NAVY), 2);
@@ -542,8 +697,8 @@ public final class StudentActivity extends Design {
         space(info, 7);
         int n = todayEvents.size();
         String summary =
-                !demo && board.size() == 0
-                        ? t("Choose a service below to sign in.", "點選下方服務，即可在 App 內登入。")
+                !demo && !connected && board.size() == 0
+                        ? t("Your classes, deadlines and mail in one place.", "課程、待辦與信箱，一目了然。")
                         : t(
                                 n
                                         + (n == 1 ? " class" : " classes")
@@ -556,10 +711,11 @@ public final class StudentActivity extends Design {
         place(hero, info, MATCH, WRAP, Gravity.TOP, 0, 0);
         add(main, hero);
         campus.home();
-        if (!demo && board.size() == 0) {
+        if (!demo && !connected && board.size() == 0) {
             campus.startPlanner();
             return;
         }
+        if (demo || connected) campus.shortcuts();
         LinearLayout viewAll = row();
         fit(viewAll, text(t("View all", "查看全部"), 13.5f, 650, BLUE));
         space(viewAll, 7);
@@ -687,16 +843,18 @@ public final class StudentActivity extends Design {
 
     void courses() {
         pageTitle(t("Courses", "課程"), plus(t("Add course", "新增課程"), () -> edit.course(null)));
-        LinearLayout official = add(main, card());
-        menu(
-                official,
-                "LibraryBig",
-                t("My courses on NTU COOL", "NTU COOL 上的課程"),
-                t(
-                        "Open a course, then choose Save this course from the menu.",
-                        "開啟課程後，可從選單選擇「儲存此課程」。"),
-                () -> university(CampusUrls.COOL + "courses"));
-        space(main, 14);
+        if (connected) campus.syncLine();
+        else if (!demo) {
+            add(
+                    main,
+                    button(
+                            sync.exists()
+                                    ? t("View connected courses", "查看已連結的課程")
+                                    : t("Connect NTU COOL", "連結 NTU COOL"),
+                            true,
+                            sync::account));
+            space(main, 15);
+        }
         List<JSONObject> all = board.rows(COURSES, null);
         if (all.isEmpty()) {
             empty(
@@ -729,64 +887,133 @@ public final class StudentActivity extends Design {
         pageTitle(
                 label(c),
                 tool("Pencil", t("Edit course", "編輯課程"), INK, 19, 40, () -> edit.course(c)));
-        LinearLayout top = add(main, card());
-        ImageView cover = picture(str(c, "cover"));
-        cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        add(top, cover, MATCH, Math.min(175, Math.round(contentWidth() * .38f)));
-        LinearLayout copy = add(top, pad(column(), 16, 16));
-        fit(copy, pill(str(c, "code"), color(c), FAINT));
-        for (String field : new String[] {"teacher", "notes"}) {
-            if (item(c, field).isEmpty()) continue;
-            space(copy, 9);
-            add(
-                    copy,
-                    field.equals("teacher")
-                            ? text(item(c, field), 16, 650, INK)
-                            : note(item(c, field)));
+        FrameLayout top =
+                add(
+                        main,
+                        round(new FrameLayout(this), color(c), 17, 0),
+                        MATCH,
+                        Math.min(158, Math.round(contentWidth() * .36f)));
+        ImageView artwork = picture(str(c, "cover"));
+        artwork.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        place(top, artwork, MATCH, MATCH, Gravity.CENTER, 0, 0);
+        View shade = new View(this);
+        shade.setBackground(
+                new GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[] {0x00091835, 0x3a091835, 0xda091835}));
+        place(top, shade, MATCH, MATCH, Gravity.CENTER, 0, 0);
+        LinearLayout caption = column();
+        fit(caption, pill(str(c, "code"), color(c), WHITE));
+        if (!item(c, "teacher").isEmpty()) {
+            space(caption, 7);
+            add(caption, truncate(text(item(c, "teacher"), 15, 720, WHITE), 2));
         }
+        pad(caption, 16, 8, 16, 15);
+        place(top, caption, MATCH, WRAP, Gravity.BOTTOM, 0, 0);
         if (!link(str(c, "url")).isEmpty()) {
-            space(copy, 15);
-            add(
-                    copy,
-                    button(
-                            t("View on NTU COOL", "前往 NTU COOL"),
-                            false,
-                            () -> university(str(c, "url"))));
+            FrameLayout site =
+                    round(
+                            tool(
+                                    "ArrowUpRight",
+                                    t("Open course on NTU COOL", "前往 NTU COOL 課程"),
+                                    INK,
+                                    21,
+                                    43,
+                                    () -> university(str(c, "url"))),
+                            WHITE,
+                            22,
+                            0);
+            place(top, site, 43, 43, Gravity.TOP | Gravity.RIGHT, 10, 10);
         }
-        List<JSONObject> items = board.rows(TASKS, courseId);
-        space(main, 15);
-        section(
-                main,
-                t("Tasks", "待辦事項"),
-                plus(t("Add task", "新增待辦"), () -> edit.task(null, courseId, today())));
-        if (!items.isEmpty()) taskList(main, items, Math.min(items.size(), limit));
-        else add(main, note(t("No tasks for this course.", "這門課尚無待辦事項。")));
-        int longest = items.size();
-        space(main, 15);
-        section(
-                main,
-                t("Schedule", "課程表"),
-                plus(t("Add event", "新增行程"), () -> edit.event(null, courseId, today())));
-        items = board.rows(EVENTS, courseId);
-        if (!items.isEmpty()) eventList(main, items, null, Math.min(items.size(), limit));
-        else add(main, note(t("No scheduled classes.", "尚未安排行程。")));
-        longest = Math.max(longest, items.size());
-        items = board.rows(GRADES, courseId);
-        space(main, 15);
-        section(
-                main,
-                t("Grades", "成績"),
-                plus(t("Add grade", "新增成績"), () -> edit.grade(null, courseId)));
-        if (items.isEmpty()) add(main, note(t("No grades recorded.", "尚未記錄成績。")));
-        else sections.gradeRows(main, items, limit);
-        longest = Math.max(longest, items.size());
-        List<JSONObject> posts = board.rows(NEWS, courseId);
-        if (!posts.isEmpty()) {
-            space(main, 15);
+        if (!item(c, "notes").isEmpty()) {
+            space(main, 12);
+            add(main, note(item(c, "notes")));
+        }
+        space(main, 16);
+        String selectedKey =
+                NEWS.equals(filter) || GRADES.equals(filter) || EVENTS.equals(filter)
+                        ? filter
+                        : TASKS;
+        LinearLayout picker = add(main, round(pad(row(), 3, 3), 0xffe7edf6, 13, 0));
+        String[] groups = {TASKS, NEWS, GRADES, EVENTS};
+        String[] names = {t("Tasks", "待辦"), t("News", "公告"), t("Grades", "成績"), t("Dates", "行程")};
+        for (int i = 0; i < groups.length; i++) {
+            String group = groups[i];
+            boolean active = selectedKey.equals(group);
+            TextView button =
+                    round(
+                            pad(
+                                    text(names[i], 13, active ? 740 : 580, active ? BLUE : MUTED),
+                                    1,
+                                    11),
+                            active ? WHITE : CLEAR,
+                            10,
+                            0);
+            button.setGravity(Gravity.CENTER);
+            button.setMinHeight(dp(40));
+            button.setSelected(active);
+            fill(
+                    picker,
+                    hit(
+                            button,
+                            names[i],
+                            () -> {
+                                filter = group;
+                                limit = 35;
+                                render(false);
+                            }));
+        }
+        space(main, 13);
+        List<JSONObject> items = board.rows(selectedKey, courseId);
+        int n = Math.min(items.size(), limit);
+        if (GRADES.equals(selectedKey)) {
+            section(
+                    main,
+                    t("Grades", "成績"),
+                    plus(t("Add grade", "新增成績"), () -> edit.grade(null, courseId)));
+            if (n == 0) add(main, note(t("No grades recorded.", "尚未記錄成績。")));
+            else sections.gradeRows(main, items, n);
+        } else if (NEWS.equals(selectedKey)) {
             section(main, t("Announcements", "公告"), null);
-            sections.posts(main, posts, limit);
+            if (n == 0) add(main, note(t("No announcements yet.", "目前沒有公告。")));
+            else sections.posts(main, items, n);
+        } else if (EVENTS.equals(selectedKey)) {
+            section(
+                    main,
+                    t("Schedule", "課程表"),
+                    plus(t("Add event", "新增行程"), () -> edit.event(null, courseId, today())));
+            if (n == 0) add(main, note(t("No scheduled classes.", "尚未安排行程。")));
+            else eventList(main, items, null, n);
+        } else {
+            int finished = 0;
+            for (JSONObject task : items) if (task.optBoolean("done")) finished++;
+            String summary =
+                    n == 0
+                            ? t("Tasks", "待辦事項")
+                            : t(
+                                    finished + " of " + items.size() + " complete",
+                                    "已完成 " + finished + " / " + items.size() + " 項");
+            section(
+                    main,
+                    summary,
+                    plus(t("Add task", "新增待辦"), () -> edit.task(null, courseId, today())));
+            if (n == 0) add(main, note(t("No tasks for this course.", "這門課尚無待辦事項。")));
+            else {
+                android.widget.ProgressBar track =
+                        add(
+                                main,
+                                new android.widget.ProgressBar(
+                                        this, null, android.R.attr.progressBarStyleHorizontal),
+                                MATCH,
+                                8);
+                track.setMax(items.size());
+                track.setProgress(finished);
+                track.setProgressTintList(android.content.res.ColorStateList.valueOf(color(c)));
+                space(main, 12);
+                taskList(main, items, n);
+            }
         }
-        loadMore(Math.max(longest, posts.size()));
+        loadMore(items.size());
     }
 
     void tasks() {

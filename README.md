@@ -32,7 +32,7 @@ Use [NTU COOL](https://cool.ntu.edu.tw/) for submissions, course materials and o
 
 ## Choose how to run it
 
-**Android APK.** Install `release/NTU-COOL.apk` on Android 8.0 or newer. The native Android edition opens NTU COOL and Webmail sign-in inside the app. It also includes a native POP3S inbox and SMTP composer for supported Webmail accounts. The planner works offline. The Android app connects directly to NTU and needs no companion server. See the [Android guide](android/README.md) for installation, backup transfer, signing and build instructions.
+**Android APK.** Install `release/NTU-COOL.apk` on Android 8.0 or newer. The Android edition includes native courses, assignments, announcements, grades, calendar events and an optional home screen widget. NTU authentication runs inside the app. Course refresh depends on NTU accepting the authenticated session. Student ID and name-based Webmail accounts have a native POP3S inbox and SMTP composer. The planner works offline. The Android app connects directly to NTU and needs no companion server. See the [Android guide](android/README.md) for installation, backup transfer, signing and build instructions.
 
 **Install on a phone or desktop.** Open the hosted app over HTTPS in its own browser tab. In Safari on iPhone or iPad, choose **Share → Add to Home Screen**. In Chrome or Edge, use **Install app** or **Add to Home screen** where supported. After the first successful online visit, the installed web app caches its static files for offline planning. Accessing university pages and refreshing a connected account require internet access.
 

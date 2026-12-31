@@ -1,0 +1,17 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="go_mail" android:icon="@drawable/go_mail" android:shortcutShortLabel="@string/go_mail">
+        <intent android:action="app.ntucool.companion.OPEN_MAIL"
+            android:targetPackage="app.ntucool.companion"
+            android:targetClass="app.ntucool.companion.StudentActivity"/>
+    </shortcut>
+    <shortcut android:shortcutId="go_tasks" android:icon="@drawable/go_tasks" android:shortcutShortLabel="@string/go_tasks">
+        <intent android:action="app.ntucool.companion.OPEN_TASKS"
+            android:targetPackage="app.ntucool.companion"
+            android:targetClass="app.ntucool.companion.StudentActivity"/>
+    </shortcut>
+    <shortcut android:shortcutId="go_calendar" android:icon="@drawable/go_calendar" android:shortcutShortLabel="@string/go_calendar">
+        <intent android:action="app.ntucool.companion.OPEN_CALENDAR"
+            android:targetPackage="app.ntucool.companion"
+            android:targetClass="app.ntucool.companion.StudentActivity"/>
+    </shortcut>
+</shortcuts>

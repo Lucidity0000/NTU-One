@@ -39,7 +39,11 @@ with TemporaryDirectory() as temp:
     run("node", "--experimental-strip-types", "android/assets.mjs", dest)
     run("java", "-m", "jdk.compiler/com.sun.tools.javac.Main", "-encoding", "UTF-8", "-d", dest,
         *dest.glob("*.java"), JAVA / "Board.java", JAVA / "PlannerCalendar.java", JAVA / "CampusUrls.java",
+        JAVA / "CoolApi.java", ROOT / "android/test/CoolApiTest.java",
+        JAVA / "CoolRecords.java", ROOT / "android/test/CoolRecordsTest.java",
         ROOT / "android/test/PlannerTest.java", ROOT / "android/test/CampusTest.java")
     run("java", "-classpath", dest, "app.ntucool.companion.CampusTest")
+    run("java", "-classpath", dest, "app.ntucool.companion.CoolRecordsTest")
+    run("java", "-classpath", dest, "app.ntucool.companion.CoolApiTest")
     run("java", "-classpath", dest, "app.ntucool.companion.PlannerTest", dest / "mobile/demo.json", dest)
     run("node", "--experimental-strip-types", "android/test/interoperability.mjs", dest)

@@ -9,4 +9,9 @@
     <string name="save_failed">Could not save the file. Choose another location and try again.</string>
     <string name="file_saved">File saved</string>
     <string name="choose_document">Choose a calendar or planner backup from your files.</string>
+    <string name="go_mail">Mail</string>
+    <string name="go_tasks">Tasks</string>
+    <string name="go_calendar">Calendar</string>
+    <string name="widget_name">Next up</string>
+    <string name="widget_description">See your next deadline and open Mail.</string>
 </resources>

@@ -14,7 +14,7 @@ for value in ("package: name='app.ntucool.companion'", "sdkVersion:'26'",
               "targetSdkVersion:'36'", "launchable-activity: name='app.ntucool.companion.StudentActivity'"):
     assert value in badging, (value, badging[:1200])
 assert "application-debuggable" not in badging
-assert "versionCode='5'" in badging and "versionName='1.2.2'" in badging
+assert "versionCode='6'" in badging and "versionName='1.3.0'" in badging
 assert re.findall(r"uses-permission: name='([^']+)'", info("permissions")) == ["android.permission.INTERNET"]
 manifest = subprocess.check_output([aapt, "dump", "xmltree", apk, "AndroidManifest.xml"], text=True)
 assert re.search(r"android:usesCleartextTraffic\(.*?\)=\(type 0x12\)0x0\b", manifest)
@@ -25,21 +25,38 @@ for name in ["CampusActivity", "PlannerActivity"]:
     entry = next(item for item in activities if name in item)
     assert re.search(r"android:exported\(.*?\)=\(type 0x12\)0x0\b", entry), entry
 assert ":campus" in manifest
+widget = manifest.split("E: receiver (")[1].split("E: provider (")[0]
+assert ".NextWidget" in widget and "android.appwidget.provider" in widget
+assert re.search(r"android:exported\(.*?\)=\(type 0x12\)0x0\b", widget)
+shortcuts = subprocess.check_output([aapt, "dump", "xmltree", apk, "res/xml/shortcuts.xml"], text=True)
+assert shortcuts.count("E: shortcut (") == 3
+assert shortcuts.count('="app.ntucool.companion.StudentActivity"') == 3
+for action in ("MAIL", "CALENDAR", "TASKS"):
+    assert '="app.ntucool.companion.OPEN_' + action + '"' in shortcuts
+provider = manifest.split("E: provider (")[1].split("E: activity (")[0]
+assert "CoolProvider" in provider and "app.ntucool.companion.cool" in provider and ":campus" in provider
+for key in ("grantUriPermissions", "exported"):
+    assert re.search(r"android:" + key + r"\(.*?\)=\(type 0x12\)0x0\b", provider)
 assert "android:networkSecurityConfig" not in manifest, "Release must use Android's system trust store"
 with ZipFile(apk) as archive:
     files = set(archive.namelist())
     assert len(files) == len(archive.namelist())
     assert archive.testzip() is None
+    assert {"res/layout/next_up.xml", "res/xml/next_up.xml", "res/xml/shortcuts.xml"} <= files
     assert "assets/mobile/demo.json" in files and "assets/mobile/DM-Sans.ttf" in files
     assert len([name for name in files if name.startswith("assets/mobile/") and name.endswith(".png")]) >= 40
     assert {"META-INF/mailcap", "META-INF/javamail.default.providers", "META-INF/mailcap.default"} <= files
     dex = archive.read("classes.dex")
+    if "android.permission.INTERNET" in info("permissions"):
+        for fragment in (b"SyntheticData", b"native13qa", b"Offline NTU QA", b"Mina Lin"):
+            assert fragment not in dex, fragment
     assert dex.startswith(b"dex\n")
     for text in (b"android.intent.action.VIEW", b"android.intent.action.SENDTO",
                  b"addJavascriptInterface", b"setWebContentsDebuggingEnabled",
                  b"setHostnameVerifier", b"localportal", b"cloudproxy"):
         assert text not in dex, text
-    for text in (b"android.intent.action.OPEN_DOCUMENT", b"android.intent.action.CREATE_DOCUMENT",
+    for text in (b"content://app.ntucool.companion.cool/active",
+                 b"https://cool.ntu.edu.tw/api/v1/", b"users/self/profile", b"android.intent.action.OPEN_DOCUMENT", b"android.intent.action.CREATE_DOCUMENT",
                  b"https://cool.ntu.edu.tw/", b"https://webmail2.ntu.edu.tw/",
                  b"msa.ntu.edu.tw", b"ccms.ntu.edu.tw", b"smtps.ntu.edu.tw",
                  b"Lcom/sun/mail/pop3/POP3SSLStore;", b"Lcom/sun/mail/smtp/SMTPSSLTransport;"):

@@ -7,16 +7,22 @@ import static app.ntucool.companion.StudentActivity.*;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.os.SystemClock;
+import android.text.Editable;
 import android.text.Html;
+import android.text.InputFilter;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.time.Instant;
@@ -42,9 +48,12 @@ final class Mailbox {
     private MailClient connection;
     private MailClient.Letter current;
     private boolean signedIn, busy, attached, clipped;
-    private int total;
+    private int total, inboxY;
+    private LinearLayout signIn;
+    private EditText username, password;
+    private boolean signInZh;
     private String body = "", filter = "", message = "", operation = "";
-    private String draftTo = "", draftSubject = "", draftBody = "", parent = "";
+    private String draftTo = "", draftSubject = "", draftBody = "", parent = "", replyKey = "";
     private boolean uncertain;
     private long pausedAt;
     private static final long TIMEOUT = 600000;
@@ -67,10 +76,38 @@ final class Mailbox {
         return signedIn;
     }
 
+    boolean canRefresh() {
+        return visible() && signedIn && current == null && !busy && a.dialog == null;
+    }
+
+    void refresh() {
+        if (canRefresh()) refresh(false);
+    }
+
     void privacy(boolean shown) {
-        if (shown && connection != null)
-            a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        else a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if (shown) a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        else {
+            if (signedIn && a.getCurrentFocus() instanceof EditText)
+                dismissKeyboard(a.getCurrentFocus());
+            clearFields();
+            a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        }
+    }
+
+    private void dismissKeyboard(View view) {
+        InputMethodManager keyboard = a.getSystemService(InputMethodManager.class);
+        if (keyboard != null && view.getWindowToken() != null)
+            keyboard.hideSoftInputFromWindow(view.getWindowToken(), 0);
+        view.clearFocus();
+    }
+
+    private void clearFields() {
+        if (signIn == null) return;
+        password.getText().clear();
+        username.getText().clear();
+        dismissKeyboard(signIn);
+        username = password = null;
+        signIn = null;
     }
 
     void pause() {
@@ -111,12 +148,13 @@ final class Mailbox {
         signedIn = false;
         busy = false;
         current = null;
-        total = 0;
+        total = inboxY = 0;
         message = body = filter = operation = "";
         clearDraft();
         letters.clear();
         opened.clear();
-        privacy(false);
+        clearFields();
+        privacy(visible());
     }
 
     void close() {
@@ -125,7 +163,7 @@ final class Mailbox {
     }
 
     private void clearDraft() {
-        draftTo = draftSubject = draftBody = parent = "";
+        draftTo = draftSubject = draftBody = parent = replyKey = "";
         uncertain = false;
     }
 
@@ -139,6 +177,13 @@ final class Mailbox {
             body = "";
             message = "";
             a.render(false);
+            // Android Back returns to the same message even in long, filtered inboxes.
+            ScrollView inbox = a.scroll;
+            int y = inboxY;
+            inbox.post(
+                    () -> {
+                        if (a.scroll == inbox) inbox.scrollTo(0, y);
+                    });
             return true;
         }
         if (!filter.isEmpty()) {
@@ -156,6 +201,10 @@ final class Mailbox {
     }
 
     private void web() {
+        if (password != null) {
+            password.getText().clear();
+            dismissKeyboard(signIn);
+        }
         a.university(a.campus.mailUrl());
     }
 
@@ -163,85 +212,72 @@ final class Mailbox {
         int provider = a.campus.provider();
         boolean exchange = provider == 2;
         a.pageTitle(
-                t("Mail", "信箱"),
-                a.tool("CircleHelp", t("Mail help", "信箱說明"), MUTED, 21, 42, this::help));
-        LinearLayout hero = a.add(a.main, a.round(a.pad(a.column(), 17, 17), 0xffddf6ee, 18, 0));
-        LinearLayout band = a.add(hero, a.row());
+                "NTU Webmail",
+                a.tool("CircleHelp", t("Mail help", "信箱說明"), MUTED, 22, 48, this::help));
+        LinearLayout panel = a.add(a.main, a.card());
+        LinearLayout band = a.add(panel, a.pad(a.row(), 16, 8));
+        band.setBackgroundColor(MINT);
         LinearLayout words = a.fill(band, a.column());
-        a.fit(words, a.pill(t("NTU Webmail", "臺大信箱"), TEAL, 0xfff4fffb));
-        a.space(words, 9);
-        a.add(
-                words,
-                a.text(
-                        exchange ? "NTU Exchange" : t("Native inbox", "原生收件匣"),
-                        a.typeSize(22),
-                        760,
-                        0xff0d423e));
-        a.space(words, 7);
-        a.add(
-                words,
-                a.text(
-                        exchange
-                                ? t("Use your university mailbox here.", "在這裡使用校方信箱。")
-                                : t("Read, reply and turn mail into tasks.", "收信、回覆，將郵件加入待辦。"),
-                        13,
-                        530,
-                        0xff2f625b));
-        int art = a.width() < 360 ? 85 : Math.min(a.contentWidth() / 3, 172);
-        a.add(band, a.picture("mail-art"), art, Math.round(art * 0.8f));
-        a.space(hero, 16);
+        a.add(words, a.text(t("Mailbox type", "信箱類型"), 12, 600, TEAL));
+        a.space(words, 4);
+        LinearLayout choice = a.add(words, a.row());
+        a.fit(choice, a.text(a.campus.kind(provider), a.typeSize(19), 720, 0xff0d423e));
+        if (!busy) {
+            a.space(choice, 7);
+            a.add(choice, a.icon("ChevronDown", TEAL), 19, 19);
+            a.hit(
+                    band,
+                    t("Change mailbox type, ", "變更信箱類型，") + a.campus.kind(provider),
+                    a.campus::chooseAccount);
+        }
+        if (a.getResources().getConfiguration().fontScale <= 1.3f && a.width() >= 320) {
+            int art = a.width() < 360 ? 74 : 93;
+            a.add(band, a.picture("mail-art"), art, Math.round(art * .8f));
+        }
+        band.setMinimumHeight(a.dp(76));
+        LinearLayout area = a.add(panel, a.pad(a.column(), 16, 16));
+        if (!message.isEmpty()) {
+            alert(area);
+            a.space(area, 14);
+        }
         if (busy) {
-            loading(hero);
+            loading(area);
             a.add(
-                    hero,
+                    area,
                     a.linkButton(
                             t("Cancel", "取消"),
                             () -> {
                                 signOut();
                                 a.render(false);
                             }));
-        } else {
-            TextView sign =
-                    a.button(
-                            exchange
-                                    ? t("Open Exchange", "開啟 Exchange")
-                                    : t("Sign in to native mail", "登入原生信箱"),
-                            true,
-                            exchange ? this::web : this::login);
-            a.add(hero, a.round(sign, TEAL, 12, 0));
+            return;
         }
-        notice();
-        a.space(a.main, 16);
+        if (exchange) {
+            a.add(
+                    area,
+                    a.note(
+                            t(
+                                    "Sign in on NTU’s Exchange page inside this app.",
+                                    "請在 App 內的臺大 Exchange 網頁登入。")));
+            a.space(area, 14);
+            a.add(
+                    area,
+                    a.round(
+                            a.button(t("Open Exchange", "開啟 Exchange"), true, this::web),
+                            TEAL,
+                            12,
+                            0));
+        } else login(area, provider);
+        a.space(a.main, 14);
         LinearLayout choices = a.add(a.main, a.card());
-        a.menu(
-                choices,
-                "User",
-                t("Mailbox type", "信箱類型"),
-                a.campus.kind(provider),
-                a.campus::chooseAccount);
         if (!exchange)
             a.menu(
                     choices,
                     "Globe",
                     t("Open NTU Webmail", "開啟臺大網頁信箱"),
-                    t("Official sign-in, folders and attachments", "校方登入頁、資料夾與附件"),
+                    t("Separate sign-in for folders and attachments", "另行登入，查看資料夾與附件"),
                     this::web);
         a.menu(choices, "LogOut", t("Clear sign-ins", "清除登入紀錄"), a.campus::clear);
-        a.space(a.main, 16);
-        LinearLayout protection = a.add(a.main, a.pad(a.row(), 3, 2));
-        a.add(protection, a.icon("ShieldCheck", TEAL), 20, 20);
-        a.space(protection, 10);
-        a.fill(
-                protection,
-                a.note(
-                        exchange
-                                ? t(
-                                        "Sign in on NTU’s Exchange page inside this app.",
-                                        "請使用 App 內的臺大 Exchange 登入頁。")
-                                : t(
-                                        "Native mail connects directly to NTU. Webmail uses a"
-                                                + " separate in-app sign-in.",
-                                        "原生信箱直接連線至臺大。網頁信箱可在 App 內另行登入。")));
     }
 
     private void help() {
@@ -258,6 +294,18 @@ final class Mailbox {
                                         + " won’t create a Sent folder copy.",
                                 "學號及非學號網頁信箱可使用 POP3 讀取近期郵件，並使用 SMTP"
                                         + " 寄送純文字信件。伺服器上的郵件會保留，已讀狀態僅限於本次登入。寄信不會在「寄件備份」建立副本。")));
+        a.space(p, 15);
+        a.add(
+                p,
+                a.note(
+                        t("NTU’s secure mail servers", "臺大加密郵件伺服器")
+                                + "\n"
+                                + MailClient.STUDENTS
+                                + " / "
+                                + MailClient.OTHERS
+                                + "  ·  POP3S\n"
+                                + MailClient.SEND
+                                + "  ·  SMTPS"));
         a.space(p, 15);
         a.add(p, a.title(t("Official Webmail", "校方網頁信箱"), 17));
         a.space(p, 8);
@@ -283,38 +331,28 @@ final class Mailbox {
     private void secure(EditText e) {
         e.setSaveEnabled(false);
         e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        e.setImeOptions(e.getImeOptions() | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        e.setImeOptions(
+                e.getImeOptions()
+                        | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                        | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         e.setFilterTouchesWhenObscured(true);
     }
 
-    private void login() {
-        final int provider = a.campus.provider();
-        if (provider == 2) {
-            web();
+    private void login(LinearLayout area, int provider) {
+        // Keep the live text controls through layout changes without serializing their contents.
+        // Leaving this tab, switching mailbox, signing out, or timing out clears both fields.
+        if (signIn != null && signInZh != a.zh) clearFields();
+        if (signIn != null) {
+            if (signIn.getParent() instanceof ViewGroup)
+                ((ViewGroup) signIn.getParent()).removeView(signIn);
+            a.add(area, signIn);
             return;
         }
-        LinearLayout p = a.sheet(t("Native mail sign-in", "登入原生信箱"));
-        a.dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        LinearLayout connectionInfo = a.add(p, a.round(a.pad(a.row(), 12, 12), MINT, 12, 0));
-        a.add(connectionInfo, a.icon("LockKeyhole", TEAL), 19, 19);
-        a.space(connectionInfo, 10);
-        LinearLayout server = a.fill(connectionInfo, a.column());
-        a.add(server, a.text(t("Direct connection to NTU", "直接連線至臺大"), 14, 700, TEAL));
-        a.space(server, 4);
-        a.add(
-                server,
-                a.text(
-                        (provider == 0 ? MailClient.STUDENTS : MailClient.OTHERS)
-                                + "  ·  POP3S\n"
-                                + MailClient.SEND
-                                + "  ·  SMTPS",
-                        12,
-                        510,
-                        TEAL));
-        a.space(p, 14);
-        EditText login =
+        signInZh = a.zh;
+        signIn = a.add(area, a.column());
+        username =
                 a.field(
-                        p,
+                        signIn,
                         provider == 0
                                 ? t("Student ID or NTU email", "學號或臺大信箱")
                                 : t("NTU account or email", "臺大帳號或信箱"),
@@ -322,69 +360,99 @@ final class Mailbox {
                         provider == 0 ? "b12345678@ntu.edu.tw" : "name@ntu.edu.tw",
                         false,
                         80);
-        login.setInputType(
+        username.setInputType(
                 InputType.TYPE_CLASS_TEXT
                         | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
                         | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        secure(login);
-        EditText secret =
-                a.field(p, t("Webmail password", "信箱密碼"), "", t("Password", "密碼"), false, 512);
-        secret.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        secure(secret);
-        a.add(
-                p,
-                a.note(
-                        t(
-                                "This independent mail client sends your login only to NTU over"
-                                    + " TLS. It keeps your password in memory until sign-out, app"
-                                    + " closure or 10 minutes in the background.",
-                                "此非官方郵件程式只會透過 TLS 向臺大驗證帳密。密碼僅暫存於記憶體，登出、關閉 App 或在背景停留 10 分鐘即清除。")));
-        a.space(p, 15);
+        username.setImeOptions(EditorInfo.IME_ACTION_NEXT);
+        secure(username);
+        password =
+                a.field(signIn, t("Webmail password", "信箱密碼"), "", t("Password", "密碼"), false, 512);
+        password.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        password.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        secure(password);
+        username.setNextFocusForwardId(password.getId());
         TextView enter =
                 a.add(
-                        p,
-                        a.button(
-                                t("Sign in", "登入"),
-                                true,
-                                () -> {
-                                    String name = MailClient.userName(login.getText().toString());
-                                    if (name.isEmpty()) {
-                                        login.setError(
-                                                t(
-                                                        "Enter an NTU ID or @ntu.edu.tw email.",
-                                                        "請輸入臺大帳號或 @ntu.edu.tw 信箱。"));
-                                        return;
-                                    }
-                                    char[] pass = new char[secret.length()];
-                                    if (pass.length == 0) {
-                                        secret.setError(t("Enter your mail password.", "請輸入信箱密碼。"));
-                                        return;
-                                    }
-                                    secret.getText().getChars(0, pass.length, pass, 0);
-                                    secret.getText().clear();
-                                    try {
-                                        connection = new MailClient(name, pass, provider);
-                                    } catch (IllegalArgumentException invalid) {
-                                        secret.setError(
-                                                t("Check your email and password.", "請確認信箱和密碼。"));
-                                        return;
-                                    } finally {
-                                        Arrays.fill(pass, '\0');
-                                    }
-                                    a.closeSheet();
-                                    refresh(false);
-                                }));
+                        signIn,
+                        a.round(
+                                a.button(t("Sign in to inbox", "登入收件匣"), true, this::connect),
+                                TEAL,
+                                12,
+                                0));
+        enter.setMinHeight(a.dp(48));
         enter.setFilterTouchesWhenObscured(true);
-        a.space(p, 6);
-        a.add(p, a.linkButton(t("Use NTU’s sign-in page instead", "改用臺大網頁登入"), this::web));
+        password.setOnEditorActionListener(
+                (v, action, event) -> {
+                    if (action != EditorInfo.IME_ACTION_DONE || v != password) return false;
+                    enter.performClick();
+                    return true;
+                });
+        a.space(signIn, 13);
+        LinearLayout lock = a.add(signIn, a.row());
+        a.add(lock, a.icon("LockKeyhole", TEAL), 14, 14);
+        a.space(lock, 6);
+        String server = provider == 0 ? MailClient.STUDENTS : MailClient.OTHERS;
+        a.fill(lock, a.text(server + "  ·  TLS", 12.5f, 640, TEAL));
+        a.space(signIn, 6);
+        a.add(
+                signIn,
+                a.text(
+                        t(
+                                "This independent app connects directly to NTU. Your password stays"
+                                    + " in memory until sign-out or 10 minutes in the background.",
+                                "此非官方 App 直接連線至臺大。密碼僅暫存在記憶體，登出或在背景停留 10 分鐘後即清除。"),
+                        12.5f,
+                        490,
+                        MUTED));
+    }
+
+    private void connect() {
+        int provider = a.campus.provider();
+        if (!visible() || busy || signIn == null || provider == 2) return;
+        String name = MailClient.userName(username.getText().toString());
+        if (name.isEmpty()) {
+            username.requestFocus();
+            username.setError(
+                    t("Enter an NTU ID or @ntu.edu.tw email.", "請輸入臺大帳號或 @ntu.edu.tw 信箱。"));
+            return;
+        }
+        if (password.length() == 0) {
+            password.requestFocus();
+            password.setError(t("Enter your mail password.", "請輸入信箱密碼。"));
+            return;
+        }
+        char[] pass = new char[password.length()];
+        password.getText().getChars(0, pass.length, pass, 0);
+        password.getText().clear();
+        try {
+            connection = new MailClient(name, pass, provider);
+        } catch (IllegalArgumentException invalid) {
+            password.setError(t("Check your email and password.", "請確認信箱和密碼。"));
+            return;
+        } finally {
+            Arrays.fill(pass, '\0');
+        }
+        clearFields();
+        refresh(false);
     }
 
     private void notice() {
         if (message.isEmpty()) return;
         a.space(a.main, 13);
-        a.add(
-                a.main,
-                a.round(a.pad(a.text(message, 14, 560, 0xff87451a), 14, 12), 0xfffff1df, 12, 0));
+        alert(a.main);
+    }
+
+    private void alert(LinearLayout parent) {
+        TextView notice =
+                a.add(
+                        parent,
+                        a.round(
+                                a.pad(a.text(message, 14, 560, 0xff87451a), 14, 12),
+                                0xfffff1df,
+                                12,
+                                0));
+        notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     }
 
     private void loading(LinearLayout p) {
@@ -403,8 +471,14 @@ final class Mailbox {
     }
 
     private void perform(String label, boolean preserve, Action task) {
+        perform(label, preserve, null, task);
+    }
+
+    private void perform(String label, boolean preserve, MailClient.Letter reading, Action task) {
         if (connection == null || busy) return;
         final MailClient using = connection;
+        if (visible() && a.getCurrentFocus() instanceof EditText)
+            dismissKeyboard(a.getCurrentFocus());
         busy = true;
         operation = label;
         message = "";
@@ -417,6 +491,10 @@ final class Mailbox {
                                 () -> {
                                     if (using != connection || a.isDestroyed()) return;
                                     busy = false;
+                                    if (reading != null && reading != current) {
+                                        update(true);
+                                        return;
+                                    }
                                     apply.run();
                                     update(preserve);
                                 });
@@ -425,6 +503,10 @@ final class Mailbox {
                                 () -> {
                                     if (using != connection || a.isDestroyed()) return;
                                     busy = false;
+                                    if (reading != null && reading != current) {
+                                        update(true);
+                                        return;
+                                    }
                                     if (!signedIn) signOut();
                                     message = problem(failure);
                                     if (failure instanceof MailClient.SendUncertain)
@@ -501,69 +583,93 @@ final class Mailbox {
 
     private void inbox() {
         LinearLayout tools = a.row();
-        a.fit(
-                tools,
-                a.tool("RefreshCw", t("Refresh mail", "重新收信"), BLUE, 20, 43, () -> refresh(false)));
-        a.fit(tools, a.tool("Ellipsis", t("Mail options", "信箱選單"), INK, 21, 43, this::options));
+        FrameLayout refresh =
+                a.fit(
+                        tools,
+                        a.tool(
+                                "RefreshCw",
+                                t("Refresh mail", "重新收信"),
+                                busy ? MUTED : TEAL,
+                                21,
+                                48,
+                                this::refresh));
+        refresh.setEnabled(!busy);
+        a.fit(tools, a.tool("Ellipsis", t("Mail options", "信箱選單"), INK, 21, 48, this::options));
         a.pageTitle(t("Inbox", "收件匣"), tools);
         LinearLayout account = a.add(a.main, a.row());
         a.add(account, a.icon("ShieldCheck", TEAL), 17, 17);
         a.space(account, 7);
         a.fill(account, a.truncate(a.text(connection.address, 14, 620, TEAL), 1));
         a.space(account, 9);
-        a.fit(account, a.pill(Integer.toString(total), TEAL, MINT));
+        a.fit(account, a.pill(letters.size() + " / " + total, TEAL, MINT));
         a.space(a.main, 13);
         LinearLayout bar = a.add(a.main, a.row());
-        TextView compose =
-                a.fill(
-                        bar,
-                        a.button(
-                                draft() ? t("Resume draft", "繼續編輯草稿") : t("Compose", "撰寫郵件"),
-                                true,
-                                () -> compose(null)));
-        a.round(compose, TEAL, 12, 0);
-        a.space(bar, 9);
-        a.fill(bar, a.button(t("Webmail", "網頁信箱"), false, this::web));
-        a.space(bar, 9);
-        a.fit(
-                bar,
-                a.round(
+        LinearLayout search = a.fill(bar, a.round(a.pad(a.row(), 13, 0, 0, 0), WHITE, 13, LINE));
+        a.add(search, a.icon("Search", MUTED), 19, 19);
+        EditText query = a.fill(search, new EditText(a));
+        query.setBackground(null);
+        query.setTextSize(14);
+        query.setTypeface(a.font(510));
+        query.setMinHeight(a.dp(48));
+        a.pad(query, 9, 8);
+        query.setTextColor(INK);
+        query.setHintTextColor(MUTED);
+        query.setSingleLine(true);
+        query.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        query.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        query.setFilters(new InputFilter[] {new InputFilter.LengthFilter(150)});
+        secure(query);
+        query.setHint(t("Sender or subject", "搜尋寄件人或主旨"));
+        query.setText(filter);
+        query.setSelection(query.length());
+        query.setOnEditorActionListener(
+                (v, action, event) -> {
+                    if (action != EditorInfo.IME_ACTION_SEARCH) return false;
+                    dismissKeyboard(v);
+                    return true;
+                });
+        FrameLayout clear =
+                a.fit(
+                        search,
                         a.tool(
-                                filter.isEmpty() ? "Search" : "X",
-                                filter.isEmpty()
-                                        ? t("Search loaded mail", "搜尋已載入的信件")
-                                        : t("Clear search", "清除搜尋"),
-                                INK,
-                                20,
-                                47,
+                                "X",
+                                t("Clear search", "清除搜尋"),
+                                MUTED,
+                                18,
+                                48,
                                 () -> {
-                                    if (filter.isEmpty()) search();
-                                    else {
-                                        filter = "";
-                                        a.render(false);
-                                    }
-                                }),
-                        WHITE,
-                        12,
-                        LINE));
+                                    query.setText("");
+                                    dismissKeyboard(query);
+                                }));
+        a.space(bar, 9);
+        String action = draft() ? t("Resume draft", "繼續編輯草稿") : t("Compose", "撰寫郵件");
+        LinearLayout compose = a.fit(bar, a.round(a.pad(a.row(), 14, 12), TEAL, 13, 0));
+        compose.setMinimumHeight(a.dp(48));
+        a.add(compose, a.icon(draft() ? "FileText" : "SquarePen", WHITE), 20, 20);
+        boolean wide =
+                a.contentWidth() >= 360 && a.getResources().getConfiguration().fontScale <= 1.1f;
+        if (wide) {
+            a.space(compose, 7);
+            a.fit(compose, a.text(draft() ? t("Draft", "草稿") : t("Compose", "寫信"), 14, 680, WHITE));
+        }
+        a.hit(compose, action, () -> compose(null));
+        compose.setEnabled(!busy);
+        if (busy) compose.setAlpha(.55f);
         notice();
         if (busy) loading(a.main);
-        if (!filter.isEmpty()) {
-            a.space(a.main, 12);
-            a.add(
-                    a.main,
-                    a.truncate(a.note(t("Search results for “", "搜尋「") + filter + t("”", "」")), 2));
-        }
         a.space(a.main, 13);
         LinearLayout list = a.add(a.main, a.card());
-        int count = 0;
+        List<String> headers = new ArrayList<>();
+        List<View> rows = new ArrayList<>();
+        List<View> dividers = new ArrayList<>();
         for (MailClient.Letter item : letters) {
-            if (!filter.isEmpty()
-                    && !(item.subject + "\n" + item.from + "\n" + item.address)
-                            .toLowerCase(Locale.ROOT)
-                            .contains(filter.toLowerCase(Locale.ROOT))) continue;
-            if (count++ > 0) a.rule(list);
+            headers.add(
+                    (item.subject + "\n" + item.from + "\n" + item.address)
+                            .toLowerCase(Locale.ROOT));
+            a.rule(list);
+            dividers.add(list.getChildAt(list.getChildCount() - 1));
             LinearLayout row = a.add(list, a.pad(a.row(), 12, 14));
+            rows.add(row);
             boolean read = opened.contains(item.key);
             FrameLayout badge =
                     a.add(row, a.round(new FrameLayout(a), read ? FAINT : MINT, 20, 0), 39, 39);
@@ -586,47 +692,50 @@ final class Mailbox {
             a.add(
                     text,
                     a.truncate(a.text(subject(item), 14, read ? 470 : 610, read ? MUTED : INK), 2));
-            a.hit(row, null, () -> read(item));
+            a.hit(row, name + ", " + subject(item) + ", " + stamp(item, true), () -> read(item));
+            row.setEnabled(!busy);
         }
-        if (count == 0)
-            a.add(
-                    list,
-                    a.pad(
-                            a.note(
-                                    filter.isEmpty()
-                                            ? t("No messages in this inbox.", "此收件匣尚無郵件。")
-                                            : t(
-                                                    "No matches among loaded messages.",
-                                                    "已載入的信件中沒有符合的結果。")),
-                            16,
-                            18));
+        TextView empty = a.add(list, a.pad(a.note(""), 16, 18));
+        empty.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        // Filtering the already loaded headers never touches the network or replaces the editor.
+        Runnable apply =
+                () -> {
+                    String needle = filter.trim().toLowerCase(Locale.ROOT);
+                    clear.setVisibility(filter.isEmpty() ? View.GONE : View.VISIBLE);
+                    int count = 0;
+                    for (int i = 0; i < headers.size(); i++) {
+                        boolean show = headers.get(i).contains(needle);
+                        dividers.get(i).setVisibility(show && count > 0 ? View.VISIBLE : View.GONE);
+                        rows.get(i).setVisibility(show ? View.VISIBLE : View.GONE);
+                        if (show) count++;
+                    }
+                    empty.setVisibility(count == 0 ? View.VISIBLE : View.GONE);
+                    if (count == 0)
+                        empty.setText(
+                                needle.isEmpty()
+                                        ? t("No messages in this inbox.", "此收件匣尚無郵件。")
+                                        : t(
+                                                "No matches among loaded messages.",
+                                                "已載入的信件中沒有符合的結果。"));
+                };
+        apply.run();
+        query.addTextChangedListener(
+                new TextWatcher() {
+                    public void beforeTextChanged(
+                            CharSequence s, int start, int count, int after) {}
+
+                    public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+                    public void afterTextChanged(Editable s) {
+                        if (!signedIn || !query.isAttachedToWindow()) return;
+                        filter = s.toString();
+                        apply.run();
+                    }
+                });
         if (!busy && !letters.isEmpty() && letters.get(letters.size() - 1).number > 1) {
             a.space(a.main, 10);
             a.add(a.main, a.linkButton(t("Load older messages", "載入較早的郵件"), () -> refresh(true)));
         }
-    }
-
-    private void search() {
-        LinearLayout p = a.sheet(t("Search loaded mail", "搜尋已載入的信件"));
-        EditText q =
-                a.field(
-                        p,
-                        t("Sender or subject", "寄件人或主旨"),
-                        filter,
-                        t("Search…", "搜尋…"),
-                        false,
-                        150);
-        secure(q);
-        a.add(
-                p,
-                a.button(
-                        t("Search", "搜尋"),
-                        true,
-                        () -> {
-                            filter = q.getText().toString().trim();
-                            a.closeSheet();
-                            a.render(false);
-                        }));
     }
 
     private void options() {
@@ -673,12 +782,14 @@ final class Mailbox {
 
     private void read(MailClient.Letter item) {
         if (busy) return;
+        if (current == null) inboxY = a.scroll.getScrollY();
         current = item;
         body = "";
         attached = clipped = false;
         perform(
                 t("Opening message…", "正在開啟郵件…"),
                 false,
+                item,
                 c -> {
                     MailClient.Body content = c.read(item);
                     String plain = content.plain;
@@ -693,7 +804,6 @@ final class Mailbox {
                     }
                     final String display = plain;
                     return () -> {
-                        if (current != item) return;
                         body = display;
                         attached = content.attachments;
                         clipped = content.clipped;
@@ -705,9 +815,23 @@ final class Mailbox {
     private void reader() {
         final MailClient.Letter item = current;
         LinearLayout toolbar = a.add(a.main, a.row());
-        a.fit(toolbar, a.tool("ArrowLeft", t("Inbox", "收件匣"), INK, 22, 43, this::back));
+        a.fit(toolbar, a.tool("ArrowLeft", t("Inbox", "收件匣"), INK, 22, 48, this::back));
         a.fill(toolbar, a.title(t("Message", "郵件"), 20));
-        a.fit(toolbar, a.tool("Globe", t("Webmail", "網頁信箱"), TEAL, 21, 43, this::web));
+        if (!busy && !item.reply.isEmpty())
+            a.fit(
+                    toolbar,
+                    a.round(
+                            a.tool(
+                                    "Reply",
+                                    t("Reply to ", "回覆 ") + item.reply,
+                                    TEAL,
+                                    22,
+                                    48,
+                                    () -> compose(item)),
+                            MINT,
+                            24,
+                            0));
+        a.fit(toolbar, a.tool("Globe", t("Webmail", "網頁信箱"), TEAL, 21, 48, this::web));
         a.space(a.main, 10);
         LinearLayout panel = a.add(a.main, a.pad(a.card(), 16, 17));
         a.add(panel, a.title(subject(item), 19));
@@ -749,7 +873,7 @@ final class Mailbox {
         notice();
         a.space(a.main, 12);
         LinearLayout actions = a.add(a.main, a.card());
-        if (!item.reply.isEmpty())
+        if (!busy && !item.reply.isEmpty())
             a.menu(actions, "Reply", t("Reply", "回覆"), item.reply, () -> compose(item));
         a.menu(
                 actions,
@@ -763,7 +887,7 @@ final class Mailbox {
 
     private void compose(MailClient.Letter reply) {
         if (busy || connection == null || !signedIn) return;
-        if (reply != null && draft() && (parent.isEmpty() || !parent.equals(reply.id))) {
+        if (reply != null && draft() && !replyKey.equals(reply.key)) {
             a.confirm(
                     t("Keep editing your draft?", "繼續編輯草稿？"),
                     t(
@@ -774,7 +898,8 @@ final class Mailbox {
                     () -> compose(null));
             return;
         }
-        if (reply != null && !draft()) {
+        boolean newReply = reply != null && !draft();
+        if (newReply) {
             draftTo = reply.reply;
             String original = subject(reply);
             draftSubject =
@@ -784,9 +909,11 @@ final class Mailbox {
                                     : "Re: " + original,
                             250);
             parent = reply.id;
+            replyKey = reply.key;
         }
+        final String prefilledTo = draftTo, prefilledSubject = draftSubject;
         final MailClient active = connection;
-        LinearLayout p = a.sheet(t("Compose mail", "撰寫郵件"));
+        LinearLayout p = a.sheet(replyKey.isEmpty() ? t("Compose mail", "撰寫郵件") : t("Reply", "回覆"));
         Dialog editor = a.dialog;
         a.add(p, a.truncate(a.note(t("From ", "寄件者 ") + active.address), 2));
         a.space(p, 13);
@@ -804,9 +931,26 @@ final class Mailbox {
                         true,
                         48000);
         content.setMinLines(5);
+        to.setImeOptions(EditorInfo.IME_ACTION_NEXT);
+        to.setNextFocusForwardId(topic.getId());
+        topic.setImeOptions(EditorInfo.IME_ACTION_NEXT);
+        topic.setNextFocusForwardId(content.getId());
         secure(to);
         secure(topic);
         secure(content);
+        EditText focus = draftTo.isEmpty() ? to : draftSubject.isEmpty() ? topic : content;
+        focus.post(
+                () -> {
+                    if (connection != active
+                            || a.dialog != editor
+                            || !editor.isShowing()
+                            || pausedAt > 0) return;
+                    focus.requestFocus();
+                    focus.setSelection(focus.length());
+                    InputMethodManager keyboard = a.getSystemService(InputMethodManager.class);
+                    if (keyboard != null)
+                        keyboard.showSoftInput(focus, InputMethodManager.SHOW_IMPLICIT);
+                });
         Runnable keep =
                 () -> {
                     if (connection == active) {
@@ -815,12 +959,20 @@ final class Mailbox {
                         draftBody = content.getText().toString();
                     }
                 };
-        boolean[] committing = {false};
+        boolean[] committing = {false}, saving = {false};
         editor.setOnDismissListener(
                 which -> {
                     if (a.dialog == editor) a.dialog = null;
                     if (!committing[0] && connection == active) {
                         keep.run();
+                        if (!draft()
+                                || (newReply
+                                        && !saving[0]
+                                        && draftBody.isEmpty()
+                                        && draftTo.equals(prefilledTo)
+                                        && draftSubject.equals(prefilledSubject))) clearDraft();
+                        else if (draft() && visible())
+                            a.toast(t("Draft saved for this session.", "草稿已暫存至本次登入結束。"));
                         if (visible()) a.render(true);
                     }
                 });
@@ -832,82 +984,106 @@ final class Mailbox {
                                         + " copy.",
                                 "登入期間只在記憶體中保留草稿，SMTP 不會保留寄件備份。")));
         a.space(p, 13);
+        TextView review =
+                a.add(
+                        p,
+                        a.button(
+                                t("Review before sending", "確認寄送內容"),
+                                true,
+                                () -> {
+                                    keep.run();
+                                    if (!MailClient.recipient(draftTo)) {
+                                        to.requestFocus();
+                                        to.setError(
+                                                t(
+                                                        "Enter one valid email address.",
+                                                        "請輸入一個有效的電子郵件地址。"));
+                                        return;
+                                    }
+                                    if (draftSubject.isEmpty()
+                                            || !draftSubject.equals(
+                                                    MailClient.clean(draftSubject, 250))) {
+                                        topic.requestFocus();
+                                        topic.setError(t("Enter a valid subject.", "請輸入有效的主旨。"));
+                                        return;
+                                    }
+                                    if (draftBody.trim().isEmpty()) {
+                                        content.requestFocus();
+                                        content.setError(t("Write a message.", "請輸入信件內容。"));
+                                        return;
+                                    }
+                                    String prompt =
+                                            t("Send to ", "收件人 ") + draftTo + "\n\n" + draftSubject;
+                                    if (uncertain)
+                                        prompt =
+                                                t(
+                                                                "A previous delivery was"
+                                                                    + " unconfirmed. Sending again"
+                                                                    + " may create a"
+                                                                    + " duplicate.\n\n",
+                                                                "上次寄送結果未確認，重寄可能造成重複信件。\n\n")
+                                                        + prompt;
+                                    AlertDialog dialog =
+                                            new AlertDialog.Builder(a)
+                                                    .setTitle(t("Send this message?", "確定寄送？"))
+                                                    .setMessage(prompt)
+                                                    .setNegativeButton(
+                                                            t("Keep editing", "繼續編輯"), null)
+                                                    .setPositiveButton(
+                                                            t("Send", "寄送"),
+                                                            (d, i) -> {
+                                                                if (connection != active || busy)
+                                                                    return;
+                                                                committing[0] = true;
+                                                                a.closeSheet();
+                                                                String recipient = draftTo,
+                                                                        subject = draftSubject,
+                                                                        contents = draftBody,
+                                                                        thread = parent;
+                                                                perform(
+                                                                        t("Sending…", "正在寄送…"),
+                                                                        false,
+                                                                        c -> {
+                                                                            c.send(
+                                                                                    recipient,
+                                                                                            subject,
+                                                                                    contents,
+                                                                                            thread);
+                                                                            return () -> {
+                                                                                clearDraft();
+                                                                                current = null;
+                                                                                body = "";
+                                                                                a.toast(
+                                                                                        t(
+                                                                                                "Message"
+                                                                                                    + " accepted"
+                                                                                                    + " by NTU.",
+                                                                                                "臺大郵件伺服器已接受信件。"));
+                                                                            };
+                                                                        });
+                                                            })
+                                                    .create();
+                                    confirmation = dialog;
+                                    dialog.setOnDismissListener(
+                                            which -> {
+                                                if (confirmation == dialog) confirmation = null;
+                                            });
+                                    dialog.getWindow()
+                                            .addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                                    dialog.show();
+                                    dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                                            .setFilterTouchesWhenObscured(true);
+                                }));
+        a.round(review, TEAL, 12, 0);
+        review.setFilterTouchesWhenObscured(true);
+        a.space(p, 7);
         a.add(
                 p,
-                a.button(
-                        t("Review before sending", "確認寄送內容"),
-                        true,
+                a.linkButton(
+                        t("Save draft for this session", "本次登入期間暫存草稿"),
                         () -> {
-                            keep.run();
-                            if (!MailClient.recipient(draftTo)) {
-                                to.setError(t("Enter one valid email address.", "請輸入一個有效的電子郵件地址。"));
-                                return;
-                            }
-                            if (draftSubject.isEmpty()
-                                    || !draftSubject.equals(MailClient.clean(draftSubject, 250))) {
-                                topic.setError(t("Enter a valid subject.", "請輸入有效的主旨。"));
-                                return;
-                            }
-                            if (draftBody.trim().isEmpty()) {
-                                content.setError(t("Write a message.", "請輸入信件內容。"));
-                                return;
-                            }
-                            String prompt = t("Send to ", "收件人 ") + draftTo + "\n\n" + draftSubject;
-                            if (uncertain)
-                                prompt =
-                                        t(
-                                                        "A previous delivery was unconfirmed."
-                                                                + " Sending again may create a"
-                                                                + " duplicate.\n\n",
-                                                        "上次寄送結果未確認，重寄可能造成重複信件。\n\n")
-                                                + prompt;
-                            AlertDialog dialog =
-                                    new AlertDialog.Builder(a)
-                                            .setTitle(t("Send this message?", "確定寄送？"))
-                                            .setMessage(prompt)
-                                            .setNegativeButton(t("Keep editing", "繼續編輯"), null)
-                                            .setPositiveButton(
-                                                    t("Send", "寄送"),
-                                                    (d, i) -> {
-                                                        if (connection != active || busy) return;
-                                                        committing[0] = true;
-                                                        a.closeSheet();
-                                                        String recipient = draftTo,
-                                                                subject = draftSubject,
-                                                                contents = draftBody,
-                                                                thread = parent;
-                                                        perform(
-                                                                t("Sending…", "正在寄送…"),
-                                                                false,
-                                                                c -> {
-                                                                    c.send(
-                                                                            recipient, subject,
-                                                                            contents, thread);
-                                                                    return () -> {
-                                                                        clearDraft();
-                                                                        current = null;
-                                                                        body = "";
-                                                                        a.toast(
-                                                                                t(
-                                                                                        "Message"
-                                                                                            + " accepted"
-                                                                                            + " by NTU.",
-                                                                                        "臺大郵件伺服器已接受信件。"));
-                                                                    };
-                                                                });
-                                                    })
-                                            .create();
-                            confirmation = dialog;
-                            dialog.setOnDismissListener(
-                                    which -> {
-                                        if (confirmation == dialog) confirmation = null;
-                                    });
-                            dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-                            dialog.show();
-                            dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-                                    .setFilterTouchesWhenObscured(true);
+                            saving[0] = true;
+                            a.closeSheet();
                         }));
-        a.space(p, 7);
-        a.add(p, a.linkButton(t("Save draft for this session", "本次登入期間暫存草稿"), a::closeSheet));
     }
 }

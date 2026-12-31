@@ -7,7 +7,6 @@ import static app.ntucool.companion.StudentActivity.*;
 import android.app.Activity;
 import android.content.Intent;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 
@@ -59,55 +58,130 @@ final class Campus {
                 CampusUrls.mail(url) ? OPEN_MAIL : OPEN_COOL);
     }
 
-    private void tile(
-            LinearLayout row,
-            String glyph,
-            String label,
-            String detail,
-            int accent,
-            int bg,
-            Runnable click) {
-        boolean small = a.width() < 355;
-        LinearLayout box = a.pad(a.card(), small ? 11 : 14, 13);
-        LinearLayout bar = a.add(box, a.row());
-        FrameLayout mark = a.add(bar, a.round(new FrameLayout(a), bg, 11, 0), 36, 36);
-        a.place(mark, a.icon(glyph, accent), 21, 21, Gravity.CENTER, 0, 0);
-        // An empty View with WRAP_CONTENT height can consume the full viewport when
-        // ScrollView measures its children again after an inset or font-size change.
-        a.add(bar, new View(a), 0, 1, 1);
-        a.add(bar, a.icon("ChevronRight", MUTED), 16, 16);
-        a.space(box, 9);
-        a.add(box, a.text(label, a.typeSize(16), 735, INK));
-        a.space(box, 3);
-        a.add(box, a.text(detail, 12, 560, MUTED));
-        a.add(row, a.hit(box, label + " · " + detail, click), 0, WRAP, 1);
+    private void action(
+            String icon, String label, String detail, int accent, int background, Runnable tap) {
+        boolean blue = accent == WHITE;
+        LinearLayout panel =
+                a.add(a.main, a.pad(a.round(a.row(), background, 16, blue ? 0 : LINE), 14, 13));
+        FrameLayout logo =
+                a.add(panel, a.round(new FrameLayout(a), blue ? 0x25ffffff : MINT, 12, 0), 40, 40);
+        a.place(logo, a.icon(icon, accent), 22, 22, Gravity.CENTER, 0, 0);
+        a.space(panel, 13);
+        LinearLayout text = a.fill(panel, a.column());
+        a.add(text, a.text(label, a.typeSize(16), 735, blue ? WHITE : INK));
+        a.space(text, 3);
+        a.add(text, a.text(detail, 12.5f, 530, blue ? 0xffe6eeff : MUTED));
+        a.space(panel, 6);
+        a.add(panel, a.icon("ChevronRight", blue ? WHITE : MUTED), 19, 19);
+        a.hit(panel, label + " · " + detail, tap);
     }
 
     void home() {
-        a.space(a.main, 13);
-        LinearLayout services = a.add(a.main, a.row());
-        services.setGravity(Gravity.TOP);
-        tile(
-                services,
+        if (a.demo) return;
+        if (a.connected) {
+            syncLine();
+            return;
+        }
+        a.space(a.main, 14);
+        boolean saved = a.sync.exists();
+        action(
                 "BookOpen",
-                "NTU COOL",
-                t("Sign in · Courses", "登入與查看課程"),
+                saved
+                        ? t("Return to NTU COOL", "回到 NTU COOL")
+                        : t("Sign in to NTU COOL", "登入 NTU COOL"),
+                saved ? a.sync.stamp() : t("Courses, assignments and grades", "課程、作業與成績"),
+                WHITE,
                 BLUE,
-                LIGHT,
-                () -> open(CampusUrls.SSO));
-        a.space(services, 11);
-        tile(
-                services,
+                a.sync::account);
+        a.space(a.main, 10);
+        action(
                 "Mail",
-                "NTU Webmail",
-                a.mailbox.active() ? t("Native inbox", "原生收件匣") : t("Sign in · Inbox", "登入與收信"),
+                t("NTU Mail", "臺大信箱"),
+                a.mailbox.active()
+                        ? t("Open your inbox", "開啟收件匣")
+                        : t("Read, reply and compose", "閱讀、回覆與撰寫郵件"),
                 TEAL,
-                MINT,
-                () -> {
-                    if (a.mailbox.active()) a.go(MAIL);
-                    else open(mailUrl());
-                });
-        a.space(a.main, 15);
+                WHITE,
+                () -> a.go(MAIL));
+        a.space(a.main, 16);
+    }
+
+    void syncLine() {
+        LinearLayout bar = a.add(a.main, a.row());
+        a.add(bar, a.icon("CloudDownload", BLUE), 17, 17);
+        a.space(bar, 7);
+        a.fill(bar, a.text(a.sync.stamp(), 12.5f, 590, MUTED));
+        a.fit(
+                bar,
+                a.tool("RefreshCw", t("Refresh courses", "更新課程"), BLUE, 18, 44, a.sync::refresh));
+        a.fit(bar, a.tool("Ellipsis", t("COOL account", "COOL 帳號"), INK, 19, 44, a.sync::account));
+        a.space(a.main, 6);
+    }
+
+    void shortcuts() {
+        int unread = 0;
+        for (JSONObject o : a.board.list(NEWS)) if (!o.optBoolean("read")) unread++;
+        if (a.demo) a.space(a.main, 14);
+        LinearLayout line = a.add(a.main, a.row());
+        line.setGravity(Gravity.TOP);
+        quick(line, "Megaphone", t("News", "公告"), 0xff6742b7, 0xfff1ecff, unread, () -> a.go(NEWS));
+        a.space(line, 9);
+        quick(line, "GraduationCap", t("Grades", "成績"), TEAL, MINT, 0, () -> a.go(GRADES));
+        a.space(line, 9);
+        quick(
+                line,
+                "CalendarPlus",
+                t("Add event", "新增行程"),
+                0xffb35c10,
+                0xfffff1da,
+                0,
+                () -> a.edit.event(null, "", a.today()));
+        a.space(a.main, 12);
+    }
+
+    private void quick(
+            LinearLayout parent,
+            String icon,
+            String title,
+            int color,
+            int bg,
+            int badge,
+            Runnable action) {
+        LinearLayout cell = a.add(parent, a.pad(a.card(), 4, 12), 0, WRAP, 1);
+        cell.setGravity(Gravity.CENTER);
+        FrameLayout place = a.add(cell, new FrameLayout(a), 56, 34);
+        FrameLayout token =
+                a.place(
+                        place,
+                        a.round(new FrameLayout(a), bg, 12, 0),
+                        34,
+                        34,
+                        Gravity.CENTER,
+                        0,
+                        0);
+        a.place(token, a.icon(icon, color), 20, 20, Gravity.CENTER, 0, 0);
+        if (badge > 0) {
+            android.widget.TextView count =
+                    a.round(
+                            a.pad(
+                                    a.text(
+                                            badge > 99 ? "99+" : String.valueOf(badge),
+                                            10,
+                                            760,
+                                            WHITE),
+                                    4,
+                                    1),
+                            0xffc43439,
+                            8,
+                            WHITE);
+            count.setGravity(Gravity.CENTER);
+            count.setMinWidth(a.dp(16));
+            a.place(place, count, WRAP, WRAP, Gravity.TOP | Gravity.RIGHT, 0, 0);
+        }
+        a.space(cell, 7);
+        android.widget.TextView caption = a.add(cell, a.text(title, 13, 660, INK));
+        caption.setGravity(Gravity.CENTER);
+        a.hit(cell, title + (badge > 0 ? " " + badge : ""), action);
     }
 
     void startPlanner() {
@@ -115,19 +189,27 @@ final class Campus {
                 a.main,
                 t("My planner", "我的計畫"),
                 a.linkButton(t("Try demo", "查看範例"), () -> a.workspace(true)));
-        LinearLayout panel = a.add(a.main, a.card());
-        a.menu(
-                panel,
-                "CalendarPlus",
-                t("Import COOL calendar", "匯入 COOL 行事曆"),
-                t("Add classes and assignment deadlines", "加入課程與作業截止時間"),
-                this::calendar);
-        a.menu(panel, "BookMarked", t("Add a course", "新增課程"), () -> a.edit.course(null));
-        a.menu(
-                panel,
+        LinearLayout row = a.add(a.main, a.row());
+        row.setGravity(Gravity.TOP);
+        quick(
+                row,
+                "BookMarked",
+                t("Add course", "新增課程"),
+                0xff6742b7,
+                0xfff1ecff,
+                0,
+                () -> a.edit.course(null));
+        a.space(row, 9);
+        quick(
+                row,
                 "ListChecks",
-                t("Add a task", "新增待辦"),
+                t("Add task", "新增待辦"),
+                TEAL,
+                MINT,
+                0,
                 () -> a.edit.task(null, "", a.today()));
+        a.space(row, 9);
+        quick(row, "CalendarPlus", t("Import", "匯入日曆"), 0xffb35c10, 0xfffff1da, 0, this::calendar);
     }
 
     void calendar() {
@@ -195,9 +277,12 @@ final class Campus {
         a.menu(
                 list,
                 "BookOpen",
-                t("NTU COOL sign-in", "NTU COOL 登入"),
-                "cool.ntu.edu.tw",
-                () -> open(CampusUrls.SSO));
+                a.sync.exists()
+                        ? t("COOL account", "COOL 帳號")
+                        : t("Connect NTU COOL", "連結 NTU COOL"),
+                a.sync.exists() ? a.sync.stamp() : "cool.ntu.edu.tw",
+                a.sync::account);
+        a.menu(list, "Globe", t("NTU COOL website", "NTU COOL 網頁"), () -> open(CampusUrls.COOL));
         a.menu(list, "Mail", t("NTU Webmail", "臺大信箱"), kind(provider()), () -> a.go(MAIL));
         a.menu(list, "User", t("Choose a mailbox", "選擇信箱"), this::chooseAccount);
         a.menu(
@@ -211,10 +296,18 @@ final class Campus {
     void clear() {
         a.confirm(
                 t("Clear sign-ins?", "清除登入紀錄？"),
-                t(
-                        "End native mail access and remove NTU cookies and website data in this"
-                                + " app. Your planner and your mailbox on the server stay intact.",
-                        "登出原生信箱並移除 App 內的臺大網站 Cookie 和網站資料。個人計畫與伺服器上的郵件會保留。"),
+                a.sync.exists()
+                        ? t(
+                                "Remove the COOL copy on this phone, including any notes and"
+                                    + " changes in that workspace. Back it up first if needed. Sign"
+                                    + " out of mail and clear the app’s website data. Personal"
+                                    + " planner entries stay on this device.",
+                                "將移除此手機上的 COOL 資料與該空間的筆記及變更，請先備份。也會登出信箱並清除 App 網站資料，個人計畫保留。")
+                        : t(
+                                "End native mail access and remove NTU cookies and website data in"
+                                    + " this app. Your planner and your mailbox on the server stay"
+                                    + " intact.",
+                                "登出原生信箱並移除 App 內的臺大網站 Cookie 和網站資料。個人計畫與伺服器上的郵件會保留。"),
                 t("Clear sign-ins", "清除登入紀錄"),
                 true,
                 this::clearSessions);
@@ -223,6 +316,7 @@ final class Campus {
     private void clearSessions() {
         a.closeSheet();
         a.mailbox.signOut();
+        a.sync.clear();
         // Remove messages from the visible hierarchy even if the web process never returns.
         a.render(true);
         a.startActivityForResult(CampusActivity.erase(a, a.zh), CLEAR_SESSIONS);
@@ -255,11 +349,11 @@ final class Campus {
                 erase
                         ? t(
                                 "Native mail signed out. The app couldn’t confirm that the website"
-                                    + " sign-ins were cleared. Please try again.",
+                                        + " sign-ins were cleared. Please try again.",
                                 "原生信箱已登出，但無法確認網頁登入紀錄是否已清除。請再試一次。")
                         : t(
                                 "The page closed unexpectedly. If this happens again, update"
-                                    + " Android System WebView or Chrome on your device.",
+                                        + " Android System WebView or Chrome on your device.",
                                 "網頁意外關閉。若再次發生，請更新裝置上的 Android System WebView 或 Chrome。");
         LinearLayout content = a.sheet(heading);
         a.add(content, a.note(note));

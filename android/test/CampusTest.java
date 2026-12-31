@@ -44,6 +44,12 @@ final class CampusTest {
                     "https://homepage.ntu.edu.tw/",
                     "https://domain.invalid/?next=" + SSO
                 }) require(!allowed(page));
+        require(signIn(SSO) && signIn("https://adfs.ntu.edu.tw/adfs/ls/"));
+        require(!signIn(EXCHANGE) && !signIn(OTHER) && !signIn(STUDENT));
+        require(dashboard(COOL) && dashboard(COOL + "courses?term=12"));
+        require(!dashboard(SSO) && !dashboard("https://adfs.ntu.edu.tw/"));
+        require(!dashboard(COOL + "login?next=/courses") && !dashboard(COOL + "courses/12"));
+        require(!dashboard("https://cool.ntu.edu.tw.invalid/dashboard"));
         equal(account(-1), 0);
         equal(account(7), 0);
         equal(account(2), 2);

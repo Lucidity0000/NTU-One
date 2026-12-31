@@ -64,7 +64,9 @@ final class Sections {
                 a.text(
                         a.demo
                                 ? t("Demo · Sample courses", "範例模式 · 課程範例")
-                                : t("Personal planner · On this device", "個人計畫 · 僅此裝置"),
+                                : a.connected
+                                        ? "NTU COOL · " + a.sync.stamp()
+                                        : t("Personal planner · On this device", "個人計畫 · 僅此裝置"),
                         13,
                         500,
                         MUTED));
@@ -74,8 +76,10 @@ final class Sections {
         a.menu(
                 root,
                 "User",
-                a.demo ? t("Use personal planner", "使用個人計畫") : t("View demo", "查看範例"),
-                () -> a.workspace(!a.demo));
+                a.demo || a.connected
+                        ? t("Use personal planner", "使用個人計畫")
+                        : t("View demo", "查看範例"),
+                () -> a.workspace(!a.demo && !a.connected));
     }
 
     private void language(LinearLayout root) {
@@ -86,6 +90,7 @@ final class Sections {
                 () -> {
                     a.zh = !a.zh;
                     a.prefs.edit().putBoolean("zh", a.zh).apply();
+                    NextWidget.changed(a);
                     a.closeSheet();
                     a.render(true);
                 });
@@ -99,8 +104,15 @@ final class Sections {
         a.menu(
                 root,
                 "BookOpen",
-                t("NTU COOL", "NTU COOL"),
-                "cool.ntu.edu.tw",
+                a.sync.exists()
+                        ? t("COOL account", "COOL 帳號")
+                        : t("Connect NTU COOL", "連結 NTU COOL"),
+                a.sync.exists() ? a.sync.stamp() : null,
+                a.sync::account);
+        a.menu(
+                root,
+                "Globe",
+                t("NTU COOL website", "NTU COOL 網頁"),
                 () -> a.university(CampusUrls.COOL));
         a.menu(root, "Mail", t("NTU Webmail", "臺大信箱"), () -> a.go(MAIL));
     }
@@ -142,9 +154,16 @@ final class Sections {
         a.pageTitle(t("Settings", "設定"), null);
         LinearLayout prefs = a.add(a.main, a.card());
         identity(prefs);
-        if (!a.demo) a.menu(prefs, "Pencil", t("Edit display name", "編輯顯示名稱"), this::changeName);
+        if (!a.demo && !a.connected)
+            a.menu(prefs, "Pencil", t("Edit display name", "編輯顯示名稱"), this::changeName);
         switchMode(prefs);
         language(prefs);
+        a.menu(
+                prefs,
+                "PanelsTopLeft",
+                t("Home screen widget", "主畫面小工具"),
+                t("Show the next deadline and a Mail shortcut", "顯示下一個截止時間和信箱捷徑"),
+                () -> NextWidget.pin(a));
         LinearLayout university = group(t("University accounts", "臺大帳號"));
         a.campus.accountRows(university);
         LinearLayout planner = group(t("Calendar", "行事曆"));
@@ -174,7 +193,7 @@ final class Sections {
                 backup,
                 "RotateCcw",
                 t("Restore backup", "還原備份"),
-                t("Review a JSON file before restoring", "先預覽 JSON 檔案再還原"),
+                t("Restore to the personal planner", "將備份還原至個人計畫"),
                 a.files::restore);
         if (a.prefs.getBoolean("upgraded", false)) {
             a.menu(
@@ -216,7 +235,7 @@ final class Sections {
         a.space(a.main, 18);
         a.add(
                 a.main,
-                a.note(t("Independent Android app · Version 1.2.2", "非官方 Android 版 · 1.2.2")));
+                a.note(t("Independent Android app · Version 1.3.0", "非官方 Android 版 · 1.3.0")));
     }
 
     void help() {
@@ -248,12 +267,12 @@ final class Sections {
                 p,
                 a.note(
                         t(
-                                "Open NTU COOL or Webmail from Home to sign in here. Your planner"
-                                        + " stays separate. Use the official pages in the app for"
-                                        + " submissions, grades and full mailbox access. To clear"
-                                        + " sessions, open Settings and choose Clear sign-ins.",
-                                "從首頁開啟 NTU COOL 或臺大信箱即可在 App"
-                                        + " 內登入。個人計畫獨立儲存。請在內建的校方網頁繳交作業、查看成績或管理信箱。可至「設定」清除登入紀錄。")));
+                                "Use Mail to read and reply. Official pages inside the app handle"
+                                    + " submissions, Exchange and attachments. Clear sign-ins in"
+                                    + " Settings removes the COOL workspace and signs you out of"
+                                    + " mail.",
+                                "在「信箱」閱讀與回覆。請在內建校方網頁繳交作業、使用 Exchange 或管理附件。「設定」內的「清除登入紀錄」會移除 COOL"
+                                        + " 空間並登出信箱。")));
         a.space(p, 20);
         LinearLayout links = a.add(p, a.card());
         a.menu(
@@ -474,8 +493,8 @@ final class Sections {
                     t(
                             "See the latest messages from your instructors on NTU COOL.",
                             "前往 NTU COOL 查看老師的最新公告。"),
-                    t("Open NTU COOL", "開啟 NTU COOL"),
-                    () -> a.university(PORTAL + "/"));
+                    a.connected ? t("Refresh", "更新") : t("Connect NTU COOL", "連結 NTU COOL"),
+                    a.connected ? a.sync::refresh : a.sync::account);
             return;
         }
         LinearLayout filters = a.add(a.main, a.row());
@@ -546,6 +565,15 @@ final class Sections {
         body.setTextIsSelectable(true);
         a.add(p, body);
         a.space(p, 18);
+        if (!CampusUrls.item(str(post, "url")).isEmpty()) {
+            a.add(
+                    p,
+                    a.button(
+                            t("View on NTU COOL", "前往 NTU COOL"),
+                            false,
+                            () -> a.university(str(post, "url"))));
+            a.space(p, 8);
+        }
         boolean saved = post.optBoolean("saved");
         a.add(
                 p,

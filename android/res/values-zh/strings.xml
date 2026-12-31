@@ -9,4 +9,9 @@
     <string name="save_failed">無法儲存檔案。請選擇其他位置，再試一次。</string>
     <string name="file_saved">已儲存檔案</string>
     <string name="choose_document">請從檔案中選擇行事曆或計畫備份。</string>
+    <string name="go_mail">信箱</string>
+    <string name="go_tasks">待辦</string>
+    <string name="go_calendar">行事曆</string>
+    <string name="widget_name">下一個待辦</string>
+    <string name="widget_description">查看下一個截止時間並開啟信箱。</string>
 </resources>

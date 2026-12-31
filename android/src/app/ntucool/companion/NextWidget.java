@@ -1,0 +1,156 @@
+package app.ntucool.companion;
+
+import android.app.PendingIntent;
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProvider;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.widget.RemoteViews;
+
+import org.json.JSONObject;
+
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Opt-in home screen view of the open planner. No mailbox data or network access. */
+public final class NextWidget extends AppWidgetProvider {
+    private static final ExecutorService io = Executors.newSingleThreadExecutor();
+    static final String TASKS = "app.ntucool.companion.OPEN_TASKS",
+            MAIL = "app.ntucool.companion.OPEN_MAIL",
+            CALENDAR = "app.ntucool.companion.OPEN_CALENDAR";
+
+    static void pin(StudentActivity a) {
+        try {
+            AppWidgetManager manager = AppWidgetManager.getInstance(a);
+            if (manager != null
+                    && manager.isRequestPinAppWidgetSupported()
+                    && manager.requestPinAppWidget(
+                            new ComponentName(a, NextWidget.class), null, null)) return;
+        } catch (RuntimeException unsupported) {
+            /* Some launchers support the widget picker only. */
+        }
+        android.widget.LinearLayout help = a.sheet(a.t("Add a widget", "新增小工具"));
+        a.add(
+                help,
+                a.note(
+                        a.t(
+                                "Touch and hold a blank part of your home screen. Choose Widgets,"
+                                    + " then look for NTU COOL Companion and drag Next up to your"
+                                    + " home screen.",
+                                "長按主畫面空白處，選擇「小工具」，找到「NTU COOL 學習助手」，將「下一個待辦」拖曳到主畫面。")));
+    }
+
+    static String screen(Intent i) {
+        if (i == null) return "";
+        String action = i.getAction();
+        if (TASKS.equals(action)) return StudentActivity.TASKS;
+        if (MAIL.equals(action)) return StudentActivity.MAIL;
+        if (CALENDAR.equals(action)) return StudentActivity.CALENDAR;
+        return "";
+    }
+
+    private static PendingIntent open(Context c, String action) {
+        Intent i =
+                new Intent(c, StudentActivity.class)
+                        .setAction(action)
+                        .addFlags(
+                                Intent.FLAG_ACTIVITY_NEW_TASK
+                                        | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                        | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return PendingIntent.getActivity(
+                c, 0, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    @Override
+    public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
+        PendingResult result = goAsync();
+        io.execute(
+                () -> {
+                    try {
+                        update(context, manager, ids);
+                    } finally {
+                        result.finish();
+                    }
+                });
+    }
+
+    static void changed(Context context) {
+        Context c = context.getApplicationContext();
+        io.execute(
+                () -> {
+                    try {
+                        AppWidgetManager manager = AppWidgetManager.getInstance(c);
+                        if (manager != null)
+                            update(
+                                    c,
+                                    manager,
+                                    manager.getAppWidgetIds(
+                                            new ComponentName(c, NextWidget.class)));
+                    } catch (RuntimeException unavailable) {
+                        /* A device without a widget host. */
+                    }
+                });
+    }
+
+    private static void update(Context c, AppWidgetManager manager, int[] ids) {
+        if (ids == null || ids.length == 0) return;
+        SharedPreferences prefs = c.getSharedPreferences("planner-v2", Context.MODE_PRIVATE);
+        boolean zh = prefs.getBoolean("zh", "zh".equals(Locale.getDefault().getLanguage()));
+        boolean demo = prefs.getBoolean("demo", prefs.contains("sample"));
+        String key =
+                demo
+                        ? "sample"
+                        : prefs.getBoolean("connected", false) ? CoolSync.SCHOOL : "personal";
+        RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.next_up);
+        String title = zh ? "沒有待辦事項" : "All caught up";
+        String label = zh ? "查看待辦事項" : "View tasks";
+        try {
+            String raw = prefs.getString(key, null);
+            Board board = raw == null ? new Board() : Board.read(raw, false);
+            // Prioritize the soonest upcoming deadline. When none remain, show the most recent
+            // overdue one.
+            JSONObject chosen = null;
+            LocalDateTime now = Board.now();
+            for (JSONObject task : board.rows("tasks", null)) {
+                if (task.optBoolean("done")) continue;
+                String due = Board.str(task, "due");
+                if (due.isEmpty() && chosen != null) break;
+                chosen = task;
+                if (due.isEmpty() || due.compareTo(Board.minute(now)) >= 0) break;
+            }
+            if (chosen != null) {
+                title = Board.name(chosen, "title", zh);
+                String due = Board.str(chosen, "due");
+                if (due.isEmpty()) label = zh ? "無截止日期" : "No deadline";
+                else {
+                    LocalDateTime date = LocalDateTime.parse(due);
+                    label =
+                            (date.isBefore(now)
+                                            ? (zh ? "逾期  " : "Overdue  ")
+                                            : (zh ? "截止  " : "Due  "))
+                                    + date.format(
+                                            DateTimeFormatter.ofPattern(
+                                                    zh ? "M月d日 HH:mm" : "MMM d · HH:mm",
+                                                    zh ? Locale.TAIWAN : Locale.US));
+                }
+            }
+        } catch (Exception invalid) {
+            title = zh ? "開啟計畫" : "Open planner";
+        }
+        v.setTextViewText(R.id.widget_title, title.substring(0, Math.min(160, title.length())));
+        v.setTextViewText(R.id.widget_info, (demo ? (zh ? "範例 · " : "Demo · ") : "") + label);
+        v.setTextViewText(R.id.widget_mail, zh ? "信箱" : "Mail");
+        v.setOnClickPendingIntent(R.id.summary, open(c, TASKS));
+        v.setOnClickPendingIntent(R.id.widget_mail, open(c, MAIL));
+        try {
+            manager.updateAppWidget(ids, v);
+        } catch (RuntimeException unavailable) {
+            /* Widget was removed. */
+        }
+    }
+}
