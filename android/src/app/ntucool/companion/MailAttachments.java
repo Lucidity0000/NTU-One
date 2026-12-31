@@ -1,6 +1,5 @@
 package app.ntucool.companion;
 
-import static app.ntucool.companion.Campus.*;
 import static app.ntucool.companion.Design.*;
 
 import android.app.Activity;
@@ -8,11 +7,8 @@ import android.app.Dialog;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
-import android.view.Gravity;
-import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
@@ -35,14 +31,14 @@ import java.util.concurrent.Executors;
 final class MailAttachments {
     private static final int SAVE = 879;
     private static final int MAX_TEXT = 32000;
-    private final StudentActivity a;
+    private final Design a;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile int generation, rendering;
     private Dialog dialog;
     private MailClient.Attachment pending;
     private boolean picking, writing;
 
-    MailAttachments(StudentActivity activity) {
+    MailAttachments(Design activity) {
         a = activity;
     }
 
@@ -92,7 +88,10 @@ final class MailAttachments {
 
     private void show(MailClient.Attachment file) {
         if (worker.isShutdown()) return;
-        LinearLayout panel = a.sheet(t("Attachment", "附件"));
+        boolean pdf = "application/pdf".equalsIgnoreCase(file.type);
+        String copy = t("Save a copy", "儲存副本");
+        TextView save = pdf ? a.linkButton(copy, () -> {}) : a.button(copy, false, () -> {});
+        LinearLayout panel = pdf ? a.sheet(name(file), save) : a.sheet(t("Attachment", "附件"));
         Dialog owner = dialog = a.dialog;
         owner.setOnDismissListener(
                 ignored -> {
@@ -102,31 +101,53 @@ final class MailAttachments {
                         dialog = null;
                     }
                 });
+        save.setFilterTouchesWhenObscured(true);
+        save.setOnClickListener(
+                v -> {
+                    if (dialog == owner && owner.isShowing()) save(file);
+                });
+        if (pdf) {
+            a.add(
+                    panel,
+                    new PdfPreview(
+                            a,
+                            name(file),
+                            2000,
+                            () -> pdf(file.data),
+                            () -> {
+                                panel.removeAllViews();
+                                a.pad(panel, 19, 17);
+                                unavailable(panel);
+                            }),
+                    MATCH,
+                    MATCH);
+            return;
+        }
         a.add(panel, a.truncate(a.text(name(file), 16, 680, INK), 3));
         a.space(panel, 5);
         a.add(panel, a.note(detail(file)));
         a.space(panel, 12);
-        TextView save =
-                a.add(
-                        panel,
-                        a.button(
-                                t("Save a copy", "儲存副本"),
-                                false,
-                                () -> {
-                                    if (dialog == owner) save(file);
-                                }));
-        save.setFilterTouchesWhenObscured(true);
+        a.add(panel, save);
         a.space(panel, 12);
-        render(a.add(panel, a.column()), file, 0, owner);
+        render(a.add(panel, a.column()), file, owner);
+    }
+
+    private void unavailable(LinearLayout area) {
+        a.add(
+                area,
+                a.note(
+                        t(
+                                "Preview unavailable. Only save attachments from senders you"
+                                        + " trust.",
+                                "無法預覽。請只儲存來自可信寄件者的附件。")));
     }
 
     private static final class Preview {
         Bitmap image;
         String plain;
-        int pages;
     }
 
-    private void render(LinearLayout area, MailClient.Attachment file, int page, Dialog owner) {
+    private void render(LinearLayout area, MailClient.Attachment file, Dialog owner) {
         int request = ++rendering;
         area.removeAllViews();
         LinearLayout line = a.add(area, a.row());
@@ -139,8 +160,7 @@ final class MailAttachments {
                     Preview result = new Preview();
                     try {
                         String type = file.type.toLowerCase(Locale.ROOT);
-                        if (type.equals("application/pdf")) pdf(file.data, page, result);
-                        else if (type.equals("image/jpeg")
+                        if (type.equals("image/jpeg")
                                 || type.equals("image/png")
                                 || type.equals("image/webp")
                                 || type.equals("image/gif")) result.image = image(file.data);
@@ -164,47 +184,6 @@ final class MailAttachments {
                                 }
                                 area.removeAllViews();
                                 if (result.image != null) {
-                                    if (result.pages > 1) {
-                                        LinearLayout bar = a.add(area, a.row());
-                                        View back =
-                                                a.fit(
-                                                        bar,
-                                                        a.tool(
-                                                                "ArrowLeft",
-                                                                t("Previous page", "上一頁"),
-                                                                TEAL,
-                                                                20,
-                                                                46,
-                                                                () ->
-                                                                        render(
-                                                                                area, file,
-                                                                                page - 1, owner)));
-                                        back.setEnabled(page > 0);
-                                        back.setAlpha(back.isEnabled() ? 1f : .35f);
-                                        a.fill(
-                                                        bar,
-                                                        a.text(
-                                                                (page + 1) + " / " + result.pages,
-                                                                14,
-                                                                640,
-                                                                INK))
-                                                .setGravity(Gravity.CENTER);
-                                        View next =
-                                                a.fit(
-                                                        bar,
-                                                        a.tool(
-                                                                "ArrowRight",
-                                                                t("Next page", "下一頁"),
-                                                                TEAL,
-                                                                20,
-                                                                46,
-                                                                () ->
-                                                                        render(
-                                                                                area, file,
-                                                                                page + 1, owner)));
-                                        next.setEnabled(page + 1 < result.pages);
-                                        next.setAlpha(next.isEnabled() ? 1f : .35f);
-                                    }
                                     previewImage(area, result.image, name(file));
                                 } else if (result.plain != null && !result.plain.isEmpty()) {
                                     if (!NativeOffice.format(file.name, file.type).isEmpty()) {
@@ -228,16 +207,7 @@ final class MailAttachments {
                                     TextView text = a.add(area, a.text(result.plain, 15, 460, INK));
                                     text.setTextIsSelectable(true);
                                     text.setSaveEnabled(false);
-                                } else {
-                                    a.add(
-                                            area,
-                                            a.note(
-                                                    t(
-                                                            "Preview unavailable. Only save"
-                                                                + " attachments from senders you"
-                                                                + " trust.",
-                                                            "無法預覽。請只儲存來自可信寄件者的附件。")));
-                                }
+                                } else unavailable(area);
                             });
                 });
     }
@@ -298,39 +268,25 @@ final class MailAttachments {
         return BitmapFactory.decodeByteArray(data, 0, data.length, opt);
     }
 
-    private void pdf(byte[] data, int index, Preview result) throws IOException {
+    private ParcelFileDescriptor pdf(byte[] data) throws IOException {
         if (data.length < 5
                 || data[0] != '%'
                 || data[1] != 'P'
                 || data[2] != 'D'
                 || data[3] != 'F'
-                || data[4] != '-') return;
-        // PdfRenderer requires a seekable descriptor. Unlink the empty file before writing
-        // any account data, so even a process death cannot leave a readable copy behind.
+                || data[4] != '-') throw new IOException();
+        // Unlink the empty file before writing any account data. Only the reader
+        // descriptor lives for the duration of the preview, including across zooms.
         File empty = File.createTempFile("preview-", ".tmp", a.getCacheDir());
-        try (FileOutputStream out = new FileOutputStream(empty);
-                ParcelFileDescriptor fd =
-                        ParcelFileDescriptor.open(empty, ParcelFileDescriptor.MODE_READ_ONLY)) {
-            if (!empty.delete()) return;
+        ParcelFileDescriptor fd = null;
+        try (FileOutputStream out = new FileOutputStream(empty)) {
+            fd = ParcelFileDescriptor.open(empty, ParcelFileDescriptor.MODE_READ_ONLY);
+            if (!empty.delete()) throw new IOException();
             out.write(data);
-            try (PdfRenderer document = new PdfRenderer(fd)) {
-                int pages = document.getPageCount();
-                if (index < 0 || index >= pages || pages > 2000) return;
-                try (PdfRenderer.Page page = document.openPage(index)) {
-                    int w = page.getWidth(), h = page.getHeight();
-                    if (w <= 0 || h <= 0 || w > 20000 || h > 20000) return;
-                    float scale = Math.min(3f, 1800f / Math.max(w, h));
-                    Bitmap raster =
-                            Bitmap.createBitmap(
-                                    Math.max(1, Math.round(w * scale)),
-                                    Math.max(1, Math.round(h * scale)),
-                                    Bitmap.Config.ARGB_8888);
-                    raster.eraseColor(WHITE);
-                    page.render(raster, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-                    result.pages = pages;
-                    result.image = raster;
-                }
-            }
+            return fd;
+        } catch (IOException | RuntimeException | Error failure) {
+            if (fd != null) fd.close();
+            throw failure;
         } finally {
             if (empty.exists()) empty.delete();
         }

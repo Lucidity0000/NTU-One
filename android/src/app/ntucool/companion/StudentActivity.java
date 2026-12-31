@@ -213,7 +213,8 @@ public final class StudentActivity extends Design {
     public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
         render(true);
-        if (dialog != null && dialog.getWindow() != null)
+        if (dialog != null && dialog.getWindow() != null
+                && dialog.getWindow().getAttributes().height != MATCH)
             dialog.getWindow().setLayout(width() < 590 ? MATCH : dp(510), WRAP);
     }
 

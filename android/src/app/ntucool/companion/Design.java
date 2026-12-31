@@ -395,12 +395,18 @@ abstract class Design extends Activity {
     }
 
     LinearLayout sheet(String heading) {
+        return sheet(heading, null);
+    }
+
+    // Documents supply their own scrolling surface and a persistent toolbar action.
+    LinearLayout sheet(String heading, View documentAction) {
+        boolean document = documentAction != null;
         closeSheet();
         Dialog d = new Dialog(this, android.R.style.Theme_Material_Light_Dialog_NoActionBar);
         dialog = d;
         LinearLayout body = column();
-        GradientDrawable bg = shape(WHITE, 22, 0);
-        boolean narrow = width() < 590;
+        GradientDrawable bg = shape(WHITE, document ? 0 : 22, 0);
+        boolean narrow = !document && width() < 590;
         if (narrow) {
             float a = dp(22);
             bg.setCornerRadii(new float[] {a, a, a, a, 0, 0, 0, 0});
@@ -408,9 +414,34 @@ abstract class Design extends Activity {
         body.setBackground(bg);
         body.setClipToOutline(true);
         LinearLayout r = add(body, pad(row(), 20, 9, 10, 9));
-        fill(r, title(heading, 19));
+        if (document) {
+            fill(r, truncate(title(heading, 16), 2));
+            space(r, 8);
+            fit(r, documentAction);
+        } else fill(r, title(heading, 19));
         fit(r, tool("X", t("Close", "關閉"), MUTED, 20, 42, d::dismiss));
         rule(body);
+        LinearLayout inner = document ? add(body, column(), MATCH, 0, 1) : sheetContent(body);
+        d.setContentView(body);
+        d.setOnDismissListener(
+                di -> {
+                    if (dialog == d) dialog = null;
+                });
+        Window w = d.getWindow();
+        if ((getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0)
+            w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        w.setDimAmount(0.35f);
+        w.setGravity(narrow ? Gravity.BOTTOM : Gravity.CENTER);
+        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        d.setCanceledOnTouchOutside(true);
+        d.show();
+        if (document) w.setLayout(MATCH, MATCH);
+        else w.setLayout(narrow ? MATCH : dp(510), WRAP);
+        return inner;
+    }
+
+    private LinearLayout sheetContent(LinearLayout body) {
         ScrollView scroll =
                 new ScrollView(this) {
                     @Override
@@ -431,21 +462,6 @@ abstract class Design extends Activity {
         add(body, scroll);
         LinearLayout inner = pad(column(), 19, 17, 19, 24);
         scroll.addView(inner, new FrameLayout.LayoutParams(MATCH, WRAP));
-        d.setContentView(body);
-        d.setOnDismissListener(
-                di -> {
-                    if (dialog == d) dialog = null;
-                });
-        Window w = d.getWindow();
-        if ((getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0)
-            w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        w.setDimAmount(0.35f);
-        w.setGravity(narrow ? Gravity.BOTTOM : Gravity.CENTER);
-        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        d.setCanceledOnTouchOutside(true);
-        d.show();
-        w.setLayout(narrow ? MATCH : dp(510), WRAP);
         return inner;
     }
 

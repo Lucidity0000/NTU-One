@@ -59,12 +59,13 @@ with ZipFile(apk) as archive:
     for component in (b"AcademicActivity", b"AcademicHtml", b"AcademicHttp", b"NativeOffice",
                       b"MailAttachments", b"MailFolders", b"MailStorage", b"WebmailFolder",
                       b"WebmailSync", b"WebmailSnapshot", b"WebmailInbox", b"GradePlan",
-                      b"GradeControls", b"CourseActivity", b"CourseTransfer", b"CourseMedia",
+                      b"GradeControls", b"CourseActivity", b"CourseTransfer", b"CourseMedia", b"PdfPreview",
                       b"AcademicLogin", b"GradeRefresh", b"CoolRenderedGrades", b"CourseApi", b"CoolGradePage", b"NavLayout", b"Navigation"):
         assert b"Lapp/ntucool/companion/" + component + b";" in dex, component
     assert b"jsoup 1.18.3 (MIT)" in archive.read("assets/planner/notices.txt")
     if "android.permission.INTERNET" in info("permissions"):
-        for fragment in (b"SyntheticData", b"native13qa", b"FixtureRunner", b"MailVaultTest", b"localdevice150", b"localdevice190", b"FixtureReader", b"AcademicHtmlTest", b"NativeOfficeTest", b"Offline NTU QA", b"Mina Lin"):
+        for fragment in (b"SyntheticData", b"native13qa", b"FixtureRunner", b"MailVaultTest", b"PdfPreviewTest",
+                         b"localdevice150", b"localdevice190", b"FixtureReader", b"AcademicHtmlTest", b"NativeOfficeTest", b"Offline NTU QA", b"Mina Lin"):
             assert fragment not in dex, fragment
     for fragment in (b"Total points earned", b"Good morning", b"Good afternoon", b"Good evening"):
         assert fragment not in dex, fragment
