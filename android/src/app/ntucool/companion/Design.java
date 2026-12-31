@@ -440,25 +440,16 @@ abstract class Design extends Activity {
                         View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
                 below.setDescendantFocusability(LinearLayout.FOCUS_BLOCK_DESCENDANTS);
                 below.clearFocus();
-                shade = new FrameLayout(Design.this);
-                shade.setBackgroundColor(0x59000000);
-                shade.setOnClickListener(v -> dismiss());
                 body = column();
-                body.setClickable(true);
                 content = sheetBody(body, heading, null, this::dismiss);
-                boolean narrow = width() < 590;
-                shade.addView(
-                        body,
-                        new FrameLayout.LayoutParams(
-                                narrow ? MATCH : dp(510),
-                                WRAP,
-                                narrow ? Gravity.BOTTOM : Gravity.CENTER));
+                shade = previewLayer(body, this::dismiss);
+                shade.setBackgroundColor(0x59000000);
                 owner.addContentView(shade, new FrameLayout.LayoutParams(MATCH, MATCH));
             } else {
                 parent = null;
                 below = null;
                 shade = null;
-                content = sheet(heading, null, true);
+                content = previewSheet(heading, null);
                 owner = (SheetDialog) dialog;
                 body = owner.body;
             }
@@ -501,12 +492,35 @@ abstract class Design extends Activity {
     }
 
     LinearLayout sheet(String heading) {
-        return sheet(heading, null);
+        return sheet(heading, null, false);
     }
 
     // Documents supply their own scrolling surface and a persistent toolbar action.
-    LinearLayout sheet(String heading, View documentAction) {
-        return sheet(heading, documentAction, false);
+    LinearLayout previewSheet(String heading, View documentAction) {
+        return sheet(heading, documentAction, true);
+    }
+
+    // Keep the window surface stable while a preview loads, changes size or opens a link.
+    // Only the card inside this frame wraps its contents. Taps outside close the top card.
+    private FrameLayout previewLayer(LinearLayout body, Runnable close) {
+        FrameLayout layer =
+                new FrameLayout(this) {
+                    @Override
+                    protected void onMeasure(int w, int h) {
+                        boolean narrow = MeasureSpec.getSize(w) < dp(590);
+                        FrameLayout.LayoutParams p =
+                                (FrameLayout.LayoutParams) body.getLayoutParams();
+                        p.width = narrow ? MATCH : dp(510);
+                        p.gravity = narrow ? Gravity.BOTTOM : Gravity.CENTER;
+                        super.onMeasure(w, h);
+                    }
+                };
+        layer.setOnClickListener(v -> close.run());
+        layer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        body.setClickable(true);
+        body.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        layer.addView(body, new FrameLayout.LayoutParams(MATCH, WRAP));
+        return layer;
     }
 
     private LinearLayout sheetBody(
@@ -531,20 +545,20 @@ abstract class Design extends Activity {
         return document ? add(body, column(), MATCH, 0, 1) : sheetContent(body);
     }
 
-    private LinearLayout sheet(String heading, View documentAction, boolean secure) {
+    private LinearLayout sheet(String heading, View documentAction, boolean preview) {
         closeSheet();
         SheetDialog d = new SheetDialog();
         dialog = d;
         boolean document = documentAction != null;
         boolean narrow = !document && width() < 590;
         LinearLayout inner = sheetBody(d.body, heading, documentAction, d::dismiss);
-        d.setContentView(d.body);
+        d.setContentView(preview && !document ? previewLayer(d.body, d::cancel) : d.body);
         d.setOnDismissListener(
                 di -> {
                     if (dialog == d) dialog = null;
                 });
         Window w = d.getWindow();
-        if (secure
+        if (preview
                 || (getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)
                         != 0) w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -553,7 +567,7 @@ abstract class Design extends Activity {
         w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         d.setCanceledOnTouchOutside(true);
         d.show();
-        if (document) w.setLayout(MATCH, MATCH);
+        if (preview) w.setLayout(MATCH, MATCH);
         else w.setLayout(narrow ? MATCH : dp(510), WRAP);
         return inner;
     }

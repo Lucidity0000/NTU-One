@@ -158,7 +158,9 @@ public final class MailPreviewTest extends Instrumentation {
                 () ->
                         text(root(), prefix) != null
                                 && text(root(), prefix).isAttachedToWindow()
+                                && text(root(), prefix).getHeight() > 0
                                 && text(root(), prefix).getLayout() != null);
+        int before = ui(() -> root().getHeight());
         ui(
                 () -> {
                     TextView content = text(root(), prefix);
@@ -206,7 +208,12 @@ public final class MailPreviewTest extends Instrumentation {
                     check(
                             host.external == null
                                     && host.recipient == null
-                                    && host.dialog.isShowing());
+                                    && host.dialog.isShowing()
+                                    && root().getHeight() == before
+                                    && details().getHeight() <= before);
+                    check(
+                            host.dialog.getWindow().getAttributes().height
+                                    == WindowManager.LayoutParams.MATCH_PARENT);
                     check(
                             (host.dialog.getWindow().getAttributes().flags
                                             & WindowManager.LayoutParams.FLAG_SECURE)
@@ -222,6 +229,14 @@ public final class MailPreviewTest extends Instrumentation {
                     + " slides</a><a href='javascript:alert(1)'>Invalid</a><p hidden>secret</p><img"
                     + " src='https://tracker.invalid/track'><script>secret</script>";
         open("notice.html", "application/octet-stream", html.getBytes(StandardCharsets.UTF_8));
+        link("Workshop", "example.org");
+        ui(() -> ((View) details().getParent()).performClick());
+        await(
+                "outside tap returns to attachment",
+                () ->
+                        review() == null
+                                && host.dialog.isShowing()
+                                && text(root(), "Workshop") != null);
         link("Workshop", "example.org");
         ui(() -> text(details(), "Open link").performClick());
         await("explicit HTTPS chooser", () -> host.external != null && review() == null);

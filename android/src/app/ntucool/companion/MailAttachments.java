@@ -126,7 +126,8 @@ final class MailAttachments {
         boolean pdf = "application/pdf".equalsIgnoreCase(file.type);
         String copy = t("Save a copy", "儲存副本");
         TextView save = pdf ? a.linkButton(copy, () -> {}) : a.button(copy, false, () -> {});
-        LinearLayout panel = pdf ? a.sheet(name(file), save) : a.sheet(t("Attachment", "附件"));
+        LinearLayout panel =
+                a.previewSheet(pdf ? name(file) : t("Attachment", "附件"), pdf ? save : null);
         Dialog owner = dialog = a.dialog;
         owner.setOnDismissListener(
                 ignored -> {
