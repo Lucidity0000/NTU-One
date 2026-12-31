@@ -1,8 +1,22 @@
-# NTU COOL Companion · NTU COOL 學習助手
+# NTU One
 
-An independent student planner for National Taiwan University, available in English and Traditional Chinese. It runs on phones and computers and uses Taipei time (UTC+8).
+An independent Android app for National Taiwan University students. See your courses, grades, mail, and myNTU services in English or Traditional Chinese. NTU One is a student project and has no official affiliation with the university.
 
-## Start here
+**[Download NTU One 2.0.2 for Android](https://github.com/Lucidity0000/NTU-One/releases/download/v2.0.2/NTU-One-2.0.2.apk)** · [SHA-256 checksum](https://github.com/Lucidity0000/NTU-One/releases/download/v2.0.2/NTU-One-2.0.2.apk.sha256) · [All downloads](https://github.com/Lucidity0000/NTU-One/releases/latest)
+
+## Android
+
+1. Open the APK on Android 8.0 or later. If you have NTU COOL Companion from this project, choose **Update** to keep your data.
+2. Select **Try demo** to explore with fictional data, or sign in to connect your NTU account. Saving your login is optional.
+3. Open a course to read materials, check deadlines, or plan grades. Use **Profile → Settings** to customize tabs and the starting page.
+
+Read the [Android guide](android/README.md) for mail setup, account privacy, grade calculations, backups, and [build instructions](android/README.md#build-and-verify). The Android source, assets and tests are in [android/](android/).
+
+**繁體中文**　NTU One 是非官方臺大校園應用程式，整合 NTU COOL、臺大信箱與 myNTU。請使用 Android 8.0 以上版本。已安裝本專案舊版的使用者，請直接更新以保留資料。詳見 [Android 使用說明](android/README.md)。
+
+## Web planner · NTU COOL Companion
+
+The separate web edition supports planning on phones and computers. Both editions use Taipei time (UTC+8). For a local planner, download [the standalone HTML file](https://github.com/Lucidity0000/NTU-One/releases/download/v2.0.2/NTU-COOL.html). For a hosted installation, download [the prebuilt web server](https://github.com/Lucidity0000/NTU-One/releases/download/v2.0.2/NTU-COOL.zip).
 
 1. Open the web app. **Demo student** shows fictional courses, grades and announcements. Try the calendar, star a course, or search with **Ctrl+K** or **⌘K**.
 2. Open the avatar menu and choose **Use personal planner**. Add your courses, class times, tasks, notes and points. Set your display name in **Settings**.
@@ -11,7 +25,7 @@ An independent student planner for National Taiwan University, available in Engl
 
 Use [NTU COOL](https://cool.ntu.edu.tw/) for submissions, course materials and official grades. Checking off a task only updates this planner. Grade percentages use the points shown in the app. Instructors can weight grades differently.
 
-## 快速開始
+### 網頁版快速開始
 
 1. 首次開啟會顯示虛構的示範學生。點右上角頭像，選擇「繁體中文」切換語言，再選「使用個人計畫」。
 2. 新增課程、每週上課時間、作業與成績。日期和時間一律採用臺北時間。
@@ -32,11 +46,9 @@ Use [NTU COOL](https://cool.ntu.edu.tw/) for submissions, course materials and o
 
 ## Choose how to run it
 
-**NTU One for Android.** Install `release/NTU-One.apk` on Android 8.0 or newer. The Android edition includes native courses, assignments, announcements, grades, calendar events and an optional home screen widget. Home shows the date, upcoming workload and a configurable myNTU shortcut. Choose your bottom tabs and starting page. Browse course modules, PDFs, videos and discussions in the app. Set item and category weights and try what-if scores in each course’s gradebook. Class statistics appear where available. The searchable myNTU directory supports adding and removing individual services. Course Neo is the default catalog with the classic site available separately. Grades & rank and ePortfolio open directly in native, read-only Android screens. NTU authentication runs inside the app. Choose **Use one NTU login** for automatic sign-in to COOL, native Mail and myNTU. One encrypted record uses a device-local Android Keystore key. You can turn each service on or off in Settings. Existing saved passwords stay scoped to their original service until you enable sharing. NTU can still require extra verification. Student ID and name-based Webmail accounts have a native POP3S inbox, SMTP composer, attachment previews and encrypted Drafts, Sent, Junk and Trash folders on the phone. Sync the first page of up to 48 recognized Webmail folders into a separate, read-only native view. Local folders stay on the phone. The planner works offline. The Android app connects directly to NTU and needs no companion server. See the [Android guide](android/README.md) for installation, backup transfer, signing and build instructions.
-
 **Install on a phone or desktop.** Open the hosted app over HTTPS in its own browser tab. In Safari on iPhone or iPad, choose **Share → Add to Home Screen**. In Chrome or Edge, use **Install app** or **Add to Home screen** where supported. After the first successful online visit, the installed web app caches its static files for offline planning. Accessing university pages and refreshing a connected account require internet access.
 
-**Use the standalone file.** Open `release/NTU-COOL.html` from the download in a modern desktop browser. It contains its own artwork, fonts, code and calendar importer. It supports local planning and backups. Installation and university sign-in require the hosted version. Some browsers or managed devices restrict local HTML or its storage. If that happens, use the prebuilt server below.
+**Use the standalone file.** Open the downloaded `NTU-COOL.html` in a modern desktop browser. It contains its own artwork, fonts, code and calendar importer. It supports local planning and backups. Installation and university sign-in require the hosted version. Some browsers or managed devices restrict local HTML or its storage. If that happens, use the prebuilt server below.
 
 **Run the bundled server.** Extract the ZIP first. With Node.js 24 installed, open a terminal in the extracted `NTU-COOL` folder and run `npm start`. This version includes `dist/` and needs no package installation to start. Open [the local app](http://localhost:3000/). The server listens on all interfaces by default. Set `HOST=127.0.0.1` for local-only access and `PORT` to change the port.
 
@@ -69,6 +81,6 @@ npx playwright install chromium
 npm run check
 ```
 
-The full check builds both editions and runs browser tests with Playwright, including keyboard navigation, responsive layouts, automated accessibility checks, offline restart, backup transfer, calendar files and simulated account sync. Tests use a local production server on port 4173. The browser runner uses `CHROMIUM_PATH`, system Chromium when available, or Playwright Chromium. To test another browser, install it with Playwright and set `TEST_BROWSER=firefox`.
+The full web check builds the hosted and standalone versions and runs browser tests with Playwright, including keyboard navigation, responsive layouts, automated accessibility checks, offline restart, backup transfer, calendar files and simulated account sync. Tests use a local production server on port 4173. The browser runner uses `CHROMIUM_PATH`, system Chromium when available, or Playwright Chromium. To test another browser, install it with Playwright and set `TEST_BROWSER=firefox`.
 
 The standalone test feeds the exact HTML file to the browser and blocks all other HTTP requests. Managed Chromium restricts direct file navigation, so local-file policy and storage behavior still depend on the device. Phone layouts were tested using browser viewports.
