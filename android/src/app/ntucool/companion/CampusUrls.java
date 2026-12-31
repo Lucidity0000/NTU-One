@@ -60,7 +60,7 @@ final class CampusUrls {
             if (SITES.contains(name)) return name;
             if (storage) {
                 if (name.equals("web2.cc.ntu.edu.tw")) return name;
-                for (MyNtuSites.Site site : MyNtuSites.ALL)
+                for (MyNtuSites.Site site : MyNtuSites.CORE)
                     if (URI.create(site.url).getHost().equals(name)) return name;
                 return "";
             }
@@ -76,7 +76,7 @@ final class CampusUrls {
 
     // WebStorage supplies origins, without the service path used for navigation checks.
     static boolean storageOrigin(String origin) {
-        return !host(origin, true).isEmpty();
+        return !host(origin, true).isEmpty() || PortalRoute.storageOrigin(origin);
     }
 
     static boolean myNtu(String url) {

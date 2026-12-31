@@ -19,7 +19,8 @@ final class MyNtu {
     private static final String HOME = "destination",
             SHOW = "visible",
             FAVORITES = "favorites",
-            LANG = "language";
+            LANG = "language",
+            MEMBERS = "services";
 
     MyNtu(StudentActivity a) {
         this.a = a;
@@ -35,7 +36,8 @@ final class MyNtu {
                 prefs.getString(FAVORITES, DEFAULTS),
                 prefs.getString(HOME, LIST),
                 prefs.getString(LANG, ""),
-                prefs.getBoolean(SHOW, true));
+                prefs.getBoolean(SHOW, true),
+                prefs.getString(MEMBERS, null));
     }
 
     void home(LinearLayout parent) {
@@ -63,29 +65,68 @@ final class MyNtu {
     }
 
     void visit(Site site) {
-        a.university(site.url(options().chinese(a.zh)));
+        if (a.demo && site.academic()) {
+            AcademicPanel.demo(a, site);
+            return;
+        }
+        if ("ntu365".equals(site.id)) {
+            LinearLayout sheet = a.sheet(site.label(a.zh));
+            android.widget.TextView address = a.add(sheet, a.title("secretariat@ntu.edu.tw", 17));
+            address.setTextIsSelectable(true);
+            a.space(sheet, 10);
+            a.add(
+                    sheet,
+                    a.button(t("Open native Mail", "開啟原生信箱"), true, () -> a.mailbox.suggestion()));
+            return;
+        }
+        PortalDirectory.Entry entry = PortalDirectory.find(site.id);
+        if (entry != null) a.campus.directory(entry);
+        else a.university(site.url(options().chinese(a.zh)));
+    }
+
+    void saveMembership(MyNtuOptions choices) {
+        prefs.edit()
+                .putString(MEMBERS, choices.membership())
+                .putString(FAVORITES, choices.ids())
+                .putString(HOME, choices.start == null ? LIST : choices.start.id)
+                .apply();
+        if (StudentActivity.HOME.equals(a.page)) a.render(true);
+    }
+
+    private void picker() {
+        new ServicePicker(a, options());
+    }
+
+    private void addControl(LinearLayout p) {
+        a.add(p, a.button(t("Add or remove services", "新增或移除服務"), false, this::picker));
+        a.space(p, 10);
     }
 
     void show() {
         MyNtuOptions choices = options();
         LinearLayout p = a.sheet("myNTU");
         Site portal = MyNtuSites.find(PORTAL);
-        LinearLayout primary = a.add(p, a.round(a.pad(a.row(), 16, 15), BLUE, 16, 0));
-        a.add(primary, a.icon("University", WHITE), 25, 25);
-        a.space(primary, 12);
-        LinearLayout text = a.fill(primary, a.column());
-        a.add(text, a.text(t("Open myNTU", "開啟 myNTU"), 17, 720, WHITE));
-        a.space(text, 3);
-        a.add(text, a.text("my.ntu.edu.tw", 12.5f, 510, 0xffe6eeff));
-        a.add(primary, a.icon("ArrowUpRight", WHITE), 19, 19);
-        a.hit(primary, null, () -> visit(portal));
-        a.space(p, 10);
+        if (choices.services.contains(portal)) {
+            LinearLayout primary = a.add(p, a.round(a.pad(a.row(), 16, 15), BLUE, 16, 0));
+            a.add(primary, a.icon("University", WHITE), 25, 25);
+            a.space(primary, 12);
+            LinearLayout text = a.fill(primary, a.column());
+            a.add(text, a.text(t("Open myNTU", "開啟 myNTU"), 17, 720, WHITE));
+            a.space(text, 3);
+            a.add(text, a.text("my.ntu.edu.tw", 12.5f, 510, 0xffe6eeff));
+            a.add(primary, a.icon("ArrowUpRight", WHITE), 19, 19);
+            a.hit(primary, null, () -> visit(portal));
+            a.space(p, 10);
+        }
+        addControl(p);
         boolean favorites = !choices.favorites.isEmpty();
         a.section(
                 p,
                 favorites ? t("Favorites", "常用服務") : t("Services", "校園服務"),
                 a.linkButton(t("Customize", "自訂"), this::configure));
         if (favorites) group(p, choices.favorites);
+        if (choices.services.isEmpty())
+            a.add(p, a.note(t("Choose the services you want to see here.", "請加入要在此顯示的服務。")));
         List<Site> others = choices.others();
         if (!others.isEmpty()) {
             if (favorites) {
@@ -101,13 +142,25 @@ final class MyNtu {
                 t("NTU auto-login", "臺大自動登入"),
                 a.sync.saved.portalSlot().isEmpty()
                         ? t("Use one NTU login", "使用同一組臺大帳密")
-                        : t("On for myNTU", "已啟用 myNTU 自動登入"),
+                        : t("On for catalogs and supported services", "已啟用課程網與支援服務的自動登入"),
                 a.campus::autoLogin);
     }
 
     private void group(LinearLayout parent, List<Site> sites) {
         LinearLayout card = a.add(parent, a.card());
-        for (Site s : sites) a.menu(card, s.icon, s.label(a.zh), () -> visit(s));
+        for (Site s : sites) {
+            String detail =
+                    s.id.equals("courses")
+                            ? "course.ntu.edu.tw"
+                            : s.id.equals("classic")
+                                    ? "nol.ntu.edu.tw"
+                                    : s.academic()
+                                            ? a.demo
+                                                    ? t("Preview sample records", "查看範例紀錄")
+                                                    : t("Native records", "原生紀錄")
+                                            : null;
+            a.menu(card, s.icon, s.label(a.zh), detail, () -> visit(s));
+        }
     }
 
     private String menuLabel() {
@@ -123,6 +176,7 @@ final class MyNtu {
     void configure() {
         MyNtuOptions selected = options();
         LinearLayout p = a.sheet(t("Customize myNTU", "自訂 myNTU"));
+        addControl(p);
         LinearLayout settings = a.add(p, a.card());
         CheckBox visible =
                 a.loginCheck(
@@ -157,7 +211,7 @@ final class MyNtu {
                 t("NTU auto-login", "臺大自動登入"),
                 a.sync.saved.portalSlot().isEmpty()
                         ? t("Off for myNTU", "已停用 myNTU 自動登入")
-                        : t("On for myNTU", "已啟用 myNTU 自動登入"),
+                        : t("On for catalogs and supported services", "已啟用課程網與支援服務的自動登入"),
                 a.campus::autoLogin);
         a.space(p, 8);
         a.section(
@@ -256,7 +310,7 @@ final class MyNtu {
                 current.start == null ? "CheckCircle2" : "Circle",
                 menuLabel(),
                 () -> choose(HOME, LIST));
-        for (Site s : MyNtuSites.ALL) {
+        for (Site s : current.services) {
             a.menu(
                     list,
                     current.start == s ? "CheckCircle2" : "Circle",

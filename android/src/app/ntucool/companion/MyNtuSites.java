@@ -17,6 +17,18 @@ final class MyNtuSites {
 
     static final class Site {
         final String id, icon, en, zh, url;
+
+        String category(boolean chinese) {
+            PortalDirectory.Entry e = PortalDirectory.find(id);
+            if (e != null) return e.category(chinese);
+            if ("ntu365".equals(id)) return chinese ? "意見交流" : "Feedback";
+            return chinese ? "常用服務" : "Essentials";
+        }
+
+        boolean academic() {
+            return "grades".equals(id) || "portfolio".equals(id);
+        }
+
         private final String english;
 
         private Site(String id, String icon, String en, String zh, String url) {
@@ -41,7 +53,7 @@ final class MyNtuSites {
         }
     }
 
-    static final Site[] ALL = {
+    static final Site[] CORE = {
         new Site(
                 "portal",
                 "University",
@@ -49,13 +61,14 @@ final class MyNtuSites {
                 "myNTU",
                 CampusUrls.MYNTU + "?lang=tw",
                 CampusUrls.MYNTU + "?lang=eng"),
+        new Site("courses", "BookOpen", "Course catalog", "臺大新課程網", CourseCatalog.MODERN),
         new Site(
-                "courses",
+                "classic",
                 "BookOpen",
-                "Course catalog",
-                "臺大課程網",
-                "https://nol.ntu.edu.tw/nol/guest/index.php",
-                "https://nol.ntu.edu.tw/nol/guest/index_foreng.php"),
+                "Classic catalog",
+                "原臺大課程網",
+                CourseCatalog.legacy(true),
+                CourseCatalog.legacy(false)),
         new Site(
                 "grades",
                 "GraduationCap",
@@ -102,6 +115,24 @@ final class MyNtuSites {
                 "https://ann.cc.ntu.edu.tw/eng/index.asp")
     };
 
+    static final Site[] ALL = directory();
+
+    private static Site[] directory() {
+        Site[] sites = java.util.Arrays.copyOf(CORE, CORE.length + PortalDirectory.ALL.length + 1);
+        int n = CORE.length;
+        for (PortalDirectory.Entry e : PortalDirectory.ALL) {
+            sites[n++] = new Site(e.id, e.icon, e.en, e.zh, e.url(true), e.url(false));
+        }
+        sites[n] =
+                new Site(
+                        "ntu365",
+                        "Mail",
+                        "Administrative suggestions",
+                        "行政興革意見信箱",
+                        "mailto:secretariat@ntu.edu.tw");
+        return sites;
+    }
+
     static Site find(String id) {
         for (Site site : ALL) if (site.id.equals(id)) return site;
         return null;
@@ -113,6 +144,8 @@ final class MyNtuSites {
 
     /** Only exact, user-selected entry points can start an opted-in attempt. */
     static String automaticEntry(String url, boolean chinese) {
+        String catalog = CourseCatalog.automaticEntry(url, chinese);
+        if (!catalog.isEmpty()) return catalog;
         Site portal = find("portal");
         if (CampusUrls.MYNTU.equals(url)
                 || portal.url(true).equals(url)
@@ -132,6 +165,8 @@ final class MyNtuSites {
     private static final Pattern PATH = Pattern.compile("[a-z0-9_./-]*");
 
     static String route(String host, String rawPath) {
+        String catalog = CourseCatalog.route(host, rawPath);
+        if (!catalog.isEmpty()) return catalog;
         String path = rawPath.toLowerCase(Locale.ROOT);
         if (!PATH.matcher(path).matches()
                 || path.contains("//")
@@ -160,9 +195,6 @@ final class MyNtuSites {
             case "portal.aca.ntu.edu.tw":
                 if (directory(path, "/eportfolio")) return "portfolio";
                 if (directory(path, "/sso-gateway")) return "login";
-                break;
-            case "nol.ntu.edu.tw":
-                if (directory(path, "/nol")) return "courses";
                 break;
             case "www.aca.ntu.edu.tw":
                 if (path.equals("/w/aca/calendar") || path.equals("/w/acaen/calendar"))

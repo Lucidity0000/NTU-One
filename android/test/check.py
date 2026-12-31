@@ -39,7 +39,9 @@ with TemporaryDirectory() as temp:
     run("node", "--experimental-strip-types", "android/assets.mjs", dest)
     run("java", "-m", "jdk.compiler/com.sun.tools.javac.Main", "-encoding", "UTF-8", "-d", dest,
         *dest.glob("*.java"), JAVA / "Board.java", JAVA / "PlannerCalendar.java", JAVA / "CampusUrls.java",
-        JAVA / "MyNtuSites.java", JAVA / "MyNtuOptions.java", ROOT / "android/test/MyNtuOptionsTest.java",
+        JAVA / "PortalDirectory.java", JAVA / "PortalRoute.java", JAVA / "AcademicRecords.java",
+        JAVA / "CourseCatalog.java", ROOT / "android/test/CourseCatalogTest.java",
+        ROOT / "android/test/UniversityTest.java", JAVA / "MyNtuSites.java", JAVA / "MyNtuOptions.java", ROOT / "android/test/MyNtuOptionsTest.java",
         JAVA / "GradeStats.java", ROOT / "android/test/GradeStatsTest.java",
         JAVA / "LoginAccess.java", ROOT / "android/test/LoginAccessTest.java",
         JAVA / "ForegroundLogin.java", ROOT / "android/test/ForegroundLoginTest.java",
@@ -48,6 +50,8 @@ with TemporaryDirectory() as temp:
         ROOT / "android/test/PlannerTest.java", ROOT / "android/test/CampusTest.java")
     run("java", "-classpath", dest, "app.ntucool.companion.LoginAccessTest")
     run("java", "-classpath", dest, "app.ntucool.companion.ForegroundLoginTest")
+    run("java", "-classpath", dest, "app.ntucool.companion.CourseCatalogTest")
+    run("java", "-classpath", dest, "app.ntucool.companion.UniversityTest")
     run("java", "-classpath", dest, "app.ntucool.companion.CampusTest")
     run("java", "-classpath", dest, "app.ntucool.companion.MyNtuOptionsTest")
     run("java", "-classpath", dest, "app.ntucool.companion.CoolRecordsTest")

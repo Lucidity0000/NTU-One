@@ -1,4 +1,4 @@
-# NTU COOL Companion for Android · 1.7.0
+# NTU COOL Companion for Android · 1.8.0
 
 ## Get started
 
@@ -8,17 +8,26 @@
 4. Open **Mail**. With shared sign-in, your native inbox connects when you open it. If you use another mailbox, select its type and sign in separately. Pull down for new mail. The **Open NTU Webmail** page for attachments and folders and **Open Exchange** have separate web sessions.
 5. Long-press the launcher icon for **Mail**, **Tasks**, **Calendar** or **myNTU**. To show the next task on your home screen, choose **Profile → Settings → Home screen widget**, or use the Android widget picker. Anyone who can see that home screen can see the task title and deadline. The widget shows the current planner, with demo items labeled.
 
-This independent app requests Internet access only. The planner, dashboard, course details, calendar, inbox and composer are Android views. The official myNTU services, NTU login pages, advanced site features and Exchange use Android System WebView inside the app. Keep WebView updated. NTU controls authentication, extra verification, session duration and access to course data. No external browser is launched for sign-in.
+This independent app requests Internet access only. The planner, dashboard, course details, calendar, inbox, composer, myNTU directory and academic record views use native Android controls. NTU authentication, the source pages for academic records, other myNTU websites and Exchange use Android System WebView inside the app. Keep WebView updated. NTU controls authentication, extra verification, session duration and access to course data. No external browser is launched for sign-in.
 
 ## Home and myNTU
 
 Tap the date on Home to open the calendar. The line below the date counts today's scheduled events and open tasks due in the seven days starting today.
 
-- **Home → myNTU** opens the service list. Choose **Open myNTU** for the portal, or select a service such as course search, grades and rank, student leave, student records, ePortfolio, the academic calendar, events or campus news.
-- **myNTU → Customize** lets you pin services with the stars and reorder them with the arrows. Set **Home shortcut opens** to the list, portal or a specific service. Long-press the myNTU button on Home to customize it even when the shortcut opens a service directly.
-- **Profile → Settings → myNTU** lets you show or hide the Home button, choose the website language and reset preferences. Choices save immediately on this device. **Profile → myNTU** always opens the list. Language selection applies to services offering both languages.
-- The portal and supported websites open inside the app. With myNTU auto-login enabled, the portal, Grades & rank, Student records, Student leave and ePortfolio use the saved login when NTU requests it. Public services open directly. Use the in-app shortcuts menu to switch services.
-- The app supports the portal and eight listed services. myNTU sign-in can use web2.cc.ntu.edu.tw. Other destinations, file uploads and downloads on myNTU are unavailable in this version.
+- **Home → myNTU → Course catalog** opens NTU Course Neo at https://course.ntu.edu.tw/. Existing Course catalog shortcuts now point there. Choose **Classic catalog** for the earlier nol.ntu.edu.tw site. A second classic server is available as **Course catalog 2** in the directory.
+- **Add or remove services** searches 229 items by name, category or site. English and Traditional Chinese searches work in either language. Check the items you want. The **Added** filter shows your list. Removing a shortcut clears its star and resets Home to the list if needed. Removing every item is allowed. These choices only affect this app.
+- **Customize** lets you pin services with the stars and reorder favorites with the arrows. Set **Home shortcut opens** to the list, portal or a specific service. Long-press the myNTU button on Home to customize it when the shortcut opens a service directly.
+- **Profile → Settings → myNTU** lets you show or hide the Home button, choose the website language and reset preferences. Changes save immediately on this device. **Profile → myNTU** always opens the list.
+- The bundled directory includes the ten public categories from myNTU, highlights, a contact shortcut and the portal itself. The published site may change, show additional account-specific links or restrict access by role. Some older sites might not support HTTPS. Each directory website is limited to its listed host and supported NTU sign-in pages. External redirects, downloads and uploads within myNTU can be unavailable.
+
+## University grades and ePortfolio
+
+Select **myNTU → Grades & rank** or **myNTU → ePortfolio**. After authentication, the app reads the data shown by the selected Office of Academic Affairs page and displays recognized records in native Android views. Choose a section at the top, or tap a row for more details. NTU controls which results you can see.
+
+- **Grades & rank** shows recognized semester records, course grades, credits, GPA and rank as published. **Terms and reports** appears when the page offers supported filters or report links. The separate COOL gradebook covers work in individual classes.
+- **ePortfolio** displays supported profile, learning, credit and activity records. Use **Portfolio sections** to follow links offered by the site.
+- Choose **Official page** for the original layout, editing, submissions and other actions. Use **… → Native records** to try reading the page again. Unrecognized pages stay open in the app. The native reader holds a bounded snapshot in memory for this visit. It does not write university records to the planner, backups or an external server.
+- For fictional records, choose **Try demo → myNTU**. The live record layouts and automatic catalog sign-in have not been verified with a real account in the APK.
 
 ## Grades by course
 
@@ -31,12 +40,13 @@ Tap the date on Home to open the calendar. The line below the date counts today'
 
 **Profile → Settings → Auto-login** manages the login on this phone. Use only a private phone. Anyone who can unlock it could access the enabled services.
 
+- **Updating from 1.7.0?** If myNTU is already enabled, the catalogs and supported services use that same login. No new password setup is needed.
 - **Already saved a COOL login in 1.6.0?** Choose **Use for all three** to reuse it without entering your password. The upgrade preserves existing permissions. If you have a separate Mail login, confirm its replacement only if you want to switch. Replacement clears the local inbox and unsent drafts.
 - **Already connected without a saved COOL login?** Choose **Use one NTU login**. Enter the same NTU ID as the connected planner. If COOL is still signed in, tap **Save on this phone**. NTU checks those details the next time it needs a password. If Mail already has an independent login, select **Native Mail** explicitly to switch to shared credentials.
 - **New connection** starts with the in-app COOL sign-in. The app checks your COOL account before enabling the shared record. Initial enrollment is discarded if canceled or unsuccessful. A valid NTU session can skip the password step.
 - **NTU COOL** refreshes the connected planner on startup and after ten minutes away. A refresh that detects an expired session can sign in once in the foreground on adfs.ntu.edu.tw. Tap the Home refresh icon to resume if you closed the sign-in screen.
 - **Native Mail** uses the selected student ID or name-based mailbox when you open the inbox. Switching providers or signing out revokes Mail access to the shared login. If you prefer independent credentials, leave this option off and use the Mail-only form. The separate Webmail site for folders and attachments and Exchange can require their own sign-in.
-- **myNTU** signs in on the official web2.cc.ntu.edu.tw form when you open a supported service from the native directory or shortcuts. The app tries once per selected visit. The portal keeps its own session.
+- **myNTU** covers the portal, course catalogs and supported university services. Opening a catalog uses its official login entry when enabled. University links that redirect to the recognized NTU ID form can sign in automatically. The app tries once per selected visit. Only the verified web2.cc.ntu.edu.tw form or the supported adfs.ntu.edu.tw sign-in can receive the password. Other sites may reuse an existing session or require their own sign-in. The app never fills a password into an individual catalog or third-party website.
 - **Extra verification** is controlled by NTU. If it requests a code, changes its sign-in page or rejects the password, follow the prompt in the app. The app stops automatic entry when you interact with the sign-in page or leave it. A rejected login can turn off that service to avoid repeated attempts.
 - **Turn off a service** using its switch. Turning off the last one or choosing **Forget NTU login** removes the encrypted login and keeps saved courses. Existing web sessions can remain active. To change the password, forget the login, then set it up again.
 
@@ -81,7 +91,13 @@ On a new installation the planner starts empty. If you see sample classes, tap t
 
 在「myNTU → 自訂」點選星號加入常用服務，使用箭頭調整順序。可設定首頁捷徑直接開啟服務清單、入口網站或特定服務。長按首頁 myNTU 按鈕，或選擇「頭像 → 設定 → myNTU」，即可隱藏或重新顯示捷徑、設定網站語言或恢復預設。偏好只儲存在本機。部分網站僅提供中文。「頭像 → myNTU」隨時可開啟服務清單。
 
-校方服務在 App 內開啟。開啟 myNTU 自動登入後，校務入口、成績與名次、學籍資料、學生請假和學習歷程需要登入時，App 會在 web2.cc.ntu.edu.tw 的校方登入頁使用共用帳密。此版本支援入口網站和列出的八項服務，不支援在 myNTU 上傳、下載檔案或前往其他網站。
+「臺大新課程網」預設開啟 course.ntu.edu.tw。舊版可選「原臺大課程網」。在「新增或移除服務」可搜尋 229 個項目，支援中文、英文、類別與網站查詢。勾選的項目會留在清單內。移除項目也會取消其常用標記，如果是首頁捷徑，則會回到服務清單。這些設定只影響本機 App。
+
+校方服務在 App 內開啟。已啟用 myNTU 自動登入的使用者可直接沿用同一組帳密。課程網及支援的校務服務會嘗試透過校方登入頁自動登入。各網站不會直接取得儲存的密碼。額外驗證、部分獨立登入及外部網站仍可能需要手動操作。服務目錄來自公開資料，實際權限及內容依校方為準。部分舊網站可能不支援 HTTPS，myNTU 內的跨站連結、上傳或下載可能無法使用。
+
+### 成績與名次及學習歷程
+
+點選「myNTU → 成績與名次」或「學習歷程」。登入後會將校方頁面上可辨識的學期、成績、GPA、排名、學分與活動紀錄，以原生介面顯示。可切換項目或點選列查看詳細資料。資料只保留在本次畫面的記憶體中，不寫入計畫或備份。詳細內容、編輯或送出請選「校方網頁」。在選單中選擇「原生紀錄」可重新讀取。不支援的版面將保留校方網頁。可透過範例模式預覽虛構資料，尚未使用真實帳號驗證 APK 內的校務成績及學習歷程版面。
 
 ### 各課程成績
 
@@ -105,7 +121,7 @@ On a new installation the planner starts empty. If you see sample classes, tap t
 
 ## Build and verify
 
-The app ID is `app.ntucool.companion`. Version 1.7.0 (code 11) targets Android 16 (API 36) with a minimum of API 26. The launcher is StudentActivity. It uses standard Android views and the Android document picker, with no ABI-specific libraries, storage permissions or companion server. The non-exported CampusActivity hosts NTU pages in a separate process. The private CoolProvider shares this process. It uses the existing app session for same-origin, read-only HTTPS GET requests to fixed COOL endpoints. It blocks redirects and passes selected fields over an internal pipe. The optional sign-in helper uses an origin-restricted one-use WebMessagePort for a dedicated COOL or myNTU login. The two packaged scripts contain no user data. No Java object is exposed to JavaScript. The planner stores no passwords or sign-in tokens. On Android 9 and newer it uses a dedicated WebView data directory. The non-exported PlannerActivity is retained for upgrades from 1.0 so students can retrieve a backup from the original WebView storage.
+The app ID is `app.ntucool.companion`. Version 1.8.0 (code 12) targets Android 16 (API 36) with a minimum of API 26. The launcher is StudentActivity. It uses standard Android views and the Android document picker, with no ABI-specific libraries, storage permissions or companion server. The non-exported CampusActivity hosts NTU pages in a separate process. The private CoolProvider shares this process. It uses the existing app session for same-origin, read-only HTTPS GET requests to fixed COOL endpoints. It blocks redirects and passes selected fields over an internal pipe. The optional sign-in helper uses an origin-restricted one-use WebMessagePort for a dedicated COOL or myNTU login. The packaged sign-in scripts and academic reader contain no user data. The reader is restricted to the grade and ePortfolio routes at if190.aca.ntu.edu.tw and portal.aca.ntu.edu.tw. No Java object is exposed to JavaScript. The planner stores no passwords or sign-in tokens. On Android 9 and newer it uses a dedicated WebView data directory. The non-exported PlannerActivity is retained for upgrades from 1.0 so students can retrieve a backup from the original WebView storage.
 
 Calendar imports support up to 2 MB and 2,000 items. Weekly, daily and common monthly and annual repeats are expanded across the past year and next two years. Unsupported entries are reported at preview. The JSON backup limit is 16 MB. Time-zone identifiers use the device IANA database. The native UI shares the web edition’s sample courses, icons and covers. Only the legacy 1.0 recovery screen retains the old campus artwork. The included DM Sans TTF is the Latin variable-weight file from @fontsource-variable/dm-sans, decompressed with fontTools. Its license accompanies the font.
 
@@ -121,7 +137,7 @@ The initial build downloads Android JavaMail and Activation 1.6.7 from Maven Cen
 
 On the first build, the script creates a private signing identity under `android/signing/` or an explicit `NTU_SIGNING_DIR`. Both the key and its password file are required for future releases. Keep them private, back them up securely, and leave them out of source archives. A fresh source checkout generates a different signer. Android accepts in-place updates only when the application ID and signing identity match. Increase the version code in `AndroidManifest.xml` for new releases.
 
-Run the myNTU, grade statistics, automatic sign-in, native Canvas API, refresh, calendar, date, privacy, backup and interoperability checks with `python3 android/test/check.py` using installed Android SDK sources or the SDK sources ZIP as the first argument. Run `python3 android/test/check_mail.py` with OpenSSL and keytool installed for MIME, read-only POP3S and SMTP tests against temporary loopback TLS servers. All accounts and messages in the test are synthetic. Run `node android/test/check_cool_form.mjs` and `node android/test/check_myntu_form.mjs` for offline Chromium checks of the login form, origin, form changes and duplicate messages. The optional Playwright Chromium test reads the packaged legacy screen directly and checks both languages, offline startup, calendar files, task notes, reload and export messaging. To install on a connected test device, use Android SDK Platform-Tools.
+Run the myNTU, grade statistics, automatic sign-in, native Canvas API, refresh, calendar, date, privacy, backup and interoperability checks with `python3 android/test/check.py` using installed Android SDK sources or the SDK sources ZIP as the first argument. Run `python3 android/test/check_mail.py` with OpenSSL and keytool installed for MIME, read-only POP3S and SMTP tests against temporary loopback TLS servers. All accounts and messages in the test are synthetic. Run `node android/test/check_academic.mjs` for synthetic academic-page tests. Run `node android/test/check_cool_form.mjs` and `node android/test/check_myntu_form.mjs` for offline Chromium checks of the login form, origin, form changes and duplicate messages. The optional Playwright Chromium test reads the packaged legacy screen directly and checks both languages, offline startup, calendar files, task notes, reload and export messaging. To install on a connected test device, use Android SDK Platform-Tools.
 
 ```sh
 node android/check-assets.mjs

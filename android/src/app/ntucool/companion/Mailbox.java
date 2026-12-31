@@ -439,7 +439,7 @@ final class Mailbox {
                         message =
                                 t(
                                         "Couldn’t unlock the saved login. Please sign in to Mail"
-                                            + " again.",
+                                                + " again.",
                                         "無法解鎖已儲存的登入資訊，請重新登入信箱。");
                         update(false);
                         return;
@@ -456,11 +456,11 @@ final class Mailbox {
         return draftOwner.isEmpty()
                 ? t(
                         "NTU couldn’t verify this mailbox. Shared login is off for Mail. Check the"
-                            + " mailbox type or sign in to Mail separately.",
+                                + " mailbox type or sign in to Mail separately.",
                         "臺大無法驗證信箱，已停用信箱共用登入。請確認信箱類型，或單獨登入信箱。")
                 : t(
                         "NTU rejected this login. Shared login is off for Mail. Sign in to the same"
-                            + " mailbox before leaving this tab to recover your draft.",
+                                + " mailbox before leaving this tab to recover your draft.",
                         "臺大無法驗證帳密，已停用信箱共用登入。離開此頁籤前重新登入同一信箱，即可取回草稿。");
     }
 
@@ -1160,8 +1160,8 @@ final class Mailbox {
                                                 "停用信箱共用登入，並清除此手機的收件匣與草稿。其他服務的設定不變。")
                                         : t(
                                                 "Remove your saved mail login and clear the inbox"
-                                                    + " and drafts on this phone. Webmail stays"
-                                                    + " signed in separately.",
+                                                        + " and drafts on this phone. Webmail stays"
+                                                        + " signed in separately.",
                                                 "移除此手機儲存的信箱帳密、收件匣和草稿。網頁信箱仍會保持登入。"),
                                 t("Sign out", "登出"),
                                 true,
@@ -1276,6 +1276,18 @@ final class Mailbox {
         a.menu(actions, "MailOpen", t("Open Webmail", "開啟網頁信箱"), this::web);
         if (!busy && !message.isEmpty() && body.isEmpty())
             a.menu(actions, "RefreshCw", t("Retry", "重試"), () -> read(item));
+    }
+
+    void suggestion() {
+        a.go(MAIL);
+        if (signedIn && !busy && !draft()) {
+            draftTo = "secretariat@ntu.edu.tw";
+            compose(null);
+        } else
+            a.toast(
+                    t(
+                            "Send suggestions to secretariat@ntu.edu.tw",
+                            "行政興革意見請寄至 secretariat@ntu.edu.tw"));
     }
 
     private void compose(MailClient.Letter reply) {

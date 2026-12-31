@@ -46,12 +46,18 @@ final class CampusTest {
             equal(MyNtuSites.automaticEntry(SSO, zh), "");
             equal(MyNtuSites.automaticEntry(login + "#other", zh), "");
             equal(MyNtuSites.automaticEntry(origin + "/p/s/login2/p6.php?url=demo", zh), "");
-            for (MyNtuSites.Site site : MyNtuSites.ALL) {
+            for (MyNtuSites.Site site : MyNtuSites.CORE) {
                 String url = site.url(zh);
                 String entry = MyNtuSites.automaticEntry(url, zh);
                 switch (site.id) {
                     case "portal":
                         equal(entry, login);
+                        break;
+                    case "classic":
+                        equal(entry, CourseCatalog.LEGACY_LOGIN);
+                        break;
+                    case "courses":
+                        equal(entry, CourseCatalog.MODERN_LOGIN);
                         break;
                     case "leave":
                     case "records":
@@ -79,7 +85,7 @@ final class CampusTest {
         require(MyNtuSites.find(null) == null && MyNtuSites.find("unknown") == null);
         equal(MyNtuSites.find("portal").url(true), MYNTU + "?lang=tw");
         equal(MyNtuSites.find("portal").url(false), MYNTU + "?lang=eng");
-        for (MyNtuSites.Site site : MyNtuSites.ALL) {
+        for (MyNtuSites.Site site : MyNtuSites.CORE) {
             require(MyNtuSites.find(site.id) == site);
             for (boolean zh : new boolean[] {true, false}) {
                 String url = site.url(zh);

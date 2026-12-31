@@ -16,8 +16,8 @@ public final class MyNtuOptionsTest {
         shown.add(PORTAL);
         for (Site site : options.favorites) check(shown.add(site.id));
         for (Site site : options.others()) check(shown.add(site.id));
-        check(shown.size() == ALL.length);
-        for (Site site : ALL) {
+        check(shown.size() == CORE.length);
+        for (Site site : CORE) {
             check(!site.id.contains(",") && !site.id.isEmpty() && shown.contains(site.id));
             check(
                     !site.icon.isEmpty()
@@ -41,13 +41,13 @@ public final class MyNtuOptionsTest {
         Site grades = find("grades"), leave = find("leave");
         options.move(grades, -1);
         options.move(grades, -1);
-        check(options.ids().equals("grades,courses,leave"));
+        check(options.ids().equals("grades,courses,portfolio"));
         options.toggle(grades);
         options.toggle(find(PORTAL));
         options.toggle(find("missing"));
-        check(options.ids().equals("courses,leave"));
+        check(options.ids().equals("courses,portfolio"));
         options.toggle(grades);
-        options.move(leave, 1);
+        options.move(find("portfolio"), 1);
         check(options.ids().equals(DEFAULTS));
         directory(options);
         options = new MyNtuOptions("leave,portal,,grades,grades,unknown,", "grades", "en", false);

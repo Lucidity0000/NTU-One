@@ -21,8 +21,9 @@ import java.util.concurrent.Executors;
  * callable Android object in the page.
  */
 final class CoolSignIn {
-    private final Uri origin;
-    private final boolean portal;
+    private Uri origin;
+    private final boolean portal, course;
+    private boolean usePortalForm;
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final CampusActivity a;
@@ -37,14 +38,22 @@ final class CoolSignIn {
     }
 
     CoolSignIn(CampusActivity activity, String slot, boolean portal) {
+        this(activity, slot, portal, false);
+    }
+
+    CoolSignIn(CampusActivity activity, String slot, boolean portal, boolean course) {
+        this.course = course && portal;
         this.a = activity;
         this.slot = slot;
         this.portal = portal;
-        origin = Uri.parse(portal ? MyNtuSites.LOGIN_ORIGIN : "https://adfs.ntu.edu.tw");
+        usePortalForm = portal;
     }
 
     private boolean accepts(String page) {
-        return portal ? MyNtuSites.credentialPage(page) : CampusUrls.credentialPage(page);
+        // A Course Neo launch can use either recognized NTU SSO page. Pin one
+        // provider on the first attempt, including the message origin and form adapter.
+        return (portal && MyNtuSites.credentialPage(page))
+                || ((!portal || course) && CampusUrls.credentialPage(page));
     }
 
     boolean existingSession() {
@@ -96,14 +105,14 @@ final class CoolSignIn {
         if (sent
                 && navigated
                 && !failed
-                && (portal
+                && (usePortalForm
                         ? MyNtuSites.credentialPage(page)
                         : "adfs.ntu.edu.tw".equals(CampusUrls.host(page)))) {
             // A second password page after submission must never trigger another attempt.
             // Ask only whether it exists. Never read the student's input.
             try {
                 view.evaluateJavascript(
-                        portal
+                        usePortalForm
                                 ? "location.origin==='https://web2.cc.ntu.edu.tw'&&!!document.querySelector('form[name=p1]"
                                       + " input[name=pass][type=password]')"
                                 : "location.origin==='https://adfs.ntu.edu.tw'&&!!document.querySelector('form#MainForm"
@@ -136,11 +145,14 @@ final class CoolSignIn {
         if (!active(view, page)) return;
         waitingForFocus = null;
         attempted = true;
+        usePortalForm = portal && MyNtuSites.credentialPage(page);
+        origin = Uri.parse(usePortalForm ? MyNtuSites.LOGIN_ORIGIN : "https://adfs.ntu.edu.tw");
         ui.postDelayed(timeout, 15000);
         IO.execute(
                 () -> {
                     try (InputStream in =
-                            a.getAssets().open(portal ? "myntu-login.js" : "cool-login.js")) {
+                            a.getAssets()
+                                    .open(usePortalForm ? "myntu-login.js" : "cool-login.js")) {
                         String source = Board.text(in, 20000);
                         ui.post(() -> install(view, page, source));
                     } catch (Exception unavailable) {

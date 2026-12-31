@@ -49,6 +49,33 @@ final class Campus {
         }
     }
 
+    void directory(PortalDirectory.Entry service) {
+        if ("ntu560".equals(service.id)) {
+            a.closeSheet();
+            a.sync.account();
+            return;
+        }
+        if ("ntu399".equals(service.id)) {
+            a.go(StudentActivity.MAIL);
+            return;
+        }
+        MyNtuOptions options = a.myNtu.options();
+        boolean language = options.chinese(a.zh);
+        String url = service.url(language);
+        PortalRoute route = PortalRoute.launch(service.id, url, language);
+        if (route == null) return;
+        a.closeSheet();
+        Intent request =
+                CampusActivity.intent(a, url, a.zh, provider(), false)
+                        .putExtra("directoryId", service.id)
+                        .putExtra("portalZh", language)
+                        .putExtra("portalFavorites", options.ids())
+                        .putExtra("portalServices", options.membership());
+        String slot = a.sync.saved.portalSlot();
+        if (route.university && !slot.isEmpty()) request.putExtra("portalSlot", slot);
+        a.startActivityForResult(request, OPEN_MYNTU);
+    }
+
     void open(String raw) {
         String url = CampusUrls.plannerLink(raw);
         if (url.isEmpty()) {
@@ -63,6 +90,7 @@ final class Campus {
             boolean language = options.chinese(a.zh);
             request.putExtra("portalZh", language);
             request.putExtra("portalFavorites", options.ids());
+            request.putExtra("portalServices", options.membership());
             String slot = a.sync.saved.portalSlot();
             String entry = MyNtuSites.automaticEntry(url, language);
             // Only a directory entry point can initiate a fresh login attempt.
@@ -363,9 +391,9 @@ final class Campus {
                 a.sync.exists()
                         ? t(
                                 "Remove the COOL copy on this phone, including any notes and"
-                                    + " changes in that workspace. Back it up first if needed."
-                                    + " Remove saved logins, sign out of mail and clear website"
-                                    + " data. Your personal planner stays on this device.",
+                                        + " changes in that workspace. Back it up first if needed."
+                                        + " Remove saved logins, sign out of mail and clear website"
+                                        + " data. Your personal planner stays on this device.",
                                 "將移除此手機上的 COOL 資料與該空間的筆記及變更，請先備份。也會刪除已儲存的臺大及信箱帳密、登出信箱並清除 App"
                                         + " 網站資料，個人計畫保留。")
                         : t(
