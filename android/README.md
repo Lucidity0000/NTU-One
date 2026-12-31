@@ -1,6 +1,6 @@
 # NTU One for Android
 
-This guide covers the current source. Continuous PDF scrolling and mail previews are available in source builds made after version 2.0.2.
+This guide covers the current source. Continuous PDF scrolling, PDF search and mail previews are available in source builds made after version 2.0.2.
 
 NTU One is the new name of NTU COOL Companion on Android. Install over the previous version to keep your data.
 
@@ -84,9 +84,11 @@ The app checks your assignments, categories, submissions and the course’s Grad
 
 Open **Course info** for the syllabus, **Content** for modules or files and **Discussions** to read topics and replies. Open the course’s official page inside the app to submit work, post replies or use interactive tools. Availability depends on instructor settings.
 
-For a quick offline test, choose **Try demo**, open a sample course and select **Content → Files**. Open the two-page PDF and swipe up to move straight into page two. The sample video shows how grade weights work.
+For a quick offline test, choose **Try demo**, open a sample course and select **Content → Files**. Open **Course outline.pdf** and swipe up to move straight into page two. Tap the magnifying glass and search for **Final exam** to try a direct jump. The sample video shows how grade weights work.
 
 Course PDFs and PDF mail attachments share a continuous viewer. Scroll vertically, tap **Enlarge** to zoom and pan sideways, or tap **Fit to width** to return to the original scale. The page number follows your position, and the viewer keeps your place when you rotate the phone. For documents with three or more pages, drag the slider to jump to another page.
+
+Tap **Find in PDF** to highlight matching text and jump between results with the arrows. Search uses embedded text and shows up to 2,000 matches. Scans without a text layer need OCR before they can be searched. Tap **Links on this page** to review embedded web links and addresses found in the current page’s text. Both features run locally in an isolated Android process with a read-only file descriptor. The app uses Android’s PDF search on Android 15 and newer and PdfBox-Android on Android 8 through 14.
 
 The app can preview supported COOL PDFs up to 40 MiB and play direct MP4 or WebM files up to 160 MiB in a native viewer. Playback depends on your device’s codecs. These previews use temporary private storage. Other content can open in the signed-in COOL viewer with fullscreen video support. External players, protected media, unsupported formats and restricted redirects may be unavailable.
 
@@ -97,13 +99,15 @@ The app can preview supported COOL PDFs up to 40 MiB and play direct MP4 or WebM
 - **Native mail** uses the shared NTU login or a separate Mail login. A username or NTU email address and password go directly to NTU’s mail servers over TLS. For student ID accounts this is msa.ntu.edu.tw, and for name-based accounts it is ccms.ntu.edu.tw, both on port 995. Outgoing mail uses smtps.ntu.edu.tw on port 465. Incoming message text and previews stay in memory. For PDF attachments, Android reads a temporary private file whose name is removed before any mail data is written. Credentials stay in memory unless you opt in to saving your login. Use the university page if your account requires another sign-in method.
 - **Inbox** loads up to 15 messages at a time. Each subject can show up to two lines of text. Search includes loaded previews (up to 160 characters), including those from local drafts and sent copies. Choose **Mail → … → Hide message previews** to hide them, exclude them from search and fetch only headers on subsequent inbox refreshes.
 - **Inbox previews** use the headers and up to 32 opening lines requested from the POP server. If the server declines or the text is missing, the subject still appears. The app never requests a full message solely for a preview. Previews do not change the local read indicator.
-- **Formatted preview** shows headings and emphasis in HTML messages. Tap **Show plain text** to switch back. The native reader skips scripts, remote images and interactive links. You can reply or turn a subject into a task. Check the displayed recipient before sending. Read indicators and unsaved edits last for the session.
-- **Attachments** appear above the body. Tap a file to view an image, scroll through a PDF, or read plain text and CSV files. Word (.docx) and PowerPoint (.pptx) offer text-only previews. For other formats, use **Save a copy** with Android’s document picker. Native reading supports messages up to 6 MB with up to 24 attachments. Open **NTU Webmail** for larger messages, original HTML layouts and sending attachments.
+- **Formatted preview** shows headings and emphasis in HTML messages. Tap **Show plain text** to switch back. The native reader strips scripts, forms and remote images. Links are available in both views. You can reply or turn a subject into a task. Check the displayed recipient before sending. Read indicators and unsaved edits last for the session.
+- **Attachments** appear above the message. Tap one to zoom an image, search a PDF, or read plain text, HTML, CSV, TSV, calendar invitations and contact cards. Word (.docx) and PowerPoint (.pptx) show text. Excel (.xlsx) shows saved values from visible cells. Date cells may appear as numbers. The app never runs macros or evaluates formulas. Use **Save a copy** for the original file, including when a preview is unavailable. The native inbox supports messages up to 6 MiB and displays up to 24 attachments. Use **NTU Webmail** for larger messages or to send attachments.
+- **Link preview** shows the actual destination before you leave the app. Tap a link in a message or supported attachment, including a .url or XML .webloc shortcut. Review the host and full address, then tap **Copy** or **Open link**. The latter sends the HTTPS address to Android’s app chooser. An HTTP address can only be copied. Email links show one recipient and ignore prefilled fields such as Bcc. **Compose** is available in the native mailbox. Opening a preview never sends mail or visits the linked site.
 - **Drafts** stores messages you explicitly save on this phone. Reopen one and choose **Edit draft**. After the outgoing server accepts a message, the app saves a copy in **Sent** and removes the saved draft in the same operation. If the copy fails, the app warns you. Avoid resending a delivered message.
 - **Junk** and **Trash** hide selected inbox messages on this phone. Restore them from the message screen. A moved inbox message still needs the original on the server to display its contents. You can also move local drafts and sent copies into Trash, then restore or permanently delete those copies.
 - **On this phone** folders are encrypted per account with Android Keystore and excluded from backups. Each account has space for up to 2,000 records and 4 MB. They remain across sign-outs and are available when you reconnect the same mailbox.
 - **NTU server folders** reads the recent page of each recognized Webmail folder, including Inbox, Drafts, Sent, Junk, Trash and custom folders. Use **Sync all** in the folder picker. Student ID users who enable **Student Webmail folders** can refresh automatically with the inbox. The app checks the Webmail account against the connected mailbox. The official page may ask you to sign in if a session is unavailable.
-- **Scope of sync** is one-way from Webmail, up to 48 folders and 48 messages per folder on the first page. Results stay in memory during the session. A preview comes from text already visible in the folder or a message you chose to open. Folder sync never opens a message just to fetch its preview. Opening a message may mark it read in Webmail. Use the official in-app view for older items, attachments in server folders and unrecognized folders or accounts. POP only exposes the Inbox, so the encrypted on-device folders stay separate. The app does not upload drafts, move messages or delete server copies through sync.
+- **Scope of sync** is one-way from Webmail, up to 48 folders and 48 messages per folder on the first page. Results stay in memory during the session. A preview comes from text already visible in the folder or a message you chose to open. Folder sync never opens a message just to fetch its preview. Opening a message may mark it read in Webmail. Use the official in-app view for older items and unrecognized folders or accounts.
+- **Preview from Webmail** appears for recognized attachments on a message you open. Tap a file to recheck the account, folder, message and attachment before downloading it over HTTPS in the Webmail session. The app accepts a single file up to 6 MiB without following redirects. If it cannot verify or preview the file, use **Open original in Webmail**. POP only exposes the Inbox, so the encrypted on-device folders stay separate. The app does not upload drafts, move messages or delete server copies through sync.
 - **Mail → … → Sign out of native mail** disconnects Mail and turns off its saved sign-in. After ten minutes in the background, the in-memory mailbox and unsaved edits expire. **Clear web sign-ins** removes website sessions and disables COOL, myNTU and Student Webmail auto-login. It leaves native Mail and saved courses intact. **Profile → Settings → Clear sign-ins** removes saved logins, deletes all local mail folders, clears website sessions and the connected COOL workspace, including offline edits. Back up those edits first. The personal planner is retained. Use each site’s own logout to end its server-side session.
 - Choosing a file uses Android’s document picker. A supported same-origin attachment download uses your session for that single HTTPS request. Files over 100 MB, redirected downloads, third-party sites and browser-specific flows may be unavailable. No web sign-in data goes into planner backups.
 
@@ -120,7 +124,7 @@ On a new installation the planner starts empty. If you see sample classes, tap t
 
 ## 安裝與登入
 
-本說明適用於目前的原始碼。已發布的 2.0.2 版尚未包含 PDF 連續捲動和郵件預覽功能。
+本說明適用於目前的原始碼。已發布的 2.0.2 版尚未包含 PDF 連續捲動、文件搜尋和郵件預覽功能。
 
 1. 在 Android 8.0 以上的裝置開啟 **NTU-One.apk**，點選「安裝」或「更新」。請直接更新以保留原有資料。
 2. 在首頁點選「登入 NTU COOL → 使用同一組臺大帳密」，輸入不含 @ntu.edu.tw 的臺大帳號及密碼，勾選「原生信箱」、「同步學號網頁信箱資料夾」和「myNTU」，再點「儲存並登入」。也可以選擇「使用臺大帳號繼續」，直接在校方頁面登入，不在 App 儲存密碼。若校方允許，App 會唯讀載入姓名、帳號識別碼、課程、作業、分數、公告及行事曆。尚未使用真實帳號驗證 App 內的登入流程。
@@ -137,6 +141,8 @@ On a new installation the planner starts empty. If you see sample classes, tap t
 在「課程資訊」查看授課大綱，從「課程內容」瀏覽單元與檔案，或到「討論區」閱讀主題與回覆。支援在 App 內預覽同站 PDF（最多 40 MiB）與播放 MP4、WebM（最多 160 MiB）。影片格式須為裝置支援。範例課程的「課程內容 → 檔案」提供兩頁的 PDF 和無聲試算短片，可離線體驗。互動內容、回覆與繳交作業可使用 App 內的 COOL 頁面。部分外部播放器或受保護的檔案可能無法開啟。
 
 課程與郵件附件的 PDF 都可以上下連續捲動，目前頁碼會隨閱讀位置更新，旋轉手機時也會保留閱讀位置。點選「放大」後可左右移動，點選「符合寬度」即可恢復原本的大小。三頁以上的文件可拖曳滑桿跳頁。
+
+點選放大鏡「搜尋 PDF」，輸入關鍵字後，符合的文字會反白顯示。用上下箭頭切換結果，最多顯示 2,000 筆。只有圖片的掃描檔需先做文字辨識。點選「本頁連結」可查看頁面中的超連結與文字網址。兩項功能均在手機的隔離程序中執行。
 
 ### 首頁與 myNTU
 
@@ -180,13 +186,15 @@ On a new installation the planner starts empty. If you see sample classes, tap t
 
 原生信箱透過 TLS 直接連到臺大 POP3S 與 SMTPS 伺服器。未開啟自動登入時，帳密僅暫存於記憶體。登出或在背景停留 10 分鐘後會清除記憶體中的帳密、郵件與未儲存的編輯內容。收件匣每次最多載入 15 封信件。App 會向 POP 伺服器請求郵件標頭及開頭最多 32 行的內容。若伺服器不支援或無法擷取文字，仍會顯示主旨。預覽不會改變本機的已讀狀態。
 
-主旨下方最多顯示兩行預覽。搜尋範圍包含已載入的預覽文字（每封最多 160 個字元），也適用於本機草稿和寄件備份。點選「信箱 → … → 隱藏郵件預覽」後，搜尋會排除預覽文字，下次收信時只讀取郵件標頭。開啟含 HTML 的信件後，可切換純文字和排版預覽。原生閱讀畫面會保留標題及粗體等格式，不會執行指令碼、載入遠端圖片或啟用連結。
+主旨下方最多顯示兩行預覽。搜尋範圍包含已載入的預覽文字（每封最多 160 個字元），也適用於本機草稿和寄件備份。點選「信箱 → … → 隱藏郵件預覽」後，搜尋會排除預覽文字，下次收信時只讀取郵件標頭。開啟含 HTML 的信件後，可切換純文字和排版預覽。原生閱讀畫面會保留標題及粗體等格式，不會執行指令碼或載入遠端圖片。兩種檢視方式都能預覽連結。
 
-原生信箱可開啟 6 MB 以內的郵件，最多顯示 24 個附件。支援圖片、PDF 連續捲動、純文字與 CSV 預覽，也能擷取 Word (.docx) 及 PowerPoint (.pptx) 內的文字。點選「儲存副本」可選擇儲存位置。大型信件及寄送附件可使用網頁信箱。
+原生信箱可開啟 6 MiB 以內的郵件，最多顯示 24 個附件。支援圖片縮放、PDF 搜尋、純文字、HTML、CSV、TSV、行事曆邀請與聯絡人名片預覽，也能擷取 Word (.docx) 及 PowerPoint (.pptx) 內的文字。Excel (.xlsx) 只顯示可見儲存格中已儲存的值，日期可能顯示為數字，不會執行巨集或計算公式。點選「儲存副本」可選擇儲存位置。大型信件及寄送附件可使用網頁信箱。
+
+點選郵件、附件、.url 或 XML 格式 .webloc 中的連結，可先查看實際網域和完整網址，再選擇「複製」或「開啟連結」。只有主動選擇開啟 HTTPS 連結才會交由其他應用程式處理。HTTP 連結僅供複製。郵件連結只讀取一位收件者，忽略密件副本等預填欄位。原生信箱可選擇「撰寫郵件」，不會自動寄送。
 
 點選「收件匣」可切換「草稿、寄件備份、垃圾郵件、垃圾桶」。選擇「儲存至草稿」即可保留信件。寄信前請確認收件人。伺服器確認寄出後，會儲存本機寄件備份並移除已寄出的草稿。將收件匣的郵件移至垃圾郵件或垃圾桶只會在此手機隱藏該信件，可隨時還原。伺服器上的原信仍須保留才能讀取。每個帳號的資料夾各自加密，最多 2,000 筆、4 MB，登出後保留，不含在備份中。
 
-從資料夾選單點選「全部同步」，即可從校方網頁信箱讀取收件匣、草稿、寄件備份、垃圾郵件、垃圾桶和自訂資料夾。學號信箱可在「設定 → 自動登入 → 學號網頁信箱資料夾」啟用自動更新。最多讀取 48 個可辨識的資料夾，擷取各資料夾首頁最多 48 封信件的摘要，僅於本次登入期間保留。預覽文字取自資料夾清單中已有的內容，或是你主動開啟過的信件。同步時不會為了取得預覽而開啟信件。開啟信件時，校方可能將信件標為已讀。舊信件、附件及無法辨識的資料夾可在 App 內開啟校方信箱查看。POP 僅提供收件匣。本機資料夾與校方分開，單向同步不會上傳草稿、移動或刪除校方信件。
+從資料夾選單點選「全部同步」，即可從校方網頁信箱讀取收件匣、草稿、寄件備份、垃圾郵件、垃圾桶和自訂資料夾。學號信箱可在「設定 → 自動登入 → 學號網頁信箱資料夾」啟用自動更新。最多讀取 48 個可辨識的資料夾，擷取各資料夾首頁最多 48 封信件的摘要，僅於本次登入期間保留。預覽文字取自資料夾清單中已有的內容，或是你主動開啟過的信件。同步時不會為了取得預覽而開啟信件。開啟信件時，校方可能將信件標為已讀。點選「從網頁信箱預覽」後，App 會重新核對帳號、資料夾、信件與附件，再透過該網頁信箱的 HTTPS 連線下載單一檔案（最多 6 MiB）。若無法驗證、檔案過大或需重新導向，請點選「在網頁信箱開啟原信」。舊信件及無法辨識的資料夾可在 App 內開啟校方信箱查看。POP 僅提供收件匣。本機資料夾與校方分開，單向同步不會上傳草稿、移動或刪除校方信件。
 
 連結的 COOL 資料、個人計畫與範例分開儲存，可使用頭像選單切換。更新最多讀取 40 門課程、過去 120 天的公告，以及從 30 天前到未來 120 天內的行程。「設定 → 清除登入紀錄」會移除兩組已儲存帳密，登出信箱、刪除本機郵件資料夾及清除 App 內的網頁登入紀錄，並移除連結的 COOL 本機資料與筆記。個人計畫仍會保留。清除前請先下載備份。備份含私人筆記與成績，請妥善保管。還原備份會取代個人計畫。匯入行事曆時可選擇 .ics 檔或個人訂閱網址，App 不保留網址。
 
@@ -204,7 +212,7 @@ npm run apk
 (cd release && sha256sum -c NTU-One.apk.sha256)
 ```
 
-The initial build downloads Android JavaMail and Activation 1.6.7 and jsoup 1.18.3 from Maven Central and checks pinned SHA-256 digests. Their licenses and notices are included in Settings. You can prepopulate `NTU_MAIL_LIBS` with both mail JARs and put the verified parser in `android/build/records/jsoup-1.18.3.jar` for offline builds. The build checks signing, alignment, package identity, launch activity, API levels, permissions, archive integrity and offline resources. The resulting files are `release/NTU-One.apk` and `release/NTU-One.apk.sha256`.
+The initial build downloads Android JavaMail and Activation 1.6.7, jsoup 1.18.3 and PdfBox-Android 2.0.27.0 from Maven Central and checks pinned SHA-256 digests. Their licenses and notices are included in Settings. You can prepopulate `NTU_MAIL_LIBS` with both mail JARs. For offline builds also provide `android/build/records/jsoup-1.18.3.jar` and `android/build/pdf/pdfbox-android-2.0.27.0.aar`. The build checks signing, alignment, package identity, launch activity, API levels, permissions, archive integrity and offline resources. The resulting files are `release/NTU-One.apk` and `release/NTU-One.apk.sha256`.
 
 On the first build, the script creates a private signing identity under `android/signing/` or an explicit `NTU_SIGNING_DIR`. Both the key and its password file are required for future releases. Keep them private, back them up securely, and leave them out of source archives. A fresh source checkout generates a different signer. Android accepts in-place updates only when the application ID and signing identity match. Increase the version code in `AndroidManifest.xml` for new releases.
 
@@ -216,13 +224,14 @@ adb install -r release/NTU-One.apk
 adb shell am start -W -n app.ntucool.companion/.StudentActivity
 ```
 
-On a disposable emulator, run the Android Keystore and PDF viewer tests below. The test package uses fictional credentials, generated PDFs, a temporary signing identity and no network permissions. A successful run reports `vault=PASS`, `savedMail=PASS`, `coolVault=PASS` and `pdf=PASS`.
+On a disposable emulator, run the Android Keystore, PDF viewer and mail attachment tests below. The test package uses fictional credentials, generated PDFs, a temporary signing identity and no network permissions. A successful run reports `vault=PASS`, `savedMail=PASS`, `coolVault=PASS`, `pdf=PASS` and `attachments=PASS`.
 
 ```sh
 python3 android/test/build_vault_test.py /tmp/vault-check.apk
 adb install --no-incremental /tmp/vault-check.apk
 adb shell am instrument -w app.ntucool.vaultcheck/app.ntucool.companion.MailVaultTest
 adb shell am instrument -w app.ntucool.vaultcheck/app.ntucool.companion.PdfPreviewTest
+adb shell am instrument -w app.ntucool.vaultcheck/app.ntucool.companion.MailPreviewTest
 adb uninstall app.ntucool.vaultcheck
 ```
 

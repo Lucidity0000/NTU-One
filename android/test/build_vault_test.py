@@ -4,9 +4,10 @@
     adb install --no-incremental /path/to/new-vault-test.apk
     adb shell am instrument -w app.ntucool.vaultcheck/app.ntucool.companion.MailVaultTest
     adb shell am instrument -w app.ntucool.vaultcheck/app.ntucool.companion.PdfPreviewTest
+    adb shell am instrument -w app.ntucool.vaultcheck/app.ntucool.companion.MailPreviewTest
     adb uninstall app.ntucool.vaultcheck
 
-Expect 'vault=PASS', 'savedMail=PASS', 'coolVault=PASS' and 'pdf=PASS'. The test app has no permissions. It never contacts a server.
+Expect 'vault=PASS', 'savedMail=PASS', 'coolVault=PASS', 'pdf=PASS' and 'attachments=PASS'. The test app has no permissions. It never contacts a server.
 Each build gets a new temporary signing identity. Uninstall the previous test before reinstalling.
 """
 import os
@@ -26,12 +27,14 @@ PLATFORM = SDK / "platforms/android-36/android.jar"
 DEPS = Path(os.getenv("NTU_MAIL_LIBS", ROOT / "android/build/mail"))
 MAIL, ACTIVATION = (DEPS / ("android-" + name + ".jar") for name in ["mail", "activation"])
 PARSER = ROOT / "android/build/records/jsoup-1.18.3.jar"
+PDF = ROOT / "android/build/pdf/pdfbox.jar"
 if len(sys.argv) != 2:
     raise SystemExit("Supply a new APK path as the only argument.")
 out = Path(sys.argv[1]).resolve()
 if out.exists() or out.suffix != ".apk" or not out.parent.is_dir():
     raise SystemExit("Choose an unused .apk destination in an existing directory.")
 subprocess.run(["bash", "android/records-deps.sh"], cwd=ROOT, check=True)
+subprocess.run(["bash", "android/pdf-deps.sh"], cwd=ROOT, check=True)
 if not all(p.is_file() for p in [MAIL, ACTIVATION, PLATFORM, TOOLS / "aapt2"]):
     raise SystemExit("Set ANDROID_HOME and install the Android SDK and the project's mail jars.")
 
@@ -51,7 +54,12 @@ with TemporaryDirectory(dir=out.parent) as scratch:
         package="app.ntucool.vaultcheck" android:versionCode="1" android:versionName="test">
         <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
         <application android:allowBackup="false" android:label="Offline login storage test">
+            <service android:name="app.ntucool.companion.PdfSearchService" android:process=":pdfsearch"
+                android:exported="false" android:isolatedProcess="true" />
             <activity android:name="app.ntucool.companion.PdfPreviewTest$Host" android:exported="false"
+                android:theme="@android:style/Theme.Material.Light.NoActionBar"
+                android:screenOrientation="portrait" />
+            <activity android:name="app.ntucool.companion.MailPreviewTest$Host" android:exported="false"
                 android:theme="@android:style/Theme.Material.Light.NoActionBar"
                 android:screenOrientation="portrait" />
             <provider android:authorities="app.ntucool.vaultcheck.reader" android:exported="false"
@@ -59,23 +67,32 @@ with TemporaryDirectory(dir=out.parent) as scratch:
         </application>
         <instrumentation android:name="app.ntucool.companion.PdfPreviewTest"
             android:targetPackage="app.ntucool.vaultcheck" />
+        <instrumentation android:name="app.ntucool.companion.MailPreviewTest"
+            android:targetPackage="app.ntucool.vaultcheck" />
         <instrumentation android:name="app.ntucool.companion.MailVaultTest"
             android:targetPackage="app.ntucool.vaultcheck" />
     </manifest>""")
     run(TOOLS / "aapt2", "link", "-I", PLATFORM, "--manifest", manifest, "-o", apk)
     run("java", "-m", "jdk.compiler/com.sun.tools.javac.Main", "-encoding", "UTF-8",
         "-source", "8", "-target", "8", "-Xlint:-options", "-classpath",
-        os.pathsep.join(map(str, [PLATFORM, MAIL, ACTIVATION, PARSER])), "-d", classes,
+        os.pathsep.join(map(str, [PLATFORM, MAIL, ACTIVATION, PARSER, PDF])), "-d", classes,
         SRC / "CoolVault.java", SRC / "LoginRecord.java",
         SRC / "MailVault.java", SRC / "MailClient.java", SRC / "MailFolders.java", SRC / "SavedMail.java",
         SRC / "Design.java", SRC / "PdfPreview.java", SRC / "MailAttachments.java", SRC / "NativeOffice.java",
+        SRC / "PdfSearch.java", SRC / "PdfSearchService.java", SRC / "LegacyPdfText.java", SRC / "PdfLinks.java",
+        SRC / "MailLink.java", SRC / "MailFile.java", SRC / "MailLinks.java",
         Path(__file__).resolve().with_name("PdfPreviewTest.java"),
+        Path(__file__).resolve().with_name("MailPreviewTest.java"),
         Path(__file__).resolve().with_name("MailVaultTest.java"))
     run(TOOLS / "d8", "--release", "--min-api", "26", "--lib", PLATFORM,
-        "--output", dex, MAIL, ACTIVATION, PARSER, *classes.rglob("*.class"))
+        "--output", dex, MAIL, ACTIVATION, PARSER, PDF, *classes.rglob("*.class"))
     with ZipFile(apk, "a", ZIP_STORED) as archive:
         for item in dex.glob("classes*.dex"):
             archive.write(item, item.name)
+        with ZipFile(PDF.with_name("pdfbox-android-2.0.27.0.aar")) as lib:
+            for name in lib.namelist():
+                if name.startswith("assets/") and not name.endswith("/"):
+                    archive.writestr(name, lib.read(name))
         for jar in [MAIL, ACTIVATION]:
             with ZipFile(jar) as lib:
                 for key in lib.namelist():

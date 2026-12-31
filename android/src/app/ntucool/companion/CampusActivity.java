@@ -78,6 +78,11 @@ public final class CampusActivity extends SignInHost {
         if (!isFinishing() && !isDestroyed()) complete(new Intent().putExtra("webmailDone", true));
     }
 
+    void previewMailPart(
+            WebView view, String url, String name, java.util.function.Consumer<Boolean> done) {
+        files.previewMail(view, url, name, done);
+    }
+
     private boolean catalog;
 
     static Intent intent(Activity a, String url, boolean zh, int provider, boolean handoff) {
@@ -453,6 +458,7 @@ public final class CampusActivity extends SignInHost {
             view.setDownloadListener(
                     (url, agent, disposition, mime, length) -> {
                         if (loginOnly
+                                || serverFolder != null && serverFolder.syncing()
                                 || view != p.view
                                 || p != page()
                                 || p.problem != 0
@@ -1180,7 +1186,9 @@ public final class CampusActivity extends SignInHost {
     public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
         if (!clearing && page() != null) tabs();
-        if (dialog != null && dialog.getWindow() != null)
+        if (dialog != null
+                && dialog.getWindow() != null
+                && dialog.getWindow().getAttributes().height != MATCH)
             dialog.getWindow().setLayout(width() < 590 ? MATCH : dp(510), WRAP);
     }
 

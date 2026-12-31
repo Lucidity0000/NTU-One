@@ -20,6 +20,8 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -32,6 +34,7 @@ final class MailAttachments {
     private static final int SAVE = 879;
     private static final int MAX_TEXT = 32000;
     private final Design a;
+    private final MailLinks links;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile int generation, rendering;
     private Dialog dialog;
@@ -39,7 +42,12 @@ final class MailAttachments {
     private boolean picking, writing;
 
     MailAttachments(Design activity) {
+        this(activity, new MailLinks(activity, null));
+    }
+
+    MailAttachments(Design activity, MailLinks links) {
         a = activity;
+        this.links = links;
     }
 
     private String t(String en, String zh) {
@@ -66,15 +74,38 @@ final class MailAttachments {
         String type = file.type.toLowerCase(Locale.ROOT);
         String format = NativeOffice.format(file.name, type);
         if (!format.isEmpty()) return format + "  ·  " + size;
-        return (type.equals("application/pdf")
-                        ? "PDF"
-                        : type.startsWith("image/")
+        String label;
+        switch (type) {
+            case "application/pdf":
+                label = "PDF";
+                break;
+            case "text/csv":
+                label = "CSV";
+                break;
+            case "text/tab-separated-values":
+                label = "TSV";
+                break;
+            case "text/calendar":
+                label = t("Calendar", "行事曆");
+                break;
+            case "text/vcard":
+                label = t("Contact", "聯絡人");
+                break;
+            case "text/html":
+                label = "HTML";
+                break;
+            case "text/uri-list":
+                label = t("Link", "連結");
+                break;
+            default:
+                label =
+                        type.startsWith("image/")
                                 ? t("Image", "圖片")
-                                : type.equals("text/plain")
+                                : type.startsWith("text/")
                                         ? t("Plain text", "純文字")
-                                        : t("File", "檔案"))
-                + "  ·  "
-                + size;
+                                        : t("File", "檔案");
+        }
+        return label + "  ·  " + size;
     }
 
     void add(LinearLayout entries, MailClient.Attachment file, Runnable web) {
@@ -86,8 +117,12 @@ final class MailAttachments {
                 available(file) ? () -> show(file) : web);
     }
 
-    private void show(MailClient.Attachment file) {
-        if (worker.isShutdown()) return;
+    void show(MailClient.Attachment file) {
+        show(file, null);
+    }
+
+    void show(MailClient.Attachment file, Runnable dismissed) {
+        if (worker.isShutdown() || !available(file)) return;
         boolean pdf = "application/pdf".equalsIgnoreCase(file.type);
         String copy = t("Save a copy", "儲存副本");
         TextView save = pdf ? a.linkButton(copy, () -> {}) : a.button(copy, false, () -> {});
@@ -99,6 +134,7 @@ final class MailAttachments {
                     if (dialog == owner) {
                         rendering++;
                         dialog = null;
+                        if (dismissed != null) dismissed.run();
                     }
                 });
         save.setFilterTouchesWhenObscured(true);
@@ -118,7 +154,8 @@ final class MailAttachments {
                                 panel.removeAllViews();
                                 a.pad(panel, 19, 17);
                                 unavailable(panel);
-                            }),
+                            },
+                            links),
                     MATCH,
                     MATCH);
             return;
@@ -144,11 +181,14 @@ final class MailAttachments {
 
     private static final class Preview {
         Bitmap image;
-        String plain;
+        CharSequence plain;
+        final List<MailLink> targets = new ArrayList<>();
+        boolean clipped;
     }
 
     private void render(LinearLayout area, MailClient.Attachment file, Dialog owner) {
         int request = ++rendering;
+        boolean zh = a.zh;
         area.removeAllViews();
         LinearLayout line = a.add(area, a.row());
         a.add(line, new ProgressBar(a), 22, 22);
@@ -160,15 +200,41 @@ final class MailAttachments {
                     Preview result = new Preview();
                     try {
                         String type = file.type.toLowerCase(Locale.ROOT);
-                        if (type.equals("image/jpeg")
-                                || type.equals("image/png")
-                                || type.equals("image/webp")
-                                || type.equals("image/gif")) result.image = image(file.data);
-                        else if (type.equals("text/plain") || type.equals("text/csv")) {
+                        if (type.matches("image/(jpeg|png|webp|gif|bmp|heic|heif|avif)"))
+                            result.image = image(file.data);
+                        else if (type.startsWith("text/")) {
                             String text = file.text();
-                            if (text != null)
-                                result.plain = text.substring(0, Math.min(text.length(), MAX_TEXT));
-                        } else result.plain = NativeOffice.preview(file.name, type, file.data);
+                            if (type.equals("text/html")) {
+                                result.plain = links.html(text, result.targets);
+                            } else if (type.equals("text/calendar") || type.equals("text/vcard")) {
+                                result.plain = MailFile.card(text, type.equals("text/vcard"), zh);
+                            } else if (type.equals("text/uri-list")
+                                    && (file.name
+                                                    .toLowerCase(Locale.ROOT)
+                                                    .matches(".*\\.(url|webloc)")
+                                            || text.trim()
+                                                    .regionMatches(
+                                                            true,
+                                                            0,
+                                                            "[InternetShortcut]",
+                                                            0,
+                                                            18))) {
+                                MailLink link = MailFile.shortcut(file.name, text);
+                                if (link != null) result.plain = link.url;
+                            } else result.plain = text;
+                            if (result.plain != null && result.plain.length() > MAX_TEXT) {
+                                int end =
+                                        Character.isHighSurrogate(result.plain.charAt(MAX_TEXT - 1))
+                                                ? MAX_TEXT - 1
+                                                : MAX_TEXT;
+                                result.plain = result.plain.subSequence(0, end);
+                                result.clipped = true;
+                            }
+                            if (file.data.length > MailClient.MAX_TEXT) result.clipped = true;
+                        } else
+                            result.plain =
+                                    NativeOffice.preview(
+                                            file.name, type, file.data, result.targets);
                     } catch (Exception | LinkageError | OutOfMemoryError unavailable) {
                         // Malformed, protected and unsupported files fall back to Save.
                     }
@@ -185,28 +251,34 @@ final class MailAttachments {
                                 area.removeAllViews();
                                 if (result.image != null) {
                                     previewImage(area, result.image, name(file));
-                                } else if (result.plain != null && !result.plain.isEmpty()) {
-                                    if (!NativeOffice.format(file.name, file.type).isEmpty()) {
+                                } else if (result.plain != null && result.plain.length() > 0) {
+                                    String office = NativeOffice.format(file.name, file.type);
+                                    if (!office.isEmpty()) {
                                         a.add(
                                                 area,
                                                 a.note(
-                                                        t(
-                                                                "Text only. Images and formatting"
-                                                                    + " are omitted.",
-                                                                "僅預覽文字，不顯示圖片與排版。")));
+                                                        office.equals("XLSX")
+                                                                ? t(
+                                                                        "Saved cell values only."
+                                                                            + " Dates may appear as"
+                                                                            + " numbers.",
+                                                                        "僅顯示已儲存的儲存格值，日期可能顯示為數字。")
+                                                                : t(
+                                                                        "Text only. Images and"
+                                                                            + " formatting are"
+                                                                            + " omitted.",
+                                                                        "僅預覽文字，不顯示圖片與排版。")));
                                         a.space(area, 10);
                                     }
-                                    if (result.plain.length() == MAX_TEXT)
+                                    if (result.clipped)
                                         a.add(
                                                 area,
                                                 a.note(
                                                         t(
-                                                                "Showing the first 32,000"
-                                                                        + " characters.",
-                                                                "僅顯示前 32,000 個字元。")));
-                                    TextView text = a.add(area, a.text(result.plain, 15, 460, INK));
-                                    text.setTextIsSelectable(true);
-                                    text.setSaveEnabled(false);
+                                                                "Partial preview. Save a copy for"
+                                                                    + " the full file.",
+                                                                "僅預覽部分內容，請儲存副本以查看完整檔案。")));
+                                    links.display(area, result.plain, result.targets);
                                 } else unavailable(area);
                             });
                 });
@@ -269,12 +341,7 @@ final class MailAttachments {
     }
 
     private ParcelFileDescriptor pdf(byte[] data) throws IOException {
-        if (data.length < 5
-                || data[0] != '%'
-                || data[1] != 'P'
-                || data[2] != 'D'
-                || data[3] != 'F'
-                || data[4] != '-') throw new IOException();
+        if (!MailFile.pdf(data)) throw new IOException();
         // Unlink the empty file before writing any account data. Only the reader
         // descriptor lives for the duration of the preview, including across zooms.
         File empty = File.createTempFile("preview-", ".tmp", a.getCacheDir());

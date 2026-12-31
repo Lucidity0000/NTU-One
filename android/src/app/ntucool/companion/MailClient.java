@@ -155,15 +155,13 @@ final class MailClient implements AutoCloseable {
 
         Attachment(String name, String type, byte[] data, Charset charset) {
             this.name = name;
-            this.type = type;
+            this.type = MailFile.type(name, type, data);
             this.data = data;
             this.charset = charset;
         }
 
         String text() {
-            if (data == null) return "";
-            String contents = new String(data, 0, Math.min(data.length, MAX_TEXT), charset);
-            return contents.replaceAll("[\\p{Cf}\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]", " ");
+            return MailFile.text(data, charset, MAX_TEXT);
         }
     }
 
@@ -530,9 +528,13 @@ final class MailClient implements AutoCloseable {
         return parsed;
     }
 
-    // Native text formatting only. No attributes, link targets, interactive spans or resources
-    // are passed to Android's HTML-to-text converter, even when the sender supplied rich HTML.
     static String formattedText(String html) {
+        return formattedText(html, null);
+    }
+
+    // Only generated indices reach the HTML converter. Sender-supplied attributes, including
+    // link destinations, stay out of Android's automatic URL handling.
+    static String formattedText(String html, List<MailLink> links) {
         if (html.isEmpty()) return "";
         Document parsed = visibleHtml(html);
         Element body = parsed.body();
@@ -544,6 +546,18 @@ final class MailClient implements AutoCloseable {
                         .addTags("p", "div", "br", "blockquote", "ul", "li")
                         .addTags("b", "strong", "i", "em", "u", "s", "tt")
                         .addTags("h1", "h2", "h3", "h4", "h5", "h6");
+        if (links != null) {
+            for (Element anchor : body.select("a")) {
+                MailLink target = MailLink.parse(anchor.attr("href").trim(), anchor.text());
+                int id = MailLink.add(links, target);
+                if (id < 0) anchor.removeAttr("href");
+                else {
+                    anchor.attr("href", "#" + id);
+                    if (anchor.text().isEmpty()) anchor.text(target.host);
+                }
+            }
+            textOnly.addTags("a").addAttributes("a", "href");
+        }
         Document safe = new Cleaner(textOnly).clean(parsed);
         safe.outputSettings().prettyPrint(false);
         return safe.body().html();
@@ -561,7 +575,9 @@ final class MailClient implements AutoCloseable {
         } catch (MessagingException | RuntimeException malformed) {
             filename = "";
         }
-        boolean file = Part.ATTACHMENT.equalsIgnoreCase(part.getDisposition()) || filename != null;
+        boolean file =
+                Part.ATTACHMENT.equalsIgnoreCase(part.getDisposition())
+                        || filename != null && !filename.trim().isEmpty();
         if (!file && part.isMimeType("multipart/*") && part instanceof MimePart) {
             MimeMultipart children = new MimeMultipart(new MimePartDataSource((MimePart) part));
             int count = children.getCount();
@@ -628,17 +644,6 @@ final class MailClient implements AutoCloseable {
             if (data != null) out.bytes += data.length;
         } catch (IOException | MessagingException | RuntimeException malformed) {
             out.clipped = true;
-        }
-        // Some campus systems send every file as generic binary. Only select a native
-        // viewer for known byte signatures. Never use the filename as an executable type.
-        if (data != null && "application/octet-stream".equals(type)) {
-            String header =
-                    new String(data, 0, Math.min(data.length, 12), StandardCharsets.ISO_8859_1);
-            if (header.startsWith("%PDF-")) type = "application/pdf";
-            else if (header.startsWith("\u0089PNG\r\n\032\n")) type = "image/png";
-            else if (header.startsWith("\u00ff\u00d8\u00ff")) type = "image/jpeg";
-            else if (header.startsWith("GIF89a") || header.startsWith("GIF87a")) type = "image/gif";
-            else if (header.startsWith("RIFF") && header.startsWith("WEBP", 8)) type = "image/webp";
         }
         out.files.add(new Attachment(name, type, data, charset(part)));
     }

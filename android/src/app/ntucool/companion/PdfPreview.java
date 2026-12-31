@@ -3,6 +3,8 @@ package app.ntucool.companion;
 import static app.ntucool.companion.Design.*;
 
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.RectF;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.pdf.PdfRenderer;
 import android.os.ParcelFileDescriptor;
@@ -35,6 +37,11 @@ final class PdfPreview extends FrameLayout {
     // PdfRenderer allows only one open page. Opening, rendering and closing share one queue.
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private PdfRenderer document;
+    private ParcelFileDescriptor searchFile;
+    private final PdfSearch search;
+    private Design.Overlay linkDialog;
+    private int targetPage = -1;
+    private RectF targetBounds;
     private volatile boolean closed;
     private final Design a;
     private final String label;
@@ -58,6 +65,16 @@ final class PdfPreview extends FrameLayout {
             };
 
     PdfPreview(Design activity, String label, int limit, Source source, Runnable unavailable) {
+        this(activity, label, limit, source, unavailable, new MailLinks(activity, null));
+    }
+
+    PdfPreview(
+            Design activity,
+            String label,
+            int limit,
+            Source source,
+            Runnable unavailable,
+            MailLinks links) {
         super(activity);
         a = activity;
         this.label = label;
@@ -72,6 +89,30 @@ final class PdfPreview extends FrameLayout {
         seek.setContentDescription(a.t("Go to page", "跳至頁面"));
         seek.setSaveEnabled(false);
         seek.setMinimumHeight(a.dp(46));
+        a.fit(
+                bar,
+                a.tool(
+                        "Link2",
+                        a.t("Links on this page", "本頁連結"),
+                        BLUE,
+                        20,
+                        44,
+                        () -> {
+                            if (!closed
+                                    && current >= 0
+                                    && (linkDialog == null || !linkDialog.isShowing())) {
+                                linkDialog =
+                                        new PdfLinks(
+                                                        a,
+                                                        this,
+                                                        links,
+                                                        searchFile,
+                                                        current,
+                                                        ratios.length)
+                                                .show();
+                            }
+                        }));
+        search = new PdfSearch(a, this, panel, bar);
         zoom = a.fit(bar, a.linkButton(a.t("Enlarge", "放大"), this::toggleZoom));
         zoom.setMinHeight(a.dp(46));
         a.rule(panel);
@@ -107,6 +148,11 @@ final class PdfPreview extends FrameLayout {
                     try {
                         ParcelFileDescriptor fd = source.open();
                         try {
+                            // Rendering remains available if no additional descriptor is available.
+                            try {
+                                searchFile = fd.dup();
+                            } catch (IOException ignored) {
+                            }
                             document = new PdfRenderer(fd);
                         } finally {
                             if (document == null) fd.close();
@@ -143,6 +189,7 @@ final class PdfPreview extends FrameLayout {
     }
 
     private void show(int count) {
+        search.ready(searchFile, count);
         seek.setMax(count - 1);
         if (count < 3) seek.setVisibility(INVISIBLE);
         seek.setOnSeekBarChangeListener(
@@ -152,12 +199,17 @@ final class PdfPreview extends FrameLayout {
                     public void onStopTrackingTouch(SeekBar bar) {}
 
                     public void onProgressChanged(SeekBar bar, int page, boolean fromUser) {
-                        if (fromUser) list.setSelectionFromTop(page, 0);
+                        if (fromUser) {
+                            targetPage = -1;
+                            list.setSelectionFromTop(page, 0);
+                        }
                     }
                 });
         list.setOnScrollListener(
                 new AbsListView.OnScrollListener() {
-                    public void onScrollStateChanged(AbsListView view, int state) {}
+                    public void onScrollStateChanged(AbsListView view, int state) {
+                        if (state == SCROLL_STATE_TOUCH_SCROLL) targetPage = -1;
+                    }
 
                     public void onScroll(AbsListView view, int first, int visible, int total) {
                         if (visible < 1 || closed) return;
@@ -183,6 +235,26 @@ final class PdfPreview extends FrameLayout {
         return a.zh
                 ? "第 " + (index + 1) + " 頁，共 " + ratios.length + " 頁"
                 : "Page " + (index + 1) + " of " + ratios.length;
+    }
+
+    void redrawMatches() {
+        for (int i = 0; i < list.getChildCount(); i++) list.getChildAt(i).invalidate();
+    }
+
+    void clearJump() {
+        targetPage = -1;
+        redrawMatches();
+    }
+
+    void jump(int page, RectF bounds) {
+        if (closed || ratios == null) return;
+        // Heights are learned lazily. Revisit the target once a placeholder has real dimensions.
+        targetPage = ratios[page] == 0 ? page : -1;
+        targetBounds = bounds;
+        int y = Math.round(height(page) * bounds.centerY());
+        list.setSelectionFromTop(page, list.getHeight() / 2 - y);
+        pan.scrollTo(Math.round(width * bounds.centerX()) - pan.getWidth() / 2, 0);
+        redrawMatches();
     }
 
     private void toggleZoom() {
@@ -306,6 +378,7 @@ final class PdfPreview extends FrameLayout {
             cell.bind(index, image);
             if (pinEnd) list.setSelectionFromTop(last, 0);
         }
+        if (targetPage == index) jump(index, targetBounds);
         requestPages();
     }
 
@@ -319,6 +392,12 @@ final class PdfPreview extends FrameLayout {
             setBackgroundColor(WHITE);
             addView(image, new LayoutParams(MATCH, MATCH));
             addView(status, new LayoutParams(WRAP, WRAP, Gravity.CENTER));
+        }
+
+        @Override
+        protected void dispatchDraw(Canvas canvas) {
+            super.dispatchDraw(canvas);
+            search.draw(canvas, image, index);
         }
 
         void bind(int position, Bitmap bitmap) {
@@ -360,10 +439,17 @@ final class PdfPreview extends FrameLayout {
     private void close() {
         if (closed) return;
         closed = true;
+        search.close();
         cache.evictAll();
         list.setAdapter(null);
         worker.execute(
                 () -> {
+                    if (searchFile != null) {
+                        try {
+                            searchFile.close();
+                        } catch (IOException ignored) {
+                        }
+                    }
                     if (document != null) document.close();
                 });
         worker.shutdown();

@@ -394,17 +394,124 @@ abstract class Design extends Activity {
         }
     }
 
+    /**
+     * Keep nested reviews in the same secure window as their source. Back pops the top review.
+     * Closing the whole window still detaches the underlying viewer once.
+     */
+    private final class SheetDialog extends Dialog {
+        Overlay top;
+        final LinearLayout body = column();
+
+        SheetDialog() {
+            super(Design.this, android.R.style.Theme_Material_Light_Dialog_NoActionBar);
+        }
+
+        @Override
+        public void cancel() {
+            if (top != null) top.dismiss();
+            else super.cancel();
+        }
+    }
+
+    final class Overlay implements View.OnAttachStateChangeListener {
+        final LinearLayout body, content;
+        private final SheetDialog owner;
+        private final Overlay parent;
+        private final View source;
+        private final FrameLayout shade;
+        private final LinearLayout below;
+        private int accessibility, focusability;
+        private boolean closed;
+        Runnable onDismiss;
+
+        Overlay(View source, String heading) {
+            this.source = source;
+            if (dialog instanceof SheetDialog
+                    && dialog.isShowing()
+                    && source.getWindowToken()
+                            == dialog.getWindow().getDecorView().getWindowToken()) {
+                owner = (SheetDialog) dialog;
+                parent = owner.top;
+                owner.top = this;
+                below = parent == null ? owner.body : parent.body;
+                accessibility = below.getImportantForAccessibility();
+                focusability = below.getDescendantFocusability();
+                below.setImportantForAccessibility(
+                        View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                below.setDescendantFocusability(LinearLayout.FOCUS_BLOCK_DESCENDANTS);
+                below.clearFocus();
+                shade = new FrameLayout(Design.this);
+                shade.setBackgroundColor(0x59000000);
+                shade.setOnClickListener(v -> dismiss());
+                body = column();
+                body.setClickable(true);
+                content = sheetBody(body, heading, null, this::dismiss);
+                boolean narrow = width() < 590;
+                shade.addView(
+                        body,
+                        new FrameLayout.LayoutParams(
+                                narrow ? MATCH : dp(510),
+                                WRAP,
+                                narrow ? Gravity.BOTTOM : Gravity.CENTER));
+                owner.addContentView(shade, new FrameLayout.LayoutParams(MATCH, MATCH));
+            } else {
+                parent = null;
+                below = null;
+                shade = null;
+                content = sheet(heading, null, true);
+                owner = (SheetDialog) dialog;
+                body = owner.body;
+            }
+            body.addOnAttachStateChangeListener(this);
+            source.addOnAttachStateChangeListener(this);
+        }
+
+        boolean isShowing() {
+            return !closed && owner.isShowing();
+        }
+
+        void dismiss() {
+            if (!isShowing()) return;
+            if (shade == null) owner.dismiss();
+            else if (owner.top == this && shade.getParent() instanceof android.view.ViewGroup)
+                ((android.view.ViewGroup) shade.getParent()).removeView(shade);
+        }
+
+        @Override
+        public void onViewAttachedToWindow(View view) {}
+
+        @Override
+        public void onViewDetachedFromWindow(View view) {
+            if (closed) return;
+            if (view == source) {
+                // Finish the current layout traversal before removing a standalone review.
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(this::dismiss);
+                return;
+            }
+            closed = true;
+            source.removeOnAttachStateChangeListener(this);
+            body.removeOnAttachStateChangeListener(this);
+            if (below != null) {
+                owner.top = parent;
+                below.setImportantForAccessibility(accessibility);
+                below.setDescendantFocusability(focusability);
+            }
+            if (onDismiss != null) onDismiss.run();
+        }
+    }
+
     LinearLayout sheet(String heading) {
         return sheet(heading, null);
     }
 
     // Documents supply their own scrolling surface and a persistent toolbar action.
     LinearLayout sheet(String heading, View documentAction) {
+        return sheet(heading, documentAction, false);
+    }
+
+    private LinearLayout sheetBody(
+            LinearLayout body, String heading, View documentAction, Runnable close) {
         boolean document = documentAction != null;
-        closeSheet();
-        Dialog d = new Dialog(this, android.R.style.Theme_Material_Light_Dialog_NoActionBar);
-        dialog = d;
-        LinearLayout body = column();
         GradientDrawable bg = shape(WHITE, document ? 0 : 22, 0);
         boolean narrow = !document && width() < 590;
         if (narrow) {
@@ -419,17 +526,27 @@ abstract class Design extends Activity {
             space(r, 8);
             fit(r, documentAction);
         } else fill(r, title(heading, 19));
-        fit(r, tool("X", t("Close", "關閉"), MUTED, 20, 42, d::dismiss));
+        fit(r, tool("X", t("Close", "關閉"), MUTED, 20, 42, close));
         rule(body);
-        LinearLayout inner = document ? add(body, column(), MATCH, 0, 1) : sheetContent(body);
-        d.setContentView(body);
+        return document ? add(body, column(), MATCH, 0, 1) : sheetContent(body);
+    }
+
+    private LinearLayout sheet(String heading, View documentAction, boolean secure) {
+        closeSheet();
+        SheetDialog d = new SheetDialog();
+        dialog = d;
+        boolean document = documentAction != null;
+        boolean narrow = !document && width() < 590;
+        LinearLayout inner = sheetBody(d.body, heading, documentAction, d::dismiss);
+        d.setContentView(d.body);
         d.setOnDismissListener(
                 di -> {
                     if (dialog == d) dialog = null;
                 });
         Window w = d.getWindow();
-        if ((getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0)
-            w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if (secure
+                || (getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)
+                        != 0) w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         w.setDimAmount(0.35f);
         w.setGravity(narrow ? Gravity.BOTTOM : Gravity.CENTER);

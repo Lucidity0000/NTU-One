@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 import javax.net.ssl.HttpsURLConnection;
 
@@ -27,8 +28,10 @@ final class CampusFiles {
     private static final int PICK = 431, SAVE = 432;
     private static final long MAX = 100L * 1024 * 1024;
     private final CampusActivity a;
+    private final MailAttachments attachments;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private WebView owner;
+    private volatile WebView reading;
     private ValueCallback<Uri[]> selected;
     private String file, origin;
     private volatile HttpsURLConnection transfer;
@@ -36,6 +39,7 @@ final class CampusFiles {
 
     CampusFiles(CampusActivity activity) {
         a = activity;
+        attachments = new MailAttachments(a);
     }
 
     boolean choose(
@@ -75,7 +79,7 @@ final class CampusFiles {
     }
 
     void download(WebView view, String url, String disposition, String mime, long length) {
-        if (owner != null || stopped || transfer != null) {
+        if (owner != null || reading != null || stopped || transfer != null) {
             a.toast(a.t("Finish the current file first.", "請先完成目前的檔案操作。"));
             return;
         }
@@ -161,6 +165,43 @@ final class CampusFiles {
                                     a.closeSheet();
                                     chooseLocation.run();
                                 }));
+        } else if (CampusUrls.mail(view.getUrl()) && length <= MailClient.MAX_MESSAGE) {
+            String page = view.getUrl();
+            LinearLayout prompt = a.sheet(a.t("Mail attachment", "郵件附件"));
+            a.add(prompt, a.title(safe, 17));
+            a.space(prompt, 8);
+            a.add(prompt, a.note(CourseApi.join(CampusUrls.host(url), CourseApi.bytes(length))));
+            a.space(prompt, 16);
+            a.add(
+                    prompt,
+                    a.button(
+                            a.t("Preview", "預覽"),
+                            true,
+                            () -> {
+                                a.closeSheet();
+                                if (!page.equals(view.getUrl())) return;
+                                a.toast(a.t("Loading attachment…", "正在載入附件…"));
+                                previewMail(
+                                        view,
+                                        url,
+                                        safe,
+                                        ok -> {
+                                            if (!ok && a.active(view))
+                                                a.toast(
+                                                        a.t(
+                                                                "Preview unavailable. Try saving a"
+                                                                    + " copy.",
+                                                                "無法預覽，請嘗試儲存副本。"));
+                                        });
+                            }));
+            a.add(
+                    prompt,
+                    a.linkButton(
+                            a.t("Save a copy", "儲存副本"),
+                            () -> {
+                                a.closeSheet();
+                                if (page.equals(view.getUrl())) chooseLocation.run();
+                            }));
         } else if (length > MAX) {
             a.toast(a.t("Choose a file smaller than 100 MB.", "請選擇小於 100 MB 的檔案。"));
         } else {
@@ -174,6 +215,7 @@ final class CampusFiles {
     }
 
     void result(int request, int code, Intent data) {
+        if (attachments.result(request, code, data)) return;
         if (request != PICK && request != SAVE) return;
         if (owner == null
                 || !a.active(owner)
@@ -207,21 +249,94 @@ final class CampusFiles {
         } else clearPending();
     }
 
+    /**
+     * Only after a verified part selection or an explicit Webmail download confirmation. No remote
+     * address or session data crosses into the native inbox or a document viewer.
+     */
+    void previewMail(WebView view, String url, String name, Consumer<Boolean> done) {
+        String page = view.getUrl();
+        if (stopped
+                || owner != null
+                || transfer != null
+                || reading != null
+                || !a.active(view)
+                || view.getCertificate() == null
+                || !CampusUrls.mail(page)
+                || !CampusUrls.canDownload(page, url)
+                || name.toLowerCase(Locale.ROOT).endsWith(".apk")) {
+            done.accept(false);
+            return;
+        }
+        reading = view;
+        io.execute(
+                () -> {
+                    MailClient.Attachment result = readMail(view, url, name);
+                    a.runOnUiThread(
+                            () -> {
+                                if (stopped || a.isDestroyed() || a.isFinishing()) return;
+                                boolean current =
+                                        reading == view
+                                                && a.active(view)
+                                                && page.equals(view.getUrl());
+                                if (reading == view) reading = null;
+                                if (result == null || !current || a.dialog != null)
+                                    done.accept(false);
+                                else attachments.show(result, () -> done.accept(true));
+                            });
+                });
+    }
+
+    private void configure(HttpsURLConnection c, String url, boolean requireSession)
+            throws IOException {
+        transfer = c;
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(25000);
+        c.setUseCaches(false);
+        c.setInstanceFollowRedirects(false);
+        // Only the approved origin receives its own cookies. Never forward them on a redirect.
+        String session = CookieManager.getInstance().getCookie(url);
+        if (session != null && !session.isEmpty()) c.setRequestProperty("Cookie", session);
+        else if (requireSession) throw new IOException();
+    }
+
+    private MailClient.Attachment readMail(WebView view, String url, String name) {
+        HttpsURLConnection c = null;
+        try {
+            if (stopped || reading != view) return null;
+            long deadline = android.os.SystemClock.elapsedRealtime() + 45000;
+            c = (HttpsURLConnection) new URL(url).openConnection();
+            configure(c, url, true);
+            c.setRequestProperty("Accept-Encoding", "identity");
+            if (stopped || reading != view || c.getResponseCode() != 200) return null;
+            long size = c.getContentLengthLong();
+            if (size > MailClient.MAX_MESSAGE) return null;
+            try (InputStream in = c.getInputStream()) {
+                return MailFile.download(
+                        name,
+                        c.getContentType(),
+                        c.getHeaderField("Content-Disposition"),
+                        size,
+                        in,
+                        () ->
+                                stopped
+                                        || reading != view
+                                        || android.os.SystemClock.elapsedRealtime() > deadline);
+            }
+        } catch (Exception | OutOfMemoryError unavailable) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+            transfer = null;
+        }
+    }
+
     private void save(String url, Uri uri) {
         boolean success = false;
         HttpsURLConnection c = null;
         try {
             if (stopped) return;
             c = (HttpsURLConnection) new URL(url).openConnection();
-            transfer = c;
-            c.setConnectTimeout(15000);
-            c.setReadTimeout(25000);
-            c.setUseCaches(false);
-            c.setInstanceFollowRedirects(false);
-            // Same origin only, after both confirmations. Do not forward cookies on redirects,
-            // persist them in DownloadManager, or read the identity provider's cookie jar.
-            String session = CookieManager.getInstance().getCookie(url);
-            if (session != null && !session.isEmpty()) c.setRequestProperty("Cookie", session);
+            configure(c, url, false);
             if (stopped || c.getResponseCode() != 200 || c.getContentLengthLong() > MAX)
                 throw new IOException();
             String type = c.getContentType();
@@ -272,10 +387,16 @@ final class CampusFiles {
 
     void detach(WebView view) {
         if (owner == view) clearPending();
+        if (reading == view) {
+            reading = null;
+            HttpsURLConnection c = transfer;
+            if (c != null) c.disconnect();
+        }
     }
 
     void cancel() {
         stopped = true;
+        attachments.reset();
         clearPending();
         HttpsURLConnection c = transfer;
         if (c != null) c.disconnect();
@@ -283,6 +404,7 @@ final class CampusFiles {
 
     void close() {
         cancel();
+        attachments.close();
         io.shutdownNow();
     }
 }

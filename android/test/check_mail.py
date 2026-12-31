@@ -174,7 +174,8 @@ def run(*args):
 
 
 def compile_client(folder, source):
-    run("java","-m","jdk.compiler/com.sun.tools.javac.Main","-d",folder,"-encoding","UTF-8","-classpath",LIBS,source,SOURCE.with_name("MailFolders.java"),TEST)
+    run("java","-m","jdk.compiler/com.sun.tools.javac.Main","-d",folder,"-encoding","UTF-8","-classpath",LIBS,
+        source,SOURCE.with_name("MailFolders.java"),SOURCE.with_name("MailLink.java"),SOURCE.with_name("MailFile.java"),TEST)
 
 
 with tempfile.TemporaryDirectory() as root:

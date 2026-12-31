@@ -61,6 +61,8 @@ try {
     await page.evaluate(
       (e) => {
         window.rcmail = { env: e }
+        // The fixture CSP blocks inline styles. Set visibility as the site's stylesheet would.
+        for (const el of document.querySelectorAll('[data-test-hidden]')) el.style.visibility = 'hidden'
         window.clicks = 0
         window.addEventListener(
           'click',
@@ -160,6 +162,77 @@ try {
   )
   assert.equal(contents.status, 'message')
   assert.equal(contents.body, 'Plain text')
+  const download = folderUrl('INBOX') + '&_uid=19&_part=2.1&_action=get&_download=1&_token=demo'
+  const file = (url) => '<ul id="attachment-list"><li><a href="' + url + '">Lecture.pdf</a></li></ul>'
+  const rich =
+    owner +
+    '<div id="messagebody">Room change ' +
+    '<a href="https://example.org/map?room=302">See the map</a>' +
+    '<a href="mailto:office@example.org">Office</a>' +
+    '<a href="#relative">Section</a><a href="javascript:void(0)">ignored</a>' +
+    '<a hidden href="https://example.org/hidden">Hidden</a>' +
+    '<a data-test-hidden href="https://example.org/hidden-css">Hidden</a>' +
+    '<a href="https://other@example.org/">No credentials</a>' +
+    '<a href="' +
+    download +
+    '">Mailbox control</a>' +
+    file(download.replace('2.1', '4')) +
+    '</div>'
+  const message = await run(rich + file(download), open, messageUrl)
+  assert.deepEqual(message.links, [
+    { url: 'https://example.org/map?room=302', label: 'See the map' },
+    { url: 'mailto:office@example.org', label: 'Office' },
+  ])
+  assert.deepEqual(message.files, [{ name: 'Lecture.pdf', part: '2.1' }])
+  assert.equal(JSON.stringify(message).includes('_token='), false)
+  const preview = { ...open, part: '2.1' }
+  const inline = download.replace('&_download=1', '')
+  const elastic = file(inline).replace(
+    'Lecture.pdf',
+    '<span class="attachment-name">Course timetable.xlsx</span><span class="attachment-size">(31 KB)</span>',
+  )
+  const actual = await run(rich + elastic, preview, messageUrl)
+  assert.deepEqual(actual.files, [{ name: 'Course timetable.xlsx', part: '2.1' }])
+  assert.equal(actual.download, inline)
+  const abbreviated = elastic
+    .replace('Course timetable.xlsx', 'Course…')
+    .replace('<a href', '<a title="Course timetable.xlsx" href')
+  assert.deepEqual((await run(rich + abbreviated, preview, messageUrl)).files, actual.files)
+  assert.deepEqual(
+    (await run(rich + elastic.replace('<ul ', '<ul aria-hidden="true" '), preview, messageUrl)).files,
+    [],
+  )
+  assert.equal((await run(rich + file(download), preview, messageUrl)).download, download)
+  assert.equal((await run(rich, { ...open, part: '4' }, messageUrl)).download, '')
+  assert.equal((await run(rich + file(download), { ...open, part: '6' }, messageUrl)).download, '')
+  for (const href of [
+    download.replace('INBOX', 'Sent'),
+    download.replace('_uid=19', '_uid=20'),
+    download.replace('_action=get', '_action=delete'),
+    download.replace(origin, 'https://other.invalid'),
+    download.replace('https:', 'http:'),
+    download + '&_uid=19',
+    download + '&_action=move',
+    download + '&_other=1',
+    download + '#fragment',
+    download.replace('_download=1', '_download=0'),
+  ]) {
+    const invalid = await run(rich + file(href), preview, messageUrl)
+    assert.deepEqual(invalid.files, [])
+    assert.equal(invalid.download, '')
+  }
+  const impUrl = origin + '/imp/message.php?mailbox=INBOX&index=19'
+  const impDownload = origin + '/imp/view.php?actionID=download_attach&mailbox=INBOX&index=19&id=2.1'
+  const imp = (href) =>
+    '<div id="horde-user">fixture</div><div id="messageBody">Mail</div>' +
+    '<div id="attachments"><a href="' +
+    href +
+    '">New room.txt</a></div>'
+  const other = { provider: 1, ...preview }
+  const named = await run(imp(impDownload), other, impUrl)
+  assert.deepEqual(named.files, [{ name: 'New room.txt', part: '2.1' }])
+  assert.equal(named.download, impDownload)
+  assert.equal((await run(imp(impDownload + '&mbox=INBOX'), other, impUrl)).download, '')
   assert.equal((await run(list.replace(owner, ''))).status, 'identity')
   assert.equal(
     (await run(list.replace('fixture@ntu.edu.tw', 'fixture@ccms.ntu.edu.tw'))).status,

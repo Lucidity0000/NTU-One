@@ -41,6 +41,7 @@ with TemporaryDirectory() as temp:
     parser = ROOT / "android/build/records/jsoup-1.18.3.jar"
     run("java", "-m", "jdk.compiler/com.sun.tools.javac.Main", "-encoding", "UTF-8", "-classpath", parser, "-d", dest,
         JAVA / "WebmailSnapshot.java", ROOT / "android/test/WebmailSnapshotTest.java",
+        JAVA / "WebmailMessage.java", JAVA / "MailLink.java",
         JAVA / "NavLayout.java", ROOT / "android/test/NavLayoutTest.java",
         JAVA / "AcademicLogin.java", ROOT / "android/test/AcademicLoginTest.java",
         JAVA / "GradeRefresh.java", ROOT / "android/test/GradeRefreshTest.java",

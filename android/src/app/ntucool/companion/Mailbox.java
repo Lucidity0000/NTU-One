@@ -10,7 +10,6 @@ import android.app.Dialog;
 import android.content.Intent;
 import android.os.SystemClock;
 import android.text.Editable;
-import android.text.Html;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -60,6 +59,8 @@ final class Mailbox {
     private MailClient connection;
     private MailClient.Letter current, draftSource;
     private final MailAttachments preview;
+    final MailLinks links;
+    private List<MailLink> destinations = Collections.emptyList();
     private final WebmailInbox server;
     private List<MailClient.Attachment> files = Collections.emptyList();
     private Box box = Box.INBOX;
@@ -82,7 +83,8 @@ final class Mailbox {
     Mailbox(StudentActivity student) {
         a = student;
         saved = new SavedMail(student);
-        preview = new MailAttachments(student);
+        links = new MailLinks(student, this::composeAddress);
+        preview = new MailAttachments(student, links);
         server = new WebmailInbox(a, this);
     }
 
@@ -301,6 +303,7 @@ final class Mailbox {
         body = "";
         readParent = "";
         formatted = "";
+        destinations = Collections.emptyList();
         showFormatted = false;
         attached = clipped = loaded = false;
         files = Collections.emptyList();
@@ -675,6 +678,18 @@ final class Mailbox {
                                         + " have no preview. Choose Hide message previews in the"
                                         + " Mail menu to fetch only inbox headers.",
                                 "搜尋範圍包含主旨下方的預覽文字。部分郵件無法預覽。若只想讀取收件匣的郵件標頭，請在信箱選單點選「隱藏郵件預覽」。")));
+        a.space(p, 15);
+        a.add(p, a.title(t("Attachments and links", "附件與連結"), 17));
+        a.space(p, 8);
+        a.add(
+                p,
+                a.note(
+                        t(
+                                "Tap an attachment to preview it or save a copy. Larger messages"
+                                    + " and some file types need Webmail. Tap a link to check its"
+                                    + " address before opening it. HTTP links can only be copied.",
+                                "輕觸附件即可預覽或儲存副本。大型郵件與部分檔案需至網頁信箱查看。輕觸連結可先檢查網址，再決定是否開啟。未加密的 HTTP"
+                                    + " 連結僅供複製。")));
         a.space(p, 15);
         a.add(p, a.title(t("Native mail", "原生信箱"), 17));
         a.space(p, 8);
@@ -1157,7 +1172,7 @@ final class Mailbox {
                 a.note(
                         t(
                                 "Folders saved on this phone stay separate from the server. Open"
-                                    + " Webmail to manage the originals.",
+                                        + " Webmail to manage the originals.",
                                 "此手機儲存的資料夾與伺服器分開。請開啟網頁信箱管理原始郵件。")));
         a.space(p, 10);
         LinearLayout server = a.add(p, a.card());
@@ -1473,18 +1488,6 @@ final class Mailbox {
         a.menu(list, "ShieldCheck", t("Clear all sign-ins", "清除所有登入紀錄"), a.campus::clear);
     }
 
-    private static CharSequence formattedPreview(String html) {
-        if (html.isEmpty()) return "";
-        try {
-            String safe = MailClient.formattedText(html);
-            CharSequence styled = Html.fromHtml(safe, Html.FROM_HTML_MODE_COMPACT);
-            return styled.toString().trim().isEmpty() ? "" : styled;
-        } catch (RuntimeException | LinkageError malformed) {
-            // Failure to format an alternative must not hide the plain text or attachments.
-            return "";
-        }
-    }
-
     private void read(MailClient.Letter item) {
         if (busy) return;
         if (current == null) inboxY = a.scroll.getScrollY();
@@ -1497,13 +1500,15 @@ final class Mailbox {
                 false,
                 c -> {
                     MailClient.Body content = c.read(item);
-                    CharSequence styled = formattedPreview(content.html);
+                    List<MailLink> targets = new ArrayList<>();
+                    CharSequence styled = links.html(content.html, targets);
                     String plain =
                             content.plain.isEmpty() ? styled.toString().trim() : content.plain;
                     String snippet = MailClient.snippet(plain);
                     return () -> {
                         body = plain;
                         formatted = styled;
+                        destinations = targets;
                         showFormatted = content.plain.isEmpty();
                         attached = content.attachments;
                         files = content.files;
@@ -1676,14 +1681,12 @@ final class Mailbox {
                                 }));
                 a.space(panel, 6);
             }
-            TextView text = a.add(panel, a.text("", 15, 470, INK));
-            text.setText(
+            links.display(
+                    panel,
                     showFormatted && formatted.length() > 0
                             ? formatted
-                            : body.isEmpty() ? t("No message text.", "此郵件沒有文字內容。") : body);
-            text.setLineSpacing(a.dp(4), 1.1f);
-            text.setSaveEnabled(false);
-            text.setTextIsSelectable(true);
+                            : body.isEmpty() ? t("No message text.", "此郵件沒有文字內容。") : body,
+                    destinations);
             if ((attached && files.isEmpty()) || clipped) {
                 a.space(panel, 15);
                 a.add(
@@ -1733,6 +1736,16 @@ final class Mailbox {
                         t("Delete from this phone", "從此手機刪除"),
                         () -> change(item, null));
         }
+    }
+
+    private void composeAddress(String address) {
+        if (!serverReady() || !MailClient.recipient(address)) return;
+        if (draft()) {
+            a.toast(t("Finish your current draft first.", "請先完成目前的草稿。"));
+            return;
+        }
+        draftTo = address;
+        compose(null);
     }
 
     void suggestion() {
