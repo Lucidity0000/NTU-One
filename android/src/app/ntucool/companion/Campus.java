@@ -15,7 +15,10 @@ import org.json.JSONObject;
 /** Native entry points, account choice and the narrow handoff into the offline planner. */
 final class Campus {
     // Keep only which service to retry. Never put a sign-in URL or form in saved state.
-    private static final int OPEN_COOL = 827, OPEN_MAIL = 828, CLEAR_SESSIONS = 829;
+    private static final int OPEN_COOL = 827,
+            OPEN_MAIL = 828,
+            CLEAR_SESSIONS = 829,
+            OPEN_MYNTU = 830;
     static final int TEAL = 0xff087565, MINT = 0xffdef7f1;
     private final StudentActivity a;
 
@@ -53,9 +56,15 @@ final class Campus {
             return;
         }
         a.closeSheet();
+        boolean portal = CampusUrls.myNtu(url);
+        Intent request = CampusActivity.intent(a, url, a.zh, provider(), !portal);
+        if (portal) {
+            MyNtuOptions options = a.myNtu.options();
+            request.putExtra("portalZh", options.chinese(a.zh));
+            request.putExtra("portalFavorites", options.ids());
+        }
         a.startActivityForResult(
-                CampusActivity.intent(a, url, a.zh, provider(), true),
-                CampusUrls.mail(url) ? OPEN_MAIL : OPEN_COOL);
+                request, portal ? OPEN_MYNTU : CampusUrls.mail(url) ? OPEN_MAIL : OPEN_COOL);
     }
 
     private void action(
@@ -308,6 +317,12 @@ final class Campus {
     void accountRows(LinearLayout list) {
         a.menu(
                 list,
+                "University",
+                "myNTU",
+                t("Home shortcut, favorites and language", "首頁捷徑、常用服務與語言"),
+                a.myNtu::configure);
+        a.menu(
+                list,
                 "LockKeyhole",
                 t("Auto-login", "自動登入"),
                 t("Manage COOL and native mail on this device", "管理此裝置上的 COOL 和原生信箱登入"),
@@ -327,7 +342,7 @@ final class Campus {
                 list,
                 "LogOut",
                 t("Clear sign-ins", "清除登入紀錄"),
-                t("NTU COOL, Webmail and native mail", "NTU COOL、網頁信箱與原生信箱"),
+                t("COOL, myNTU, Webmail and native mail", "COOL、myNTU、網頁信箱與原生信箱"),
                 this::clear);
     }
 
@@ -370,7 +385,7 @@ final class Campus {
             else interrupted(request);
             return true;
         }
-        if (request != OPEN_COOL && request != OPEN_MAIL) return false;
+        if (request != OPEN_COOL && request != OPEN_MAIL && request != OPEN_MYNTU) return false;
         if (code != Activity.RESULT_OK) interrupted(request);
         else if (data != null && data.getBooleanExtra("cleared", false)) {
             a.sync.webCleared();
@@ -401,21 +416,24 @@ final class Campus {
         a.add(content, a.note(note));
         a.space(content, 16);
         String retry =
-                erase
-                        ? t("Clear website sign-ins", "清除網頁登入紀錄")
-                        : mail
-                                ? t("Retry Webmail", "重新開啟網頁信箱")
-                                : t("Retry NTU COOL", "重新開啟 NTU COOL");
+                request == OPEN_MYNTU
+                        ? t("Back to myNTU", "返回 myNTU")
+                        : erase
+                                ? t("Clear website sign-ins", "清除網頁登入紀錄")
+                                : mail
+                                        ? t("Retry Webmail", "重新開啟網頁信箱")
+                                        : t("Retry NTU COOL", "重新開啟 NTU COOL");
         a.add(
                 content,
                 a.button(
                         retry,
                         true,
                         () -> {
-                            if (erase) clearSessions();
+                            if (request == OPEN_MYNTU) a.myNtu.show();
+                            else if (erase) clearSessions();
                             else open(mail ? mailUrl() : CampusUrls.SSO);
                         }));
-        if (!erase && provider() != 2) {
+        if (!erase && request != OPEN_MYNTU && provider() != 2) {
             a.space(content, 8);
             a.add(content, a.button(t("Open native mail", "使用原生信箱"), false, () -> a.go(MAIL)));
         }

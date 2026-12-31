@@ -47,6 +47,7 @@ final class CoolRecords {
     private final Set<String> ids = new HashSet<>();
     private final Map<String, String> links = new HashMap<>();
     private final Map<String, String> courseIds = new HashMap<>();
+    private final Set<String> hiddenStats = new HashSet<>();
     private final MessageDigest digest;
     private int remaining = MAX_BYTES - 512;
 
@@ -74,6 +75,13 @@ final class CoolRecords {
                         url = event;
                 }
                 if (!url.isEmpty()) links.putIfAbsent(group + url, id);
+                // A prior publication is not evidence that Canvas still shares these numbers.
+                // Even on partial reads, keep personal records but expire their online summaries.
+                if (row.has("scoreStatistics") || row.has("currentScore")) {
+                    row = copy(row);
+                    row.remove("scoreStatistics");
+                    row.remove("currentScore");
+                }
                 staged.add(group, row);
                 remaining -= bytes(row);
             }
@@ -181,6 +189,10 @@ final class CoolRecords {
         String cid = number(c, "id");
         Record rec = new Record("courses", "cool-course-" + cid, PORTAL + "/courses/" + cid);
         put(rec.baseline, "course", cid);
+        if (c.optBoolean("hide_distribution_graphs")) hiddenStats.add(cid);
+        double current = GradeStats.number(c, "current_score");
+        if (Double.isFinite(current) && !c.optBoolean("hide_final_grades"))
+            put(rec.row, "currentScore", current);
         String code = text(c, "course_code", 60);
         rec.field("title", title);
         rec.field("code", code.isEmpty() ? cid : code);
@@ -243,24 +255,58 @@ final class CoolRecords {
                                                 || "graded".equals(status)
                                                 || "pending_review".equals(status))));
         if (!rec.row.has("done") || submitted) rec.field("done", submitted);
+        double total = GradeStats.number(a, "points_possible");
+        boolean omitted = a.optBoolean("omit_from_final_grade");
+        put(rec.row, "pointsPossible", Double.isFinite(total) ? total : null);
+        put(rec.row, "omitted", omitted ? true : null);
         rec.save();
 
-        if (s == null
-                || s.optBoolean("excused")
-                || !(s.opt("score") instanceof Number)
-                || !(a.opt("points_possible") instanceof Number)) return;
-        double score = s.getDouble("score"), total = a.getDouble("points_possible");
-        if (!(score >= 0 && score <= 1000000 && total >= 0.01 && total <= 1000000)) return;
-        String date = time(s, "graded_at", "submitted_at");
-        if (date.isEmpty()) date = due;
-        if (date.isEmpty()) return;
+        if (!(total >= 0.01) || !GradeStats.released(a, s)) {
+            withdraw(url);
+            return;
+        }
         Record grade = new Record("grades", "cool-grade-" + key, url);
         grade.field("title", title);
         grade.field("courseId", courseIds.get(cid));
-        grade.field("score", score);
+        grade.field("score", s.getDouble("score"));
         grade.field("total", total);
-        grade.field("date", day(date));
+        String date = day(time(s, "graded_at", "posted_at"));
+        if (!date.isEmpty()) {
+            grade.field("date", date);
+            grade.row.remove("importDate");
+        } else if (!grade.row.has("date")) {
+            // v1 requires a date. Keep the first import date stable and distinguish it in the UI.
+            grade.field("date", now().toLocalDate().toString());
+            put(grade.row, "importDate", true);
+        }
+        boolean sameCourse = courseIds.get(cid).equals(str(grade.row, "courseId"));
+        put(grade.row, "omitted", sameCourse && omitted ? true : null);
+        if (sameCourse
+                && total == grade.row.optDouble("total")
+                && !hiddenStats.contains(cid)
+                && !a.optBoolean("hide_distribution_graphs"))
+            put(
+                    grade.row,
+                    "scoreStatistics",
+                    GradeStats.statistics(a.optJSONObject("score_statistics")));
+        else grade.row.remove("scoreStatistics");
         grade.save();
+    }
+
+    // A refreshed assignment can explicitly lose its grade. Only retire an untouched synced row.
+    // An absent assignment on a partial page never reaches this method.
+    private void withdraw(String url) throws JSONException {
+        String id = links.get("grades" + url);
+        if (id == null) return;
+        JSONObject row = staged.find("grades", id);
+        JSONObject prior = row.optJSONObject("coolSync");
+        for (String key : new String[] {"courseId", "title", "score", "total", "date"})
+            if (!fingerprint(row.opt(key)).equals(str(prior, key))) return;
+        if (row.has("memo") || row.has("titleZh")) return;
+        staged.remove("grades", id);
+        remaining += bytes(row);
+        links.remove("grades" + url);
+        ids.remove(id);
     }
 
     private static String courseContext(JSONObject a) {
@@ -348,7 +394,7 @@ final class CoolRecords {
         rec.save();
     }
 
-    private static String time(JSONObject o, String... keys) {
+    static String time(JSONObject o, String... keys) {
         for (String key : keys) {
             String value = str(o, key);
             if (value.length() < 16 || value.length() > 64) continue;

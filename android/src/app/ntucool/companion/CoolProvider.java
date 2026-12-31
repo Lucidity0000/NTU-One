@@ -138,7 +138,7 @@ public final class CoolProvider extends ContentProvider {
             int status = c.getResponseCode();
             if (status == 401 || status >= 300 && status < 400) throw new CoolApi.SignIn();
             if (status == 429) throw new CoolApi.Busy();
-            if (status >= 400 && status < 500) throw new CoolApi.Denied();
+            if (status >= 400 && status < 500) throw new CoolApi.Denied(status);
             if (status != 200) throw new IOException();
             if (c.getContentLengthLong() > CoolApi.LIMIT) throw new CoolApi.TooLarge();
             String type = c.getContentType();

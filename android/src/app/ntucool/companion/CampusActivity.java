@@ -10,6 +10,7 @@ import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -39,11 +40,11 @@ import android.window.OnBackInvokedDispatcher;
 import java.io.ByteArrayInputStream;
 
 /**
- * Two NTU services can remain open side by side in memory. The web engine handles the login forms,
- * redirects, SAML and cookies. The optional saved login is limited to a dedicated SSO visit.
+ * COOL and mail can remain open side by side. myNTU and the dedicated COOL sign-in each have their
+ * own navigation boundaries. Only the latter can use a saved COOL login.
  */
 public final class CampusActivity extends Design {
-    private static final int COOL = 0, MAIL = 1;
+    private static final int COOL = 0, MAIL = 1, MYNTU = 2;
     private static final int NETWORK = 1, CERTIFICATE = 2, ENGINE = 3, OUTSIDE = 4, SERVER = 5;
 
     private static final class Page {
@@ -57,11 +58,11 @@ public final class CampusActivity extends Design {
         }
     }
 
-    private final Page[] pages = new Page[2];
+    private final Page[] pages = new Page[3];
     private final LinearLayout[] buttons = new LinearLayout[2];
     private int current, provider;
-    private boolean handoff, clearing, paused, loginOnly;
-    private TextView continueButton;
+    private boolean handoff, clearing, paused, loginOnly, portal, portalZh;
+    private TextView continueButton, portalTitle;
     private FrameLayout viewport;
     private LinearLayout address;
     private ProgressBar progress;
@@ -100,7 +101,7 @@ public final class CampusActivity extends Design {
             return;
         }
         String url = getIntent().getStringExtra("url");
-        if (!CampusUrls.allowed(url)) {
+        if (!CampusUrls.allowed(url) || (loginOnly && !CampusUrls.SSO.equals(url))) {
             finish();
             return;
         }
@@ -108,10 +109,18 @@ public final class CampusActivity extends Design {
             String slot = getIntent().getStringExtra("coolSlot");
             if (slot != null && !slot.isEmpty()) automatic = new CoolSignIn(this, slot);
         }
-        int first = CampusUrls.mail(url) ? MAIL : COOL;
-        pages[COOL] = new Page(first == COOL ? url : CampusUrls.SSO);
-        pages[MAIL] = new Page(first == MAIL ? url : CampusUrls.MAIL[provider]);
-        current = state == null ? first : state.getInt("tab", first) == MAIL ? MAIL : COOL;
+        portal = CampusUrls.myNtu(url);
+        if (portal || loginOnly) {
+            portalZh = getIntent().getBooleanExtra("portalZh", zh);
+            handoff = false;
+            current = portal ? MYNTU : COOL;
+            pages[current] = new Page(url);
+        } else {
+            int first = CampusUrls.mail(url) ? MAIL : COOL;
+            pages[COOL] = new Page(first == COOL ? url : CampusUrls.SSO);
+            pages[MAIL] = new Page(first == MAIL ? url : CampusUrls.MAIL[provider]);
+            current = state == null ? first : state.getInt("tab", first) == MAIL ? MAIL : COOL;
+        }
         buildFrame();
         show(current);
     }
@@ -121,6 +130,7 @@ public final class CampusActivity extends Design {
     }
 
     private String root() {
+        if (portal) return MyNtuSites.find("portal").url(portalZh);
         return current == MAIL ? CampusUrls.MAIL[provider] : CampusUrls.COOL;
     }
 
@@ -133,6 +143,12 @@ public final class CampusActivity extends Design {
             TextView label = fill(top, title(t("Sign in to NTU COOL", "登入 NTU COOL"), 17));
             label.setGravity(Gravity.CENTER);
             fillOrFitIcon(top, "RefreshCw", t("Reload", "重新整理"), this::reload);
+        } else if (portal) {
+            portalTitle = fill(top, title("myNTU", 17));
+            portalTitle.setGravity(Gravity.CENTER);
+            portalTitle.setMaxLines(1);
+            portalTitle.setEllipsize(TextUtils.TruncateAt.END);
+            fillOrFitIcon(top, "Ellipsis", t("myNTU menu", "myNTU 選單"), this::menu);
         } else {
             LinearLayout tabs = fill(top, round(pad(row(), 3, 3), FAINT, 13, LINE));
             for (int i = 0; i < 2; i++) {
@@ -193,7 +209,7 @@ public final class CampusActivity extends Design {
     }
 
     private void tabs() {
-        if (loginOnly) return;
+        if (loginOnly || portal) return;
         for (int i = 0; i < 2; i++) {
             boolean active = i == current;
             int accent = i == COOL ? BLUE : Campus.TEAL;
@@ -237,6 +253,11 @@ public final class CampusActivity extends Design {
                         590,
                         secure ? INK : MUTED));
         boolean ok = p.view != null && p.problem == 0;
+        if (portal) {
+            String url = ok ? p.view.getUrl() : null;
+            String label = MyNtuSites.title(url == null ? p.start : url, zh);
+            if (!label.contentEquals(portalTitle.getText())) portalTitle.setText(label);
+        }
         if (loginOnly) {
             ((View) continueButton.getParent())
                     .setVisibility(
@@ -294,9 +315,11 @@ public final class CampusActivity extends Design {
         fit(
                 panel,
                 note(
-                        current == MAIL
-                                ? t("Opening Webmail…", "正在開啟網頁信箱…")
-                                : t("Opening NTU COOL…", "正在開啟 NTU COOL…")));
+                        portal
+                                ? t("Opening myNTU…", "正在開啟 myNTU…")
+                                : current == MAIL
+                                        ? t("Opening Webmail…", "正在開啟網頁信箱…")
+                                        : t("Opening NTU COOL…", "正在開啟 NTU COOL…")));
         waiting = place(viewport, panel, MATCH, WRAP, Gravity.CENTER, 0, 0);
     }
 
@@ -321,7 +344,7 @@ public final class CampusActivity extends Design {
     @SuppressLint({"SetJavaScriptEnabled", "ObsoleteSdkInt"})
     @SuppressWarnings("deprecation")
     private void start(Page p) {
-        if (clearing || p != page() || !CampusUrls.allowed(p.start)) return;
+        if (clearing || p != page() || !allowedDestination(p.start)) return;
         p.problem = 0;
         p.painted = false;
         p.committed = false;
@@ -375,6 +398,10 @@ public final class CampusActivity extends Design {
                                 || p != page()
                                 || p.problem != 0
                                 || clearing) return;
+                        if (portal) {
+                            unsupported();
+                            return;
+                        }
                         if (!offerFeed(url)) files.download(view, url, disposition, mime, length);
                     });
             attach(p);
@@ -385,7 +412,7 @@ public final class CampusActivity extends Design {
     }
 
     private void navigate(String url) {
-        if (clearing || !CampusUrls.allowed(url)) return;
+        if (clearing || !allowedDestination(url)) return;
         closeSheet();
         Page p = page();
         p.start = url;
@@ -457,7 +484,7 @@ public final class CampusActivity extends Design {
     }
 
     private boolean allowedDestination(String url) {
-        return loginOnly ? CampusUrls.signIn(url) : CampusUrls.allowed(url);
+        return CampusUrls.destination(url, loginOnly, portal);
     }
 
     private final class Client extends WebViewClient {
@@ -478,7 +505,7 @@ public final class CampusActivity extends Design {
             if (!req.isForMainFrame()) return !"https".equals(req.getUrl().getScheme());
             if (p == page() && offerFeed(url)) return true;
             String updated = CampusUrls.upgrade(url);
-            if (!loginOnly && !updated.isEmpty()) {
+            if (!loginOnly && !portal && !updated.isEmpty()) {
                 view.loadUrl(updated);
                 return true;
             }
@@ -537,7 +564,7 @@ public final class CampusActivity extends Design {
         public void onPageFinished(WebView view, String url) {
             if (!live(view) || p.problem != 0) return;
             String actual = CampusUrls.host(view.getUrl());
-            if (!actual.isEmpty() && actual.equals(CampusUrls.host(url))) {
+            if (allowedDestination(url) && actual.equals(CampusUrls.host(url))) {
                 p.host = actual;
                 contentReady(p);
                 p.committed = view.getCertificate() != null;
@@ -558,7 +585,7 @@ public final class CampusActivity extends Design {
         public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
             if (!live(view)) return;
             String actual = CampusUrls.host(url);
-            if (actual.isEmpty()) {
+            if (!allowedDestination(url)) {
                 fail(p, OUTSIDE);
                 return;
             }
@@ -621,7 +648,7 @@ public final class CampusActivity extends Design {
         @Override
         public boolean onShowFileChooser(
                 WebView view, ValueCallback<Uri[]> response, FileChooserParams params) {
-            if (loginOnly || !active(view) || !CampusUrls.uploadAllowed(view.getUrl())) {
+            if (loginOnly || portal || !active(view) || !CampusUrls.uploadAllowed(view.getUrl())) {
                 response.onReceiveValue(null);
                 return true;
             }
@@ -661,7 +688,7 @@ public final class CampusActivity extends Design {
                 && page() != null
                 && page().view == view
                 && page().problem == 0
-                && CampusUrls.allowed(view.getUrl());
+                && allowedDestination(view.getUrl());
     }
 
     void unsupported() {
@@ -751,7 +778,11 @@ public final class CampusActivity extends Design {
                             () -> complete(new Intent().putExtra("nativeMail", true))));
         }
         space(content, 9);
-        add(content, linkButton(t("Back to planner", "返回個人計畫"), this::closePortal));
+        add(
+                content,
+                linkButton(
+                        portal ? t("Close myNTU", "關閉 myNTU") : t("Back to planner", "返回個人計畫"),
+                        this::closePortal));
     }
 
     private void shortcut(LinearLayout list, String icon, String name, String url) {
@@ -760,9 +791,18 @@ public final class CampusActivity extends Design {
 
     private void shortcuts() {
         boolean mail = current == MAIL;
-        LinearLayout inner = sheet(mail ? "NTU Webmail" : "NTU COOL");
+        LinearLayout inner = sheet(portal ? "myNTU" : mail ? "NTU Webmail" : "NTU COOL");
         LinearLayout links = add(inner, card());
-        if (mail) {
+        if (portal) {
+            MyNtuOptions picks =
+                    new MyNtuOptions(
+                            getIntent().getStringExtra("portalFavorites"), null, null, true);
+            shortcut(links, "University", t("Open myNTU", "開啟 myNTU"), root());
+            for (MyNtuSites.Site site : picks.favorites)
+                shortcut(links, "Star", site.label(zh), site.url(portalZh));
+            for (MyNtuSites.Site site : picks.others())
+                shortcut(links, site.icon, site.label(zh), site.url(portalZh));
+        } else if (mail) {
             shortcut(links, "Mail", t("Student Webmail", "學號信箱"), CampusUrls.STUDENT);
             shortcut(links, "User", t("Hospital staff & alumni", "醫院員工與非學號校友"), CampusUrls.OTHER);
             shortcut(links, "Inbox", "NTU Exchange", CampusUrls.EXCHANGE);
@@ -789,7 +829,7 @@ public final class CampusActivity extends Design {
 
     private void menu() {
         Page p = page();
-        LinearLayout panel = sheet(t("University services", "校園服務"));
+        LinearLayout panel = sheet(portal ? "myNTU" : t("University services", "校園服務"));
         LinearLayout links = add(panel, card());
         if (handoff && active(p.view) && p.committed) {
             String item = CampusUrls.item(p.view.getUrl());
@@ -814,8 +854,12 @@ public final class CampusActivity extends Design {
             }
         }
         menu(links, "PanelsTopLeft", t("Shortcuts", "常用功能"), this::shortcuts);
-        if (current == COOL)
-            shortcut(links, "LogIn", t("Sign in with NTU ID", "使用臺大帳號登入"), CampusUrls.SSO);
+        if (portal || current == COOL)
+            shortcut(
+                    links,
+                    "LogIn",
+                    t("Sign in with NTU ID", "使用臺大帳號登入"),
+                    portal ? MyNtuSites.signIn(portalZh) : CampusUrls.SSO);
         if (handoff)
             menu(
                     links,
@@ -830,11 +874,11 @@ public final class CampusActivity extends Design {
                         confirm(
                                 t("Clear web sign-ins?", "清除網頁登入紀錄？"),
                                 t(
-                                        "Close both sites, clear web sessions and turn off COOL"
+                                        "Close NTU pages, clear web sessions and turn off COOL"
                                             + " auto-login. This removes your saved COOL login."
                                             + " Native mail and saved courses stay on this device.",
-                                        "關閉兩個網站，停用 COOL 自動登入，清除網頁登入紀錄及已儲存的 COOL"
-                                            + " 帳密。原生信箱與已儲存的課程會保留。"),
+                                        "關閉臺大網頁，停用 COOL 自動登入，清除網頁登入紀錄及已儲存的 COOL"
+                                                + " 帳密。原生信箱與已儲存的課程會保留。"),
                                 t("Clear web sign-ins", "清除網頁登入紀錄"),
                                 true,
                                 this::clearSessions));
@@ -884,7 +928,7 @@ public final class CampusActivity extends Design {
                                     if (origins != null)
                                         for (Object origin : origins.keySet())
                                             if (origin instanceof String
-                                                    && CampusUrls.allowed((String) origin))
+                                                    && CampusUrls.storageOrigin((String) origin))
                                                 WebStorage.getInstance()
                                                         .deleteOrigin((String) origin);
                                 });

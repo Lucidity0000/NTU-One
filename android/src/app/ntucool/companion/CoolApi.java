@@ -19,6 +19,7 @@ final class CoolApi {
     private static final Pattern MORE = Pattern.compile("(?i)\\brel\\s*=\\s*\"?next\\b");
     private final Transport transport;
     private final LocalDate today;
+    private final Set<String> unsupported = new LinkedHashSet<>();
     private boolean partial;
     private int budget = 24_000_000;
 
@@ -44,7 +45,17 @@ final class CoolApi {
 
     static final class AccountChanged extends IOException {}
 
-    static final class Denied extends IOException {}
+    static final class Denied extends IOException {
+        final boolean invalidQuery;
+
+        Denied() {
+            this(0);
+        }
+
+        Denied(int status) {
+            invalidQuery = status == 400 || status == 422;
+        }
+    }
 
     static final class Busy extends IOException {}
 
@@ -72,8 +83,24 @@ final class CoolApi {
     }
 
     private void list(String endpoint, int maxPages, Row row) throws IOException, JSONException {
+        list(endpoint, "", maxPages, row);
+    }
+
+    private void list(String endpoint, String optional, int maxPages, Row row)
+            throws IOException, JSONException {
         for (int page = 1; page <= maxPages; page++) {
-            Response r = request(endpoint + "&per_page=100&page=" + page);
+            String suffix = "&per_page=100&page=" + page;
+            String extra = unsupported.contains(optional) ? "" : optional;
+            Response r;
+            try {
+                r = request(endpoint + extra + suffix);
+            } catch (Denied error) {
+                // Older installations can reject an unknown include. Retry just that page once
+                // with the base query. Authentication and permission denials are never retried.
+                if (!error.invalidQuery || extra.isEmpty()) throw error;
+                r = request(endpoint + suffix);
+                unsupported.add(extra);
+            }
             JSONArray raw = new JSONArray(r.body);
             if (raw.length() > 500) throw new TooLarge();
             for (int i = 0; i < raw.length(); i++) row.accept(raw.getJSONObject(i));
@@ -106,11 +133,39 @@ final class CoolApi {
         return to;
     }
 
+    private static JSONObject assignment(
+            JSONObject raw, String cid, String account, boolean hideStats) throws JSONException {
+        JSONObject task = fields(raw, "id", "name", "due_at", "description");
+        task.put("course_id", cid);
+        double points = GradeStats.number(raw, "points_possible");
+        if (Double.isFinite(points)) task.put("points_possible", points);
+        if (raw.optBoolean("omit_from_final_grade")) task.put("omit_from_final_grade", true);
+        JSONObject sub = raw.optJSONObject("submission");
+        if (sub == null
+                || sub.has("user_id") && !account.equals(Board.str(sub, "user_id"))
+                || sub.has("assignment_id")
+                        && !Board.str(raw, "id").equals(Board.str(sub, "assignment_id")))
+            return task;
+        JSONObject own = fields(sub, "missing", "submitted_at", "excused", "workflow_state");
+        task.put("submission", own);
+        if (!(points >= 0.01) || !GradeStats.released(raw, sub)) return task;
+
+        own.put("score", sub.getDouble("score"));
+        for (String key : new String[] {"graded_at", "posted_at"})
+            if (!CoolRecords.time(sub, key).isEmpty()) own.put(key, sub.getString(key));
+        if (!hideStats && !raw.optBoolean("hide_distribution_graphs")) {
+            JSONObject stats = GradeStats.statistics(raw.optJSONObject("score_statistics"));
+            if (stats != null) task.put("score_statistics", stats);
+        }
+        return task;
+    }
+
     JSONObject read() throws IOException, JSONException {
         return read("");
     }
 
     JSONObject read(String expectedOwner) throws IOException, JSONException {
+        unsupported.clear();
         // Compare locally before any course request. Never put the owner's ID in the request.
         if (!"".equals(expectedOwner) && !validId(expectedOwner)) throw new AccountChanged();
         JSONObject profile = new JSONObject(request("users/self/profile").body);
@@ -123,9 +178,11 @@ final class CoolApi {
                 tasks = new JSONArray(),
                 posts = new JSONArray(),
                 events = new JSONArray();
-        Set<String> ids = new LinkedHashSet<>();
+        Set<String> ids = new LinkedHashSet<>(), hiddenStats = new LinkedHashSet<>();
         list(
-                "courses?enrollment_type=student&enrollment_state=active&state%5B%5D=available&include%5B%5D=teachers",
+                "courses?enrollment_type=student&enrollment_state=active&state%5B%5D=available"
+                        + "&include%5B%5D=teachers",
+                "&include%5B%5D=total_scores",
                 3,
                 raw -> {
                     if (raw.optBoolean("access_restricted_by_date")
@@ -137,6 +194,9 @@ final class CoolApi {
                     String cid = id(raw);
                     if (!ids.add(cid)) return;
                     JSONObject course = fields(raw, "id", "name", "course_code");
+                    if (raw.optBoolean("hide_distribution_graphs")) hiddenStats.add(cid);
+                    double current = GradeStats.canvasCurrent(raw, account);
+                    if (Double.isFinite(current)) course.put("current_score", current);
                     JSONArray source = raw.optJSONArray("teachers"), teachers = new JSONArray();
                     if (source != null)
                         for (int i = 0; i < Math.min(12, source.length()); i++)
@@ -154,6 +214,7 @@ final class CoolApi {
             try {
                 list(
                         "courses/" + cid + "/assignments?include%5B%5D=submission",
+                        "&include%5B%5D=score_statistics",
                         5,
                         raw -> {
                             if (!raw.optBoolean("published", true)
@@ -163,28 +224,7 @@ final class CoolApi {
                                 return;
                             }
                             if (tasks.length() >= 5000) throw new TooLarge();
-                            JSONObject task =
-                                    fields(
-                                            raw,
-                                            "id",
-                                            "name",
-                                            "points_possible",
-                                            "due_at",
-                                            "description");
-                            task.put("course_id", cid);
-                            JSONObject sub = raw.optJSONObject("submission");
-                            if (sub != null)
-                                task.put(
-                                        "submission",
-                                        fields(
-                                                sub,
-                                                "missing",
-                                                "submitted_at",
-                                                "graded_at",
-                                                "score",
-                                                "excused",
-                                                "workflow_state"));
-                            tasks.put(task);
+                            tasks.put(assignment(raw, cid, account, hiddenStats.contains(cid)));
                         });
             } catch (Denied | JSONException inaccessible) {
                 partial = true;

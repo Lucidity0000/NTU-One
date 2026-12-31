@@ -142,12 +142,10 @@ abstract class Design extends Activity {
 
     Bitmap bitmap(String key) {
         if (!images.containsKey(key)) {
-            String path = "campus".equals(key) ? "planner/campus.png" : "mobile/" + key + ".png";
+            String path = "mobile/" + key + ".png";
             try (InputStream stream = getAssets().open(path)) {
                 BitmapFactory.Options opts = new BitmapFactory.Options();
                 opts.inScaled = false;
-                if (key.equals("campus") && getResources().getDisplayMetrics().widthPixels <= 1000)
-                    opts.inSampleSize = 2;
                 Bitmap bitmap = BitmapFactory.decodeStream(stream, null, opts);
                 if (bitmap != null) bitmap.setDensity(Bitmap.DENSITY_NONE);
                 images.put(key, bitmap);

@@ -51,10 +51,72 @@ public final class CoolApiTest {
         require(calls.get(1).startsWith(CoolApi.ROOT + "courses?"));
     }
 
+    private static void checkOptionalIncludes(LocalDate date) throws Exception {
+        List<String> calls = new ArrayList<>();
+        String totals = "&include%5B%5D=total_scores", stats = "&include%5B%5D=score_statistics";
+        CoolApi service =
+                new CoolApi(
+                        url -> {
+                            calls.add(url);
+                            if (url.endsWith("/profile")) return respond("{id:1}");
+                            if (url.contains("courses?")) {
+                                require(url.contains("include%5B%5D=teachers"));
+                                if (url.contains(totals)) throw new CoolApi.Denied(400);
+                                return respond("[{id:2,name:'Math'},{id:3,name:'Writing'}]");
+                            }
+                            if (url.contains("/assignments?")) {
+                                require(url.contains("include%5B%5D=submission"));
+                                if (url.contains("/2/assignments?")) {
+                                    if (url.endsWith("page=1")) {
+                                        require(url.contains(stats));
+                                        return new CoolApi.Response(
+                                                "[{id:21,name:'Quiz'}]", "rel=\"next\"");
+                                    }
+                                    if (url.contains(stats)) throw new CoolApi.Denied(422);
+                                    return respond(
+                                            "[{id:22,name:'Exam',points_possible:8,submission:{score:7}}]");
+                                }
+                                require(!url.contains(stats));
+                            }
+                            return respond("[]");
+                        },
+                        date);
+        JSONObject result = service.read();
+        require(!result.getBoolean("partial") && calls.size() == 9);
+        require(calls.get(1).replace(totals, "").equals(calls.get(2)));
+        require(
+                calls.get(4).endsWith("page=2")
+                        && calls.get(4).replace(stats, "").equals(calls.get(5)));
+        Board board = new Board();
+        CoolRecords.merge(board, result);
+        require(
+                board.size("courses") == 2
+                        && board.size("tasks") == 2
+                        && board.size("grades") == 1);
+
+        for (int status : new int[] {400, 401, 403, 404, 409, 422, 429}) {
+            calls.clear();
+            CoolApi rejected =
+                    new CoolApi(
+                            url -> {
+                                if (url.endsWith("/profile")) return respond("{id:1}");
+                                if (url.contains("courses?"))
+                                    return respond("[{id:2,name:'Math'}]");
+                                calls.add(url);
+                                throw new CoolApi.Denied(status);
+                            },
+                            date);
+            require(rejected.read().getBoolean("partial"));
+            // Non-optional endpoints never retry. Failure of the base request ends the fallback.
+            require(calls.size() == (status == 400 || status == 422 ? 4 : 3));
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         List<String> calls = new ArrayList<>();
         LocalDate date = LocalDate.of(2026, 12, 15);
         checkOwner(date);
+        checkOptionalIncludes(date);
         CoolApi service =
                 new CoolApi(
                         address -> {
@@ -125,6 +187,6 @@ public final class CoolApiTest {
         require(empty.getJSONArray("courses").length() == 0 && !empty.getBoolean("partial"));
         System.out.println(
                 "Canvas API passed: owner validation, restricted routes, pagination, student"
-                    + " profile, partial, grades, signed out, rate limit and redaction");
+                        + " profile, partial, grades, signed out, rate limit and redaction");
     }
 }

@@ -138,10 +138,13 @@ public class PlannerTest {
                                 .get(0),
                         "end"),
                 "2027-01-03T00:00");
-        Board sample =
-                Board.demo(
-                        new String(Files.readAllBytes(Paths.get(args[0])), StandardCharsets.UTF_8),
-                        LocalDateTime.of(2026, 12, 30, 10, 23));
+        String raw = new String(Files.readAllBytes(Paths.get(args[0])), StandardCharsets.UTF_8);
+        Board sample = Board.demo(raw, LocalDateTime.of(2026, 12, 30, 10, 23));
+        require(GradeStats.distribution(Board.read(raw, false).find("grades", "g1")) == null);
+        equal(GradeStats.distribution(sample.find("grades", "g1")).getDouble("mean"), 82.5);
+        equal(GradeStats.distribution(sample.find("grades", "g3")).getDouble("mean"), 40.2);
+        require(GradeStats.distribution(sample.find("grades", "g2")) == null);
+        equal(GradeStats.of(sample.rows("grades", "ds")).earned, 188.0);
         equal(sample.on("events", TODAY).size(), 2);
         equal(sample.on("tasks", TODAY).size(), 1);
         equal(str(sample.find("announcements", "post1"), "posted"), "2026-12-30T08:46");
@@ -163,7 +166,20 @@ public class PlannerTest {
         equal(updated.size("events"), 0);
         equal(updated.size("tasks"), 1);
         if (args.length > 1) {
-            Files.write(Paths.get(args[1], "native.json"), backup.getBytes(StandardCharsets.UTF_8));
+            // Have the web reader exercise the optional grade metadata as well.
+            Board web = Board.read(backup, true);
+            JSONObject course = web.list("courses").get(0);
+            put(course, "currentScore", 90);
+            put(web.list("tasks").get(0), "pointsPossible", 100);
+            web.add(
+                    "grades",
+                    copy(sample.find("grades", "g1"))
+                            .put("courseId", str(course, "id"))
+                            .put("omitted", true)
+                            .put("importDate", true));
+            Files.write(
+                    Paths.get(args[1], "native.json"),
+                    web.json(true).getBytes(StandardCharsets.UTF_8));
             Files.write(Paths.get(args[1], "native.ics"), shared.getBytes(StandardCharsets.UTF_8));
         }
         System.out.println(

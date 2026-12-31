@@ -4,7 +4,77 @@ import static app.ntucool.companion.CampusUrls.*;
 import static app.ntucool.companion.PlannerTest.*;
 
 final class CampusTest {
+    private static void portal() {
+        require(MyNtuSites.find(null) == null && MyNtuSites.find("unknown") == null);
+        equal(MyNtuSites.find("portal").url(true), MYNTU + "?lang=tw");
+        equal(MyNtuSites.find("portal").url(false), MYNTU + "?lang=eng");
+        for (MyNtuSites.Site site : MyNtuSites.ALL) {
+            require(MyNtuSites.find(site.id) == site);
+            for (boolean zh : new boolean[] {true, false}) {
+                String url = site.url(zh);
+                equal(plannerLink(url), url);
+                require(myNtu(url) && destination(url, false, true));
+                require(!destination(url, false, false) && !destination(url, true, false));
+                require(!destination(url, true, true) && !signIn(url));
+                require(!mail(url) && !credentialPage(url) && !dashboard(url));
+                require(!uploadAllowed(url) && !canDownload(url, url) && !canDownload(COOL, url));
+                require(!feed(url) && item(url).isEmpty());
+                require(storageOrigin("https://" + host(url)));
+                String title = site.id.equals("portal") ? "myNTU" : "myNTU · " + site.label(zh);
+                equal(MyNtuSites.title(url, zh), title);
+            }
+        }
+        String auth = "https://web2.cc.ntu.edu.tw/p/s/login2/";
+        require(storageOrigin("https://web2.cc.ntu.edu.tw"));
+        require(!storageOrigin("https://my.ntu.edu.tw.invalid"));
+        for (String url :
+                new String[] {
+                    MyNtuSites.signIn(true),
+                    MyNtuSites.signIn(false),
+                    "https://my.ntu.edu.tw/portal/portal.aspx?ec=fixture%2F%2B",
+                    auth + "p6.php?url=https%3A%2F%2Fmy.ntu.edu.tw%2F",
+                    auth + "p1.php",
+                    "https://portal.aca.ntu.edu.tw/sso-gateway/login?target=fixture"
+                }) {
+            require(myNtu(url) && !credentialPage(url) && !signIn(url));
+            require(destination(url, false, true) && !destination(url, false, false));
+            require(!destination(url, true, false) && !uploadAllowed(url));
+            equal(MyNtuSites.title(url, false), "myNTU · Sign in");
+        }
+        for (String url :
+                new String[] {SSO, COOL, "https://adfs.ntu.edu.tw/adfs/ls/", STUDENT, EXCHANGE})
+            require(
+                    !myNtu(url)
+                            && !destination(url, false, true)
+                            && destination(url, false, false)
+                            && destination(url, true, false) == signIn(url));
+        for (String bad :
+                new String[] {
+                    "http://my.ntu.edu.tw/v2/",
+                    "https://my.ntu.edu.tw.invalid/v2/",
+                    "https://my.ntu.edu.tw:444/v2/",
+                    "https://my.ntu.edu.tw@web2.cc.ntu.edu.tw/p/s/login2/",
+                    "https://my.ntu.edu.tw/v2extra/",
+                    MYNTU + "../admin",
+                    MYNTU + "%2e%2e/login.aspx",
+                    MYNTU + "a%2fb",
+                    MYNTU + "%5c..",
+                    MYNTU + "x//y",
+                    "https://web2.cc.ntu.edu.tw/",
+                    "https://web2.cc.ntu.edu.tw/p/s/login2other/p1.php",
+                    "https://if190.aca.ntu.edu.tw/unrelated",
+                    "https://portal.aca.ntu.edu.tw/other",
+                    "https://nol.ntu.edu.tw/foo",
+                    "https://www.aca.ntu.edu.tw/w/aca/calendarextra",
+                    "https://ann.cc.ntu.edu.tw/other"
+                }) {
+            require(!allowed(bad) && !myNtu(bad) && !destination(bad, false, true));
+            require(plannerLink(bad).isEmpty());
+        }
+    }
+
     public static void main(String[] args) {
+        portal();
         for (String page :
                 new String[] {
                     COOL,
@@ -105,7 +175,7 @@ final class CampusTest {
         require(!canDownload(COOL, "http://cool.ntu.edu.tw/files/56"));
         require(!canDownload(null, null));
         System.out.println(
-                "PASS  campus destinations, SSO, file boundaries, planner handoffs and private feed"
-                        + " links");
+                "PASS  campus destinations, isolated myNTU and COOL SSO, file boundaries, planner"
+                        + " handoffs and private feed links");
     }
 }

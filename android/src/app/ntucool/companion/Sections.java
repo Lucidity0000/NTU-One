@@ -122,6 +122,7 @@ final class Sections {
         LinearLayout links = a.add(panel, a.card());
         identity(links);
         switchMode(links);
+        a.menu(links, "University", "myNTU", a.myNtu::show);
         calendarButton(links);
         language(links);
         a.menu(links, "Settings", t("Settings", "設定"), () -> a.go(SETTINGS));
@@ -138,6 +139,7 @@ final class Sections {
         a.menu(classTools, "Megaphone", t("Announcements", "公告"), () -> a.go(NEWS));
         a.menu(classTools, "GraduationCap", t("Grades", "成績"), () -> a.go(GRADES));
         calendarButton(classTools);
+        a.menu(classTools, "University", "myNTU", a.myNtu::show);
         portal(classTools);
         LinearLayout manage = group(t("Preferences", "偏好設定"));
         a.menu(
@@ -235,7 +237,7 @@ final class Sections {
         a.space(a.main, 18);
         a.add(
                 a.main,
-                a.note(t("Independent Android app · Version 1.5.0", "非官方 Android 版 · 1.5.0")));
+                a.note(t("Independent Android app · Version 1.6.0", "非官方 Android 版 · 1.6.0")));
     }
 
     void help() {
@@ -250,6 +252,28 @@ final class Sections {
                                     + " courses and deadlines with +, or choose Import calendar and"
                                     + " select an .ics file from NTU COOL.",
                                 "點選頭像後選擇「使用個人計畫」。可使用「＋」新增課程和待辦，或選擇「匯入行事曆」載入 NTU COOL 的 .ics 檔。")));
+        a.space(p, 17);
+        a.add(p, a.title(t("Grades by course", "各課程成績"), 17));
+        a.space(p, 9);
+        a.add(
+                p,
+                a.note(
+                        t(
+                                "Open Grades and choose a course. Tap a score for published class"
+                                    + " statistics. Recorded points use the scores shown here. COOL"
+                                    + " may apply course weights.",
+                                "在「成績」選擇課程，再點選單項成績即可查看已公布的班級統計。已記錄得分依原始分數計算，COOL 可能採用加權方式。")));
+        a.space(p, 17);
+        a.add(p, a.title("myNTU", 17));
+        a.space(p, 9);
+        a.add(
+                p,
+                a.note(
+                        t(
+                                "Long-press myNTU on Home to choose a destination, reorder"
+                                    + " favorites or change the website language. You can also use"
+                                    + " Settings → myNTU.",
+                                "長按首頁 myNTU 可選擇捷徑目的地、調整常用服務順序及網站語言。也可前往「設定 → myNTU」。")));
         a.space(p, 17);
         a.add(p, a.title(t("Getting a calendar file", "取得行事曆檔案"), 17));
         a.space(p, 9);
@@ -586,82 +610,6 @@ final class Sections {
                         }));
     }
 
-    static String number(double v) {
-        return v == (long) v ? Long.toString((long) v) : Double.toString(v);
-    }
-
-    void grades() {
-        a.pageTitle(
-                t("Grades", "成績"), a.plus(t("Add grade", "新增成績"), () -> a.edit.grade(null, "")));
-        a.add(
-                a.main,
-                a.note(
-                        t(
-                                "Personal records. Check NTU COOL for official grades.",
-                                "這是個人紀錄，正式成績請至 NTU COOL 查詢。")));
-        a.space(a.main, 15);
-        List<JSONObject> list = a.board.rows(GRADES, null);
-        if (list.isEmpty()) {
-            a.empty(
-                    a.main,
-                    "GraduationCap",
-                    t("Record a grade", "記錄成績"),
-                    t("Track scores by course.", "依課程記錄成績。"),
-                    t("Add grade", "新增成績"),
-                    () -> a.edit.grade(null, ""));
-        } else {
-            double total = 0, score = 0;
-            for (JSONObject g : list) {
-                total += g.optDouble("total");
-                score += g.optDouble("score");
-            }
-            LinearLayout summary = a.add(a.main, a.pad(a.round(a.column(), LIGHT, 16, 0), 19, 18));
-            a.add(summary, a.text(t("Total points earned", "得分比例"), 13, 610, BLUE));
-            a.space(summary, 5);
-            a.add(
-                    summary,
-                    a.text(String.format(Locale.US, "%.1f%%", 100 * score / total), 28, 760, INK));
-            a.space(a.main, 15);
-            gradeRows(a.main, list, a.limit);
-            a.loadMore(list.size());
-        }
-        a.space(a.main, 12);
-        a.add(
-                a.main,
-                a.linkButton(
-                        t("View official grades", "查看正式成績"),
-                        () -> a.university(PORTAL + "/grades")));
-    }
-
-    void gradeRows(LinearLayout root, List<JSONObject> list, int limit) {
-        LinearLayout card = a.add(root, a.card());
-        for (int i = 0; i < Math.min(limit, list.size()); i++) {
-            JSONObject g = list.get(i);
-            if (i > 0) a.rule(card);
-            LinearLayout r = a.add(card, a.pad(a.row(), 14, 15));
-            LinearLayout left = a.fill(r, a.column());
-            a.add(left, a.truncate(a.text(a.label(g), 15, 670, INK), 2));
-            a.space(left, 5);
-            a.add(
-                    left,
-                    a.truncate(
-                            a.text(
-                                    a.label(a.board.course(g)) + " · " + a.relative(str(g, "date")),
-                                    12,
-                                    510,
-                                    MUTED),
-                            2));
-            a.space(r, 8);
-            a.fit(
-                    r,
-                    a.pill(
-                            number(g.optDouble("score")) + " / " + number(g.optDouble("total")),
-                            GREEN,
-                            0xffe1f6ef));
-            a.hit(r, null, () -> a.edit.grade(g, str(g, "courseId")));
-        }
-    }
-
     void search() {
         LinearLayout p = a.sheet(t("Search", "搜尋"));
         EditText input =
@@ -744,7 +692,7 @@ final class Sections {
                                     post(o);
                                     break;
                                 default:
-                                    a.edit.grade(o, str(o, "courseId"));
+                                    a.grades.detail(o);
                             }
                         });
                 if (++found >= 30) return;

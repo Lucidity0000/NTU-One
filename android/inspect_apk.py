@@ -14,7 +14,7 @@ for value in ("package: name='app.ntucool.companion'", "sdkVersion:'26'",
               "targetSdkVersion:'36'", "launchable-activity: name='app.ntucool.companion.StudentActivity'"):
     assert value in badging, (value, badging[:1200])
 assert "application-debuggable" not in badging
-assert "versionCode='9'" in badging and "versionName='1.5.0'" in badging
+assert "versionCode='10'" in badging and "versionName='1.6.0'" in badging
 assert re.findall(r"uses-permission: name='([^']+)'", info("permissions")) == ["android.permission.INTERNET"]
 manifest = subprocess.check_output([aapt, "dump", "xmltree", apk, "AndroidManifest.xml"], text=True)
 assert re.search(r"android:usesCleartextTraffic\(.*?\)=\(type 0x12\)0x0\b", manifest)
@@ -29,9 +29,9 @@ widget = manifest.split("E: receiver (")[1].split("E: provider (")[0]
 assert ".NextWidget" in widget and "android.appwidget.provider" in widget
 assert re.search(r"android:exported\(.*?\)=\(type 0x12\)0x0\b", widget)
 shortcuts = subprocess.check_output([aapt, "dump", "xmltree", apk, "res/xml/shortcuts.xml"], text=True)
-assert shortcuts.count("E: shortcut (") == 3
-assert shortcuts.count('="app.ntucool.companion.StudentActivity"') == 3
-for action in ("MAIL", "CALENDAR", "TASKS"):
+assert shortcuts.count("E: shortcut (") == 4
+assert shortcuts.count('="app.ntucool.companion.StudentActivity"') == 4
+for action in ("MAIL", "CALENDAR", "TASKS", "MYNTU"):
     declared = '="app.ntucool.companion.OPEN_' + action + '"'
     assert declared in shortcuts and declared in manifest
 provider = manifest.split("E: provider (")[1].split("E: activity (")[0]
@@ -52,6 +52,10 @@ with ZipFile(apk) as archive:
     if "android.permission.INTERNET" in info("permissions"):
         for fragment in (b"SyntheticData", b"native13qa", b"FixtureRunner", b"MailVaultTest", b"localdevice150", b"Offline NTU QA", b"Mina Lin"):
             assert fragment not in dex, fragment
+    for fragment in (b"Total points earned", b"Good morning", b"Good afternoon", b"Good evening"):
+        assert fragment not in dex, fragment
+    for fragment in (b"score_statistics", b"myNTU", b"https://my.ntu.edu.tw/"):
+        assert fragment in dex, fragment
     assert dex.startswith(b"dex\n")
     for text in (b"android.intent.action.VIEW", b"android.intent.action.SENDTO",
                  b"addJavascriptInterface", b"setWebContentsDebuggingEnabled",

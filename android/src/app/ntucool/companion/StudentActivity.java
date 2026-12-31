@@ -86,6 +86,8 @@ public final class StudentActivity extends Design {
     Documents files;
     Sections sections;
     Campus campus;
+    MyNtu myNtu;
+    GradeBook grades;
     Mailbox mailbox;
     private final Runnable clockUpdate =
             new Runnable() {
@@ -129,6 +131,8 @@ public final class StudentActivity extends Design {
         sections = new Sections(this);
         files = new Documents(this);
         campus = new Campus(this);
+        myNtu = new MyNtu(this);
+        grades = new GradeBook(this);
         mailbox = new Mailbox(this);
         load();
         if (saved != null) {
@@ -148,11 +152,17 @@ public final class StudentActivity extends Design {
         if (saved == null && !NextWidget.screen(getIntent()).isEmpty())
             page = NextWidget.screen(getIntent());
         render(false);
+        if (saved == null && getIntent() != null && MyNtu.ACTION.equals(getIntent().getAction()))
+            myNtu.show();
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (MyNtu.ACTION.equals(intent.getAction()) && dialog == null) {
+            myNtu.show();
+            return;
+        }
         String target = NextWidget.screen(intent);
         if (!target.isEmpty() && !target.equals(page) && dialog == null) go(target);
     }
@@ -230,6 +240,7 @@ public final class StudentActivity extends Design {
     private void back() {
         if (dialog != null) closeSheet();
         else if (MAIL.equals(page) && mailbox.back()) return;
+        else if (GRADES.equals(page) && grades.back()) return;
         else if (detail(page)) {
             page = parentPage;
             parentPage = HOME;
@@ -505,7 +516,7 @@ public final class StudentActivity extends Design {
                 sections.news();
                 break;
             case GRADES:
-                sections.grades();
+                grades.show();
                 break;
             default:
                 home();
@@ -660,71 +671,48 @@ public final class StudentActivity extends Design {
                         && d.compareTo(today().plusDays(7).toString()) < 0) week++;
             }
         int w = contentWidth() - 2 * gutter();
-        FrameLayout hero = round(new FrameLayout(this), 0xffd4edff, 18, 0);
-        int artWidth = Math.min(w, 580), artH = Math.round(artWidth / 3f);
-        ImageView heroArt = picture("campus");
-        heroArt.setScaleType(ImageView.ScaleType.FIT_XY);
-        place(hero, heroArt, artWidth, artH, Gravity.BOTTOM | Gravity.RIGHT, 0, 0);
-        GradientDrawable fade =
-                new GradientDrawable(
-                        GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[] {0xffd4edff, 0x00d4edff});
-        View top = new View(this);
-        top.setBackground(fade);
-        place(hero, top, artWidth, artH / 3, Gravity.BOTTOM | Gravity.RIGHT, 0, artH - artH / 3);
-        if (w > artWidth) {
-            View blend = new View(this);
-            blend.setBackground(
-                    new GradientDrawable(
-                            GradientDrawable.Orientation.LEFT_RIGHT,
-                            new int[] {0xffd4edff, 0x00d4edff}));
-            place(hero, blend, 128, artH, Gravity.BOTTOM | Gravity.RIGHT, artWidth - 128, 0);
+        LinearLayout stripHeader = add(main, row());
+        LinearLayout dateBlock = fill(stripHeader, column());
+        add(
+                dateBlock,
+                title(
+                        date(today(), width() < 360 ? "EEE, MMM d" : "EEEE, MMM d", "M月d日 EEEE"),
+                        21));
+        if (connected || demo || board.size() > 0) {
+            int n = todayEvents.size();
+            boolean classes = n > 0;
+            for (JSONObject event : todayEvents)
+                if (str(event, "courseId").isEmpty()) classes = false;
+            String eventsToday =
+                    classes
+                            ? t(n == 1 ? "class" : "classes", "堂課")
+                            : t(n == 1 ? "event" : "events", "個行程");
+            space(dateBlock, 4);
+            add(
+                    dateBlock,
+                    text(
+                            t(
+                                    n
+                                            + " "
+                                            + eventsToday
+                                            + " today · "
+                                            + week
+                                            + " due within 7 days",
+                                    "今天 " + n + " " + eventsToday + " · 7 天內 " + week + " 項到期"),
+                            12.5f,
+                            560,
+                            MUTED));
         }
-        LinearLayout info = pad(column(), 19, 18, 14, Math.max(91, artH - 14));
-        LinearLayout dateRow = add(info, row());
-        add(dateRow, icon("CalendarDays", 0xff345881), 14, 14);
-        space(dateRow, 7);
-        fit(
-                dateRow,
-                text(date(today(), "EEEE, MMMM d, uuuu", "uuuu年M月d日 EEEE"), 12, 580, 0xff345881));
-        space(info, 8);
-        String greet =
-                time.getHour() < 12
-                        ? t("Good morning", "早安")
-                        : time.getHour() < 18 ? t("Good afternoon", "午安") : t("Good evening", "晚安");
-        String who =
-                demo
-                        ? t("Alex", "柏宇")
-                        : connected
-                                ? sync.name().split("\\s+")[0]
-                                : name.trim().isEmpty() ? "" : name.trim().split("\\s+")[0];
-        String hello = greet + (who.isEmpty() ? "" : t(", ", "，") + who) + t("! ", "！") + "👋";
-        TextView greeting =
-                truncate(text(hello, Math.max(20, Math.min(25, width() * .061f)), 770, NAVY), 2);
-        greeting.setLetterSpacing(-0.04f);
-        add(info, greeting);
-        space(info, 7);
-        int n = todayEvents.size();
-        String summary =
-                !demo && !connected && board.size() == 0
-                        ? t("Your classes, deadlines and mail in one place.", "課程、待辦與信箱，一目了然。")
-                        : t(
-                                n
-                                        + (n == 1 ? " class" : " classes")
-                                        + " today · "
-                                        + week
-                                        + (week == 1 ? " task" : " tasks")
-                                        + " due within 7 days",
-                                "今天 " + n + " 堂課 · 7 天內有 " + week + " 項待辦到期");
-        add(info, text(summary, 12.7f, 650, 0xff214d82));
-        place(hero, info, MATCH, WRAP, Gravity.TOP, 0, 0);
-        add(main, hero);
+        dateBlock.setMinimumHeight(dp(42));
+        dateBlock.setGravity(Gravity.CENTER_VERTICAL);
+        hit(dateBlock, null, () -> go(CALENDAR));
+        myNtu.home(stripHeader);
         campus.home();
         if (!demo && !connected && board.size() == 0) {
             campus.startPlanner();
             return;
         }
-        if (demo || connected) campus.shortcuts();
+        campus.shortcuts();
         LinearLayout viewAll = row();
         fit(viewAll, text(t("View all", "查看全部"), 13.5f, 650, BLUE));
         space(viewAll, 7);
@@ -980,8 +968,7 @@ public final class StudentActivity extends Design {
                     main,
                     t("Grades", "成績"),
                     plus(t("Add grade", "新增成績"), () -> edit.grade(null, courseId)));
-            if (n == 0) add(main, note(t("No grades recorded.", "尚未記錄成績。")));
-            else sections.gradeRows(main, items, n);
+            grades.course(c, items);
         } else if (NEWS.equals(selectedKey)) {
             section(main, t("Announcements", "公告"), null);
             if (n == 0) add(main, note(t("No announcements yet.", "目前沒有公告。")));

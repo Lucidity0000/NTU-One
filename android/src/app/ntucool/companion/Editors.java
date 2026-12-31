@@ -461,6 +461,7 @@ final class Editors {
     void taskDetail(JSONObject o) {
         LinearLayout p = a.sheet(a.label(o));
         metadata(p, o, a.due(str(o, "due")));
+        LinearLayout scorePanel = a.add(p, a.column());
         EditText memo =
                 a.field(
                         p,
@@ -470,6 +471,15 @@ final class Editors {
                         true,
                         12000);
         Runnable save = () -> put(o, "memo", value(memo));
+        a.grades.task(
+                scorePanel,
+                o,
+                () -> {
+                    if (!str(o, "memo").equals(value(memo))) {
+                        save.run();
+                        a.save();
+                    }
+                });
         a.add(
                 p,
                 a.button(
@@ -683,6 +693,16 @@ final class Editors {
                             throw new NumberFormatException();
                         JSONObject g = copy(old);
                         write(g, "title", title);
+                        if (!fresh && max != old.optDouble("total")) g.remove("scoreStatistics");
+                        if (!fresh && !str(old, "courseId").equals(who.id)) {
+                            // A moved result belongs to the local planner in its new course.
+                            g.remove("url");
+                            g.remove("coolSync");
+                            g.remove("scoreStatistics");
+                            g.remove("omitted");
+                        }
+                        if (!fresh && !when.date.toString().equals(str(old, "date")))
+                            g.remove("importDate");
                         put(g, "score", value);
                         put(g, "total", max);
                         put(g, "courseId", who.id);

@@ -211,6 +211,18 @@ final class Board {
 
     static Board demo(String raw, LocalDateTime time) throws JSONException {
         Board board = read(raw, false);
+        // Fictional class summaries only for two assignments in the bundled sample.
+        JSONObject lists = board.find("grades", "g1"), problemSet = board.find("grades", "g3");
+        if ("ds".equals(str(lists, "courseId")))
+            put(
+                    lists,
+                    "scoreStatistics",
+                    new JSONObject("{min:40,lower_q:74,median:86,upper_q:93,max:100,mean:82.5}"));
+        if ("la".equals(str(problemSet, "courseId")))
+            put(
+                    problemSet,
+                    "scoreStatistics",
+                    new JSONObject("{min:22,lower_q:36,median:41,upper_q:46,max:50,mean:40.2}"));
         LocalDateTime anchor = LocalDateTime.of(2026, 1, 15, 12, 0);
         long days = ChronoUnit.DAYS.between(anchor.toLocalDate(), time.toLocalDate());
         for (String group : GROUPS)
@@ -272,6 +284,7 @@ final class Board {
                 String id = str(item, "id");
                 require(!id.trim().isEmpty() && ids.add(id));
                 if (backup) board.validate(group, item);
+                GradeStats.sanitize(group, item);
                 board.add(group, item);
             }
         }

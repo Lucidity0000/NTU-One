@@ -21,7 +21,7 @@ for (const name of `House BookOpen ListChecks CalendarDays Ellipsis Search Bell 
   ClipboardList AlignLeft Circle ChevronDown Save FileText ArrowUpRight
   Mail MailOpen MailCheck Inbox Send Reply Paperclip ShieldCheck LockKeyhole Globe RefreshCw
   LogIn LogOut SquarePen WifiOff PanelsTopLeft CircleAlert ShieldAlert CloudDownload
-  LibraryBig FileDown ArrowDownToLine KeyRound`.split(/\s+/)) {
+  LibraryBig FileDown ArrowDownToLine KeyRound University ArrowUp ArrowDown ChartNoAxesColumn`.split(/\s+/)) {
   if (!icons[name]) throw new Error('Missing icon ' + name)
   raster(
     name,

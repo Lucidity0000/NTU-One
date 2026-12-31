@@ -1,0 +1,286 @@
+package app.ntucool.companion;
+
+import static app.ntucool.companion.Design.*;
+import static app.ntucool.companion.MyNtuOptions.*;
+import static app.ntucool.companion.MyNtuSites.Site;
+
+import android.content.SharedPreferences;
+import android.view.View;
+import android.widget.CheckBox;
+import android.widget.LinearLayout;
+
+import java.util.List;
+
+/** Native personal directory. Only the chosen university service opens a web session. */
+final class MyNtu {
+    static final String ACTION = "app.ntucool.companion.OPEN_MYNTU";
+    private final StudentActivity a;
+    private final SharedPreferences prefs;
+    private static final String HOME = "destination",
+            SHOW = "visible",
+            FAVORITES = "favorites",
+            LANG = "language";
+
+    MyNtu(StudentActivity a) {
+        this.a = a;
+        prefs = a.getSharedPreferences("myntu-services", 0);
+    }
+
+    private String t(String en, String zh) {
+        return a.t(en, zh);
+    }
+
+    MyNtuOptions options() {
+        return new MyNtuOptions(
+                prefs.getString(FAVORITES, DEFAULTS),
+                prefs.getString(HOME, LIST),
+                prefs.getString(LANG, ""),
+                prefs.getBoolean(SHOW, true));
+    }
+
+    void home(LinearLayout parent) {
+        MyNtuOptions options = options();
+        if (!options.visible) return;
+        a.space(parent, 9);
+        LinearLayout button = a.fit(parent, a.round(a.pad(a.row(), 12, 9), WHITE, 14, LINE));
+        button.setMinimumHeight(a.dp(42));
+        a.add(button, a.icon("University", BLUE), 18, 18);
+        a.space(button, 6);
+        a.fit(button, a.text("myNTU", 14, 730, BLUE));
+        String desc = options.start == null ? "myNTU" : "myNTU · " + options.start.label(a.zh);
+        a.hit(
+                button,
+                desc,
+                () -> {
+                    if (options.start == null) show();
+                    else visit(options.start);
+                });
+        button.setOnLongClickListener(
+                v -> {
+                    configure();
+                    return true;
+                });
+    }
+
+    void visit(Site site) {
+        a.university(site.url(options().chinese(a.zh)));
+    }
+
+    void show() {
+        MyNtuOptions choices = options();
+        LinearLayout p = a.sheet("myNTU");
+        Site portal = MyNtuSites.find(PORTAL);
+        LinearLayout primary = a.add(p, a.round(a.pad(a.row(), 16, 15), BLUE, 16, 0));
+        a.add(primary, a.icon("University", WHITE), 25, 25);
+        a.space(primary, 12);
+        LinearLayout text = a.fill(primary, a.column());
+        a.add(text, a.text(t("Open myNTU", "開啟 myNTU"), 17, 720, WHITE));
+        a.space(text, 3);
+        a.add(text, a.text("my.ntu.edu.tw", 12.5f, 510, 0xffe6eeff));
+        a.add(primary, a.icon("ArrowUpRight", WHITE), 19, 19);
+        a.hit(primary, null, () -> visit(portal));
+        a.space(p, 10);
+        boolean favorites = !choices.favorites.isEmpty();
+        a.section(
+                p,
+                favorites ? t("Favorites", "常用服務") : t("Services", "校園服務"),
+                a.linkButton(t("Customize", "自訂"), this::configure));
+        if (favorites) group(p, choices.favorites);
+        List<Site> others = choices.others();
+        if (!others.isEmpty()) {
+            if (favorites) {
+                a.space(p, 11);
+                a.section(p, t("Other services", "其他服務"), null);
+            }
+            group(p, others);
+        }
+        a.space(p, 15);
+        a.add(
+                p,
+                a.note(
+                        t(
+                                "Sign in on the NTU page if prompted. The app keeps saved COOL and"
+                                        + " Mail passwords separate.",
+                                "臺大可能要求你在 App 內登入。此處不會自動填入已儲存的 COOL 或信箱密碼。")));
+    }
+
+    private void group(LinearLayout parent, List<Site> sites) {
+        LinearLayout card = a.add(parent, a.card());
+        for (Site s : sites) a.menu(card, s.icon, s.label(a.zh), () -> visit(s));
+    }
+
+    private String menuLabel() {
+        return t("Service list", "服務清單");
+    }
+
+    private String languageLabel(String lang) {
+        return "en".equals(lang)
+                ? "English"
+                : "zh".equals(lang) ? "繁體中文" : t("Follow app", "跟隨 App");
+    }
+
+    void configure() {
+        MyNtuOptions selected = options();
+        LinearLayout p = a.sheet(t("Customize myNTU", "自訂 myNTU"));
+        LinearLayout settings = a.add(p, a.card());
+        CheckBox visible =
+                a.loginCheck(
+                        settings, t("Show myNTU on Home", "在首頁顯示 myNTU"), selected.visible, BLUE);
+        a.pad(visible, 8, 4, 12, 4);
+        LinearLayout shortcut = a.add(settings, a.column());
+        a.rule(shortcut);
+        a.add(
+                shortcut,
+                a.rowButton(
+                        "House",
+                        t("Home shortcut opens", "首頁捷徑開啟"),
+                        selected.start == null ? menuLabel() : selected.start.label(a.zh),
+                        BLUE,
+                        this::startPicker));
+        shortcut.setVisibility(selected.visible ? View.VISIBLE : View.GONE);
+        visible.setOnCheckedChangeListener(
+                (button, on) -> {
+                    prefs.edit().putBoolean(SHOW, on).apply();
+                    shortcut.setVisibility(on ? View.VISIBLE : View.GONE);
+                    if (StudentActivity.HOME.equals(a.page)) a.render(true);
+                });
+        a.menu(
+                settings,
+                "Languages",
+                t("Website language", "網站語言"),
+                languageLabel(selected.language),
+                this::languagePicker);
+        a.space(p, 8);
+        a.section(
+                p,
+                t("Favorites", "常用服務"),
+                a.linkButton(
+                        t("Reset defaults", "恢復預設"),
+                        () -> {
+                            prefs.edit().clear().apply();
+                            if (StudentActivity.HOME.equals(a.page)) a.render(true);
+                            configure();
+                        }));
+        a.add(
+                p,
+                a.text(
+                        t(
+                                "Tap a star to pin a service. Use the arrows to change its order.",
+                                "點選星號加入常用服務，使用箭頭調整順序。"),
+                        13,
+                        520,
+                        MUTED));
+        a.space(p, 11);
+        LinearLayout list = a.add(p, a.card());
+        reorder(list, selected);
+        a.space(p, 13);
+        a.add(p, a.button(t("View myNTU services", "查看 myNTU 服務"), true, this::show));
+        a.space(p, 5);
+        a.add(p, a.linkButton(t("Done", "完成"), a::closeSheet));
+    }
+
+    private void reorder(LinearLayout list, MyNtuOptions choices) {
+        list.removeAllViews();
+        for (Site site : choices.favorites) favoriteRow(list, choices, site, true);
+        for (Site site : choices.others()) favoriteRow(list, choices, site, false);
+    }
+
+    private void save(LinearLayout list, MyNtuOptions choices) {
+        prefs.edit().putString(FAVORITES, choices.ids()).apply();
+        reorder(list, choices);
+    }
+
+    private void favoriteRow(LinearLayout list, MyNtuOptions choices, Site site, boolean pinned) {
+        if (list.getChildCount() > 0) a.rule(list);
+        LinearLayout line = a.add(list, a.pad(a.row(), 3, 1));
+        String name = site.label(a.zh);
+        LinearLayout label = a.fill(line, a.pad(a.row(), 10, 8));
+        label.setMinimumHeight(a.dp(46));
+        a.add(label, a.icon("Star", pinned ? 0xffba6500 : 0xff8393aa), 20, 20);
+        a.space(label, 11);
+        a.fill(label, a.text(name, 14, 650, pinned ? INK : MUTED));
+        String action = pinned ? t("Unpin ", "移除常用服務 ") : t("Pin ", "加入常用服務 ");
+        a.hit(
+                label,
+                action + name,
+                () -> {
+                    choices.toggle(site);
+                    save(list, choices);
+                });
+        if (pinned) {
+            int index = choices.favorites.indexOf(site);
+            if (index > 0)
+                a.fit(
+                        line,
+                        a.tool(
+                                "ArrowUp",
+                                t("Move up ", "上移 ") + name,
+                                BLUE,
+                                18,
+                                44,
+                                () -> {
+                                    choices.move(site, -1);
+                                    save(list, choices);
+                                }));
+            if (index + 1 < choices.favorites.size())
+                a.fit(
+                        line,
+                        a.tool(
+                                "ArrowDown",
+                                t("Move down ", "下移 ") + name,
+                                BLUE,
+                                18,
+                                44,
+                                () -> {
+                                    choices.move(site, 1);
+                                    save(list, choices);
+                                }));
+        }
+    }
+
+    private void startPicker() {
+        MyNtuOptions current = options();
+        LinearLayout p = a.sheet(t("Home shortcut opens", "首頁捷徑開啟"));
+        LinearLayout list = a.add(p, a.card());
+        a.menu(
+                list,
+                current.start == null ? "CheckCircle2" : "Circle",
+                menuLabel(),
+                () -> choose(HOME, LIST));
+        for (Site s : MyNtuSites.ALL) {
+            a.menu(
+                    list,
+                    current.start == s ? "CheckCircle2" : "Circle",
+                    s.label(a.zh),
+                    () -> choose(HOME, s.id));
+        }
+        a.add(p, a.linkButton(t("Back", "返回"), this::configure));
+    }
+
+    private void languagePicker() {
+        MyNtuOptions current = options();
+        LinearLayout p = a.sheet(t("Website language", "網站語言"));
+        a.add(
+                p,
+                a.note(
+                        t(
+                                "Applies where the service offers a language choice. Some sites are"
+                                        + " available only in Chinese.",
+                                "僅適用於提供語言選項的校方服務，部分網站僅提供中文版本。")));
+        a.space(p, 12);
+        LinearLayout list = a.add(p, a.card());
+        for (String lang : new String[] {"", "zh", "en"})
+            a.menu(
+                    list,
+                    current.language.equals(lang) ? "CheckCircle2" : "Circle",
+                    languageLabel(lang),
+                    () -> choose(LANG, lang));
+        a.add(p, a.linkButton(t("Back", "返回"), this::configure));
+    }
+
+    private void choose(String setting, String value) {
+        prefs.edit().putString(setting, value).apply();
+        if (HOME.equals(setting) && StudentActivity.HOME.equals(a.page)) a.render(true);
+        configure();
+    }
+}

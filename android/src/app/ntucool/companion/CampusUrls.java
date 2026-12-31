@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
 final class CampusUrls {
     static final String COOL = "https://cool.ntu.edu.tw/";
     static final String SSO = COOL + "login/saml";
+    static final String MYNTU = "https://my.ntu.edu.tw/v2/";
     static final String STUDENT = "https://webmail2.ntu.edu.tw/";
     static final String OTHER = "https://webmail.ntu.edu.tw/";
     static final String EXCHANGE = "https://mail.ntu.edu.tw/";
@@ -42,6 +43,10 @@ final class CampusUrls {
     }
 
     static String host(String url) {
+        return host(url, false);
+    }
+
+    private static String host(String url, boolean storage) {
         if (url == null || url.length() > 131072 || url.indexOf('\\') >= 0) return "";
         try {
             URI uri = URI.create(url);
@@ -52,7 +57,14 @@ final class CampusUrls {
                     || !raw.equalsIgnoreCase(name) && !raw.equalsIgnoreCase(name + ":443"))
                 return "";
             name = name.toLowerCase(Locale.ROOT);
-            return SITES.contains(name) ? name : "";
+            if (SITES.contains(name)) return name;
+            if (storage) {
+                if (name.equals("web2.cc.ntu.edu.tw")) return name;
+                for (MyNtuSites.Site site : MyNtuSites.ALL)
+                    if (URI.create(site.url).getHost().equals(name)) return name;
+                return "";
+            }
+            return MyNtuSites.route(name, uri.getRawPath()).isEmpty() ? "" : name;
         } catch (IllegalArgumentException e) {
             return "";
         }
@@ -60,6 +72,22 @@ final class CampusUrls {
 
     static boolean allowed(String url) {
         return !host(url).isEmpty();
+    }
+
+    // WebStorage supplies origins, without the service path used for navigation checks.
+    static boolean storageOrigin(String origin) {
+        return !host(origin, true).isEmpty();
+    }
+
+    static boolean myNtu(String url) {
+        String name = host(url);
+        return !name.isEmpty() && !SITES.contains(name);
+    }
+
+    static boolean destination(String url, boolean loginOnly, boolean portal) {
+        if (loginOnly) return !portal && signIn(url);
+        String name = host(url);
+        return !name.isEmpty() && portal != SITES.contains(name);
     }
 
     static boolean signIn(String url) {

@@ -14,4 +14,9 @@
             android:targetPackage="app.ntucool.companion"
             android:targetClass="app.ntucool.companion.StudentActivity"/>
     </shortcut>
+    <shortcut android:shortcutId="go_myntu" android:icon="@drawable/go_myntu" android:shortcutShortLabel="@string/go_myntu">
+        <intent android:action="app.ntucool.companion.OPEN_MYNTU"
+            android:targetPackage="app.ntucool.companion"
+            android:targetClass="app.ntucool.companion.StudentActivity"/>
+    </shortcut>
 </shortcuts>
