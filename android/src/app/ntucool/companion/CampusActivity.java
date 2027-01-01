@@ -74,13 +74,12 @@ public final class CampusActivity extends SignInHost {
     private WebmailFolder serverFolder;
     private boolean webMailLogin, webCoolLogin, returningToCool;
 
-    void webmailDone() {
-        if (!isFinishing() && !isDestroyed()) complete(new Intent().putExtra("webmailDone", true));
+    void webmailDone(int status) {
+        if (!isFinishing() && !isDestroyed()) complete(new Intent().putExtra("mailStatus", status));
     }
 
-    void previewMailPart(
-            WebView view, String url, String name, java.util.function.Consumer<Boolean> done) {
-        files.previewMail(view, url, name, done);
+    private boolean signingInMail() {
+        return serverFolder != null && serverFolder.signingIn();
     }
 
     private boolean catalog;
@@ -113,6 +112,10 @@ public final class CampusActivity extends SignInHost {
         files = new CampusFiles(this);
         if (getIntent().getBooleanExtra("erase", false)) {
             clearSessions();
+            return;
+        }
+        if (state != null && "signin".equals(getIntent().getStringExtra("serverFolder"))) {
+            webmailDone(WebmailSnapshot.CANCELLED);
             return;
         }
         String url = getIntent().getStringExtra("url");
@@ -202,8 +205,15 @@ public final class CampusActivity extends SignInHost {
         LinearLayout body = place(shell, column(), MATCH, MATCH, Gravity.CENTER, 0, 0);
         LinearLayout top = add(body, pad(row(), 4, 5));
         fillOrFitIcon(top, "X", t("Close services", "關閉校園服務"), this::closePortal);
-        if (loginOnly) {
-            TextView label = fill(top, title(t("Sign in to NTU COOL", "登入 NTU COOL"), 17));
+        if (loginOnly || signingInMail()) {
+            TextView label =
+                    fill(
+                            top,
+                            title(
+                                    signingInMail()
+                                            ? t("Sign in to Webmail", "登入網頁信箱")
+                                            : t("Sign in to NTU COOL", "登入 NTU COOL"),
+                                    17));
             label.setGravity(Gravity.CENTER);
             fillOrFitIcon(top, "RefreshCw", t("Reload", "重新整理"), this::reload);
         } else if (portal) {
@@ -244,6 +254,15 @@ public final class CampusActivity extends SignInHost {
             controls.setVisibility(View.GONE);
             return;
         }
+        if (signingInMail()) {
+            fill(
+                    controls,
+                    pad(
+                            note(t("Mail will retry when sign-in finishes.", "登入完成後，信箱會自動重試。")),
+                            10,
+                            9));
+            return;
+        }
         previous =
                 fill(
                         controls,
@@ -272,7 +291,7 @@ public final class CampusActivity extends SignInHost {
     }
 
     private void tabs() {
-        if (loginOnly || portal) return;
+        if (loginOnly || portal || signingInMail()) return;
         for (int i = 0; i < 2; i++) {
             boolean active = i == current;
             int accent = i == COOL ? BLUE : Campus.TEAL;
@@ -326,7 +345,7 @@ public final class CampusActivity extends SignInHost {
             ((View) continueButton.getParent())
                     .setVisibility(
                             secure && "cool.ntu.edu.tw".equals(p.host) ? View.VISIBLE : View.GONE);
-        } else {
+        } else if (!signingInMail()) {
             availability(previous, ok && p.view.canGoBack());
             availability(next, ok && p.view.canGoForward());
         }
@@ -458,7 +477,7 @@ public final class CampusActivity extends SignInHost {
             view.setDownloadListener(
                     (url, agent, disposition, mime, length) -> {
                         if (loginOnly
-                                || serverFolder != null && serverFolder.syncing()
+                                || signingInMail()
                                 || view != p.view
                                 || p != page()
                                 || p.problem != 0
@@ -552,7 +571,7 @@ public final class CampusActivity extends SignInHost {
     }
 
     private boolean allowedDestination(String url) {
-        if (serverFolder != null && serverFolder.syncing()) return WebmailFolder.resource(url);
+        if (signingInMail()) return WebmailFolder.resource(url);
         if (directory != null) return directory.accepts(url);
         if (catalog
                 && "adfs.ntu.edu.tw".equals(CampusUrls.host(url))
@@ -602,9 +621,7 @@ public final class CampusActivity extends SignInHost {
 
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
-            if (serverFolder != null
-                    && serverFolder.syncing()
-                    && !WebmailFolder.resource(req.getUrl().toString()))
+            if (signingInMail() && !WebmailFolder.resource(req.getUrl().toString()))
                 return new WebResourceResponse(
                         "text/plain",
                         "utf-8",
@@ -871,6 +888,10 @@ public final class CampusActivity extends SignInHost {
         if (p == page()) courseVideo.hide();
         if (clearing || isFinishing() || isDestroyed()) return;
         if (automatic != null) automatic.stop();
+        if (signingInMail()) {
+            webmailDone(WebmailSnapshot.UNAVAILABLE);
+            return;
+        }
         p.problem = cause;
         p.committed = false;
         if (p == page()) recovery(p);
@@ -1196,6 +1217,7 @@ public final class CampusActivity extends SignInHost {
     protected void onDestroy() {
         closeSheet();
         if (automatic != null) automatic.stop();
+        if (serverFolder != null) serverFolder.cancel();
         if (files != null) files.close();
         for (Page p : pages) if (p != null) dispose(p);
         if (cleaner != null) cleaner.destroy();

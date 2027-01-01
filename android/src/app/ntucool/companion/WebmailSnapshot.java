@@ -19,14 +19,20 @@ final class WebmailSnapshot {
             DENIED = 5,
             ACCOUNT = 6,
             CANCELLED = 7,
-            MISSING = 8;
+            MISSING = 8,
+            SIGN_IN = 9,
+            TIMEOUT = 10,
+            UNAVAILABLE = 11,
+            FILE = 12,
+            ENGINE = 13;
     final String id, label, kind;
     final List<Row> rows = new ArrayList<>();
     final boolean more;
 
     static final class Row {
         final String id, subject, from, date;
-        final boolean unread;
+        // Local display state for this snapshot only. A refresh reads the server's flag again.
+        boolean unread;
         String preview;
 
         Row(JSONObject data) {

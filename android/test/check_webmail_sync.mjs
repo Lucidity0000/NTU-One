@@ -154,6 +154,15 @@ try {
   })
   assert.equal(empty.status, 'folder')
   assert.deepEqual(empty.rows, [])
+  assert.equal(empty.empty, false)
+  const confirmed = await run(
+    owner + boxes + table('<tr class="nomessages"><td>Empty</td></tr>'),
+    { folder: 'Junk' },
+    folderUrl('Junk'),
+    { mailbox: 'Junk', messagecount: 0 },
+  )
+  assert.equal(confirmed.status, 'folder')
+  assert.equal(confirmed.empty, true)
   assert.equal((await run(list, open)).next, messageUrl)
   const contents = await run(
     owner + '<div id="messagebody">Plain <b>text</b><script>window.bad=1</script></div>',

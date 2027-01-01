@@ -14,6 +14,7 @@ import android.text.style.ImageSpan;
 import android.text.style.URLSpan;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.ImageView;
@@ -237,6 +238,9 @@ public final class MailPreviewTest extends Instrumentation {
                         review() == null
                                 && host.dialog.isShowing()
                                 && text(root(), "Workshop") != null);
+        // These are separate taps on selectable text. Android treats a second tap
+        // at the same point within its double-tap window as word selection.
+        SystemClock.sleep(ViewConfiguration.getDoubleTapTimeout() + 1);
         link("Workshop", "example.org");
         ui(() -> text(details(), "Open link").performClick());
         await("explicit HTTPS chooser", () -> host.external != null && review() == null);

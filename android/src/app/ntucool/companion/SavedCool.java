@@ -269,8 +269,8 @@ final class SavedCool {
                     p,
                     a.text(
                             t(
-                                    "COOL will check the saved details when its session expires.",
-                                    "COOL 登入過期後，校方才會驗證已儲存的帳密。"),
+                                    "COOL will check the saved details the next time you sign in.",
+                                    "下次登入 COOL 時，校方才會驗證已儲存的帳密。"),
                             13,
                             520,
                             MUTED));
@@ -325,9 +325,10 @@ final class SavedCool {
                     a.pad(
                             a.text(
                                     t(
-                                            "Sign in to wmail1.cc.ntu.edu.tw automatically when"
-                                                + " syncing or opening server folders.",
-                                            "同步或查看校方資料夾時，自動登入 wmail1.cc.ntu.edu.tw。"),
+                                            "Refresh folders with your inbox. If the session"
+                                                    + " expires, tap Sign in and retry to use your"
+                                                    + " saved login.",
+                                            "收信時一併同步校方資料夾。登入過期時，點選「登入後重試」即可使用儲存的帳密。"),
                                     12,
                                     510,
                                     MUTED),
@@ -462,9 +463,8 @@ final class SavedCool {
                         p,
                         a.note(
                                 t(
-                                        "NTU will check these details the next time your session"
-                                                + " expires.",
-                                        "登入過期後，才會透過臺大驗證帳密。")));
+                                        "NTU will check these details the next time you sign in.",
+                                        "下次登入時，臺大才會驗證帳密。")));
         }
         a.space(p, 14);
         EditText user =
@@ -528,7 +528,7 @@ final class SavedCool {
                             a.text(
                                     t(
                                             "Sign in to wmail1.cc.ntu.edu.tw with the same saved"
-                                                + " login.",
+                                                    + " login.",
                                             "使用同一組臺大帳密登入 wmail1.cc.ntu.edu.tw。"),
                                     12,
                                     520,

@@ -4,11 +4,11 @@ import static app.ntucool.companion.Campus.*;
 import static app.ntucool.companion.Design.*;
 import static app.ntucool.companion.WebmailSnapshot.*;
 
+import android.app.Dialog;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.ResultReceiver;
 import android.os.SystemClock;
 import android.text.Editable;
 import android.text.InputFilter;
@@ -16,8 +16,10 @@ import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import org.json.JSONObject;
@@ -37,16 +39,33 @@ import java.util.UUID;
  * separate. Remote messages have no move, delete, flag or draft overwrite operations.
  */
 final class WebmailInbox {
+    private static final String ASK_BEFORE_READ = "mailAskBeforeRead";
     private final StudentActivity a;
     private final Mailbox mail;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Map<String, WebmailSnapshot> folders = new LinkedHashMap<>();
     private final Map<String, WebmailSnapshot> incoming = new LinkedHashMap<>();
+    // Row identity scopes a body to one folder in one verified snapshot, including
+    // servers which reuse the same message ID in several folders.
+    private final Map<Row, WebmailMessage> recent =
+            new LinkedHashMap<Row, WebmailMessage>(8, .75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<Row, WebmailMessage> oldest) {
+                    return size() > 6;
+                }
+            };
     private String selected = "", query = "", stamp = "", warning = "";
     private WebmailMessage message;
     private WebmailMessage.File attachment;
     private Row request, opened;
     private boolean running, stayLocal;
+    private WebmailConnection connection;
+    private Dialog progress;
+    private LinearLayout summary;
+    private TextView count;
+    private int problem, loginResult;
+    private Runnable retry;
+    private boolean authorizing;
     private int generation;
     private long lastAuto;
     private int scroll;
@@ -72,10 +91,21 @@ final class WebmailInbox {
         return running;
     }
 
+    boolean blocking() {
+        return running && !stayLocal;
+    }
+
     void reset() {
+        stop();
         generation++;
+        problem = loginResult = 0;
+        authorizing = false;
+        retry = null;
+        lastAuto = 0;
+        summary = null;
         ui.removeCallbacksAndMessages(null);
         folders.clear();
+        recent.clear();
         incoming.clear();
         leave();
         running = stayLocal = false;
@@ -84,11 +114,35 @@ final class WebmailInbox {
     }
 
     void leave() {
+        if (running) cancel();
+        retry = null;
         selected = query = "";
         message = null;
         attachment = null;
         opened = null;
         scroll = 0;
+    }
+
+    void pause() {
+        if (running) cancel();
+    }
+
+    void detach() {
+        pause();
+        summary = null;
+    }
+
+    private void cancel() {
+        if (running) complete(CANCELLED);
+    }
+
+    private void stop() {
+        running = false;
+        if (connection != null) connection.close();
+        connection = null;
+        if (progress != null && a.dialog == progress) a.closeSheet();
+        progress = null;
+        count = null;
     }
 
     void afterInbox(boolean first) {
@@ -120,91 +174,174 @@ final class WebmailInbox {
     }
 
     private void start(Row row, boolean stay, WebmailMessage.File file) {
-        if (!mail.serverReady() || a.campus.provider() == 2) return;
+        MailClient client = mail.serverClient();
+        if (client == null || authorizing || a.campus.provider() == 2) return;
+        if (row != null && (!selected() || !folders.get(selected).rows.contains(row))) return;
         if (file != null && (row != opened || message == null || message.get(file.part) != file))
             return;
+        Bundle data = credentials(client);
+        if (data == null) return;
+        if (running) cancel();
         a.closeSheet();
         attachment = file;
         request = row;
         stayLocal = stay;
-        a.campus.serverFolder("sync");
-    }
-
-    // This is called only when the private official Webmail activity is actually launched.
-    void attach(Intent intent, MailClient client) {
-        if (client == null || running) return;
-        final String proof = UUID.randomUUID().toString();
-        final String owner = WebmailSnapshot.binding(proof, client.user);
-        if (owner.isEmpty()) return;
-        intent.putExtra("mailChallenge", proof).putExtra("mailBinding", owner);
-        if ("selected".equals(intent.getStringExtra("serverFolder"))) {
-            if (selected())
-                intent.putExtra("mailFolder", selected)
-                        .putExtra("mailUid", opened == null ? "" : opened.id);
-            return;
+        data.putInt("provider", a.campus.provider());
+        data.putString("mailFolder", row == null ? "" : selected);
+        data.putString("mailUid", row == null ? "" : row.id);
+        if (file != null) {
+            data.putString("mailPart", file.part);
+            data.putString("mailName", file.name);
         }
         final int token = ++generation;
         running = true;
         warning = "";
+        problem = 0;
+        retry = null;
         incoming.clear();
-        if (attachment != null)
-            intent.putExtra("mailPart", attachment.part).putExtra("mailName", attachment.name);
-        intent.putExtra("mailFolder", request == null ? "" : selected)
-                .putExtra("mailUid", request == null ? "" : request.id)
-                .putExtra(
-                        "mailReceiver",
-                        new ResultReceiver(ui) {
-                            @Override
-                            protected void onReceiveResult(int code, Bundle result) {
-                                if (!running
-                                        || token != generation
-                                        || a.isDestroyed()
-                                        || a.isFinishing()
-                                        || !mail.serverOwner(client)) return;
-                                try {
-                                    if (code == FOLDER || code == MESSAGE) {
-                                        String raw =
-                                                result == null
-                                                        ? null
-                                                        : result.getString("snapshot");
-                                        if (raw == null || raw.length() > MAX_CHARS)
+        if (stay) refreshShortcut();
+        else showProgress();
+        connection =
+                new WebmailConnection(
+                        a,
+                        data,
+                        (code, payload, part) -> {
+                            if (!running || token != generation) return;
+                            if (a.isDestroyed() || a.isFinishing() || !mail.serverOwner(client)) {
+                                reset();
+                                return;
+                            }
+                            if (progress != null && !progress.isShowing()) {
+                                cancel();
+                                return;
+                            }
+                            try {
+                                if (code == FOLDER || code == MESSAGE) {
+                                    String raw =
+                                            payload == null ? null : payload.getString("snapshot");
+                                    if (raw == null || raw.length() > MAX_CHARS)
+                                        throw new IllegalArgumentException();
+                                    JSONObject snapshot = new JSONObject(raw);
+                                    if (code == FOLDER) {
+                                        if (row != null || incoming.size() >= MAX_FOLDERS)
                                             throw new IllegalArgumentException();
-                                        JSONObject data = new JSONObject(raw);
-                                        if (code == FOLDER) {
-                                            if (request != null || incoming.size() >= MAX_FOLDERS)
-                                                throw new IllegalArgumentException();
-                                            WebmailSnapshot folder = new WebmailSnapshot(data);
-                                            if (incoming.put(folder.id, folder) != null)
-                                                throw new IllegalArgumentException();
-                                        } else {
-                                            if (request == null
-                                                    || !selected()
-                                                    || attachment != null)
-                                                throw new IllegalArgumentException();
-                                            message = new WebmailMessage(data);
-                                            opened = request;
-                                        }
-                                    } else complete(code);
-                                } catch (Exception ignored) {
-                                    complete(DENIED);
+                                        WebmailSnapshot folder = new WebmailSnapshot(snapshot);
+                                        if (incoming.put(folder.id, folder) != null)
+                                            throw new IllegalArgumentException();
+                                        if (count != null)
+                                            count.setText(
+                                                    t("Folders loaded · ", "已載入資料夾 · ")
+                                                            + incoming.size());
+                                    } else {
+                                        if (row == null
+                                                || !selected()
+                                                || file != null
+                                                || opened != null)
+                                            throw new IllegalArgumentException();
+                                        message = new WebmailMessage(snapshot);
+                                        opened = row;
+                                    }
+                                } else {
+                                    if (code == COMPLETE && file != null && part == null)
+                                        code = DENIED;
+                                    complete(code);
+                                    if (part != null
+                                            && code == COMPLETE
+                                            && opened == row
+                                            && mail.serverOwner(client)) mail.showServerFile(part);
                                 }
+                            } catch (Exception ignored) {
+                                complete(DENIED);
                             }
                         });
+        connection.start();
     }
 
-    void finish() {
-        if (!running) return;
-        int token = generation;
-        // The activity result and the final ResultReceiver callback use different Binder paths.
-        ui.postDelayed(
-                () -> {
-                    if (running && token == generation) complete(CANCELLED);
-                },
-                500);
+    private void showProgress() {
+        LinearLayout panel =
+                a.sheet(
+                        attachment != null
+                                ? t("Opening attachment", "正在開啟附件")
+                                : request == null
+                                        ? t("Syncing NTU folders", "正在同步臺大信件匣")
+                                        : t("Opening message", "正在開啟郵件"));
+        Dialog owner = progress = a.dialog;
+        owner.setOnDismissListener(
+                ignored -> {
+                    if (a.dialog == owner) a.dialog = null;
+                    if (progress == owner) cancel();
+                });
+        LinearLayout row = a.add(panel, a.row());
+        a.add(row, new ProgressBar(a), 24, 24);
+        a.space(row, 12);
+        count = a.fill(row, a.note(t("Checking your Webmail session…", "正在確認網頁信箱登入狀態…")));
+        a.space(panel, 12);
+        a.add(panel, a.linkButton(t("Cancel", "取消"), this::cancel));
+    }
+
+    private static Bundle credentials(MailClient client) {
+        String proof = UUID.randomUUID().toString();
+        String binding = WebmailSnapshot.binding(proof, client.user);
+        if (binding.isEmpty()) return null;
+        Bundle data = new Bundle();
+        data.putString("mailChallenge", proof);
+        data.putString("mailBinding", binding);
+        return data;
+    }
+
+    // Only explicit sign-in or "Open original" may launch a website.
+    boolean attach(Intent intent, MailClient client) {
+        Bundle data = credentials(client);
+        if (data == null) return false;
+        intent.putExtras(data);
+        if ("signin".equals(intent.getStringExtra("serverFolder"))) {
+            if (retry == null || authorizing) return false;
+            authorizing = true;
+            return true;
+        }
+        if (!selected()) return false;
+        intent.putExtra("mailFolder", selected)
+                .putExtra("mailUid", opened == null ? "" : opened.id);
+        return true;
+    }
+
+    void signedIn(int status) {
+        if (authorizing) loginResult = status;
+    }
+
+    void resume() {
+        if (!authorizing || loginResult == 0) return;
+        int status = loginResult;
+        authorizing = false;
+        loginResult = 0;
+        if (status == ACCOUNT) {
+            complete(ACCOUNT);
+        } else if (retry != null && status == COMPLETE) {
+            retry.run();
+        } else if (retry != null && status != CANCELLED) {
+            // The failed operation has already completed. Keep its original target
+            // (including an attachment) and the reader open for another sign-in.
+            warning = t("Sign-in didn’t finish. Try signing in again.", "登入未完成，請重新登入。");
+            if (StudentActivity.MAIL.equals(a.page)) a.render(true);
+        }
     }
 
     private void complete(int code) {
-        running = false;
+        boolean background = stayLocal;
+        stop();
+        if ((code == TIMEOUT || code == UNAVAILABLE) && !incoming.isEmpty()) code = PARTIAL;
+        problem = code;
+        boolean followUp =
+                code == SIGN_IN
+                        || code == UNAVAILABLE
+                        || code == TIMEOUT
+                        || code == DENIED
+                        || code == ENGINE;
+        if (followUp) {
+            Row row = request;
+            WebmailMessage.File part = attachment;
+            retry = () -> start(row, background, part);
+        } else retry = null;
         boolean valid = code == COMPLETE || code == PARTIAL;
         boolean file = attachment != null;
         if (file && code != ACCOUNT && opened == request) {
@@ -215,6 +352,15 @@ final class WebmailInbox {
                                 "Couldn’t preview this file. Open Webmail to check the attachment.",
                                 "無法預覽此檔案，請至網頁信箱查看附件。");
         } else if (request == null && valid && !incoming.isEmpty()) {
+            recent.clear();
+            if (code == PARTIAL) {
+                // Keep previously loaded folders when a later page times out. Never mix
+                // snapshots after an account mismatch or exceed the normal folder bound.
+                for (WebmailSnapshot prior : folders.values()) {
+                    if (incoming.size() == MAX_FOLDERS) break;
+                    incoming.putIfAbsent(prior.id, prior);
+                }
+            }
             folders.clear();
             folders.putAll(incoming);
             if (!selected() && !stayLocal) {
@@ -234,12 +380,13 @@ final class WebmailInbox {
             if (code == PARTIAL)
                 warning =
                         t(
-                                "Some server folders didn’t load. Open Webmail for the full list.",
-                                "部分伺服器資料夾未載入。請開啟網頁信箱查看完整清單。");
+                                "Some folders didn’t refresh. Earlier messages may still be shown.",
+                                "部分資料夾未能更新，可能仍會顯示先前載入的郵件。");
         } else if (request == null || !valid || opened != request) {
             opened = null;
             message = null;
             if (code == ACCOUNT) {
+                recent.clear();
                 folders.clear();
                 leave();
                 stamp = "";
@@ -248,7 +395,7 @@ final class WebmailInbox {
                                 "Webmail is signed in to a different account. Sign out in Webmail"
                                         + " and sync again.",
                                 "網頁信箱登入了其他帳號。請先在網頁信箱登出後重新同步。");
-            } else if (code == CANCELLED) warning = t("Folder sync canceled.", "已取消資料夾同步。");
+            } else if (code == CANCELLED) warning = "";
             else if (code == MISSING)
                 warning =
                         t(
@@ -264,13 +411,35 @@ final class WebmailInbox {
         }
         // Reuse the text of a message the user already chose to open. Never follow
         // a message link during folder sync just to obtain a preview.
-        if (opened != null && message != null && !message.body.isEmpty())
-            opened.preview = MailClient.snippet(message.body);
+        if (code == COMPLETE && !file && opened != null && message != null) {
+            opened.unread = false;
+            recent.put(opened, message);
+            if (!message.body.isEmpty()) opened.preview = MailClient.snippet(message.body);
+        }
+        if (code == SIGN_IN) warning = t("Sign in to NTU Webmail to continue.", "請登入臺大網頁信箱後繼續。");
+        else if (code == TIMEOUT)
+            warning = t("Webmail took too long to respond. Try again.", "網頁信箱回應逾時，請再試一次。");
+        else if (code == ENGINE)
+            warning =
+                    t(
+                            "Update Android System WebView or Chrome to sync server folders.",
+                            "請更新 Android System WebView 或 Chrome 後再同步伺服器資料夾。");
+        else if (code == UNAVAILABLE)
+            warning =
+                    t(
+                            "Couldn’t reach Webmail. Check your connection and try again.",
+                            "無法連線至網頁信箱，請確認網路後再試一次。");
         incoming.clear();
         request = null;
         attachment = null;
-        if (StudentActivity.MAIL.equals(a.page) && !a.isFinishing() && !a.isDestroyed())
-            a.render(file && opened != null);
+        stayLocal = false;
+        if (!StudentActivity.MAIL.equals(a.page) || a.isFinishing() || a.isDestroyed()) return;
+        if (background) refreshShortcut();
+        else if (code == CANCELLED) a.render(true);
+        else {
+            a.render(file && opened != null || followUp);
+            if (followUp && a.dialog == null) notice(a.sheet(t("NTU Webmail", "臺大網頁信箱")));
+        }
     }
 
     private String label(WebmailSnapshot box) {
@@ -313,9 +482,39 @@ final class WebmailInbox {
         a.add(
                 parent,
                 a.round(a.pad(a.text(warning, 14, 560, 0xff87451a), 12, 10), 0xfffff1df, 12, 0));
+        if (retry != null) {
+            boolean signIn = problem == SIGN_IN;
+            a.add(
+                    parent,
+                    a.linkButton(
+                            signIn ? t("Sign in and retry", "登入後重試") : t("Retry", "重試"),
+                            signIn ? () -> a.campus.serverFolder("signin") : retry));
+        } else if (problem == ACCOUNT) {
+            a.add(
+                    parent,
+                    a.linkButton(
+                            t("Open NTU Webmail", "開啟臺大網頁信箱"),
+                            () -> a.campus.open(a.campus.mailUrl())));
+        }
     }
 
     void shortcut(LinearLayout parent) {
+        summary = a.add(parent, a.column());
+        refreshShortcut();
+    }
+
+    private void refreshShortcut() {
+        LinearLayout parent = summary;
+        if (parent == null) return;
+        parent.removeAllViews();
+        if (running && stayLocal) {
+            LinearLayout line = a.add(parent, a.round(a.pad(a.row(), 12, 6), MINT, 12, 0));
+            a.add(line, new ProgressBar(a), 20, 20);
+            a.space(line, 10);
+            a.fill(line, a.text(t("Syncing NTU folders…", "正在同步臺大信件匣…"), 14, 640, TEAL));
+            a.fit(line, a.linkButton(t("Cancel", "取消"), this::cancel));
+            return;
+        }
         LinearLayout link = a.add(parent, a.round(a.pad(a.row(), 12, 9), MINT, 12, 0));
         a.add(link, a.icon("CloudDownload", TEAL), 20, 20);
         a.space(link, 10);
@@ -384,6 +583,9 @@ final class WebmailInbox {
             opened = null;
             message = null;
             attachment = null;
+            warning = "";
+            retry = null;
+            problem = 0;
             a.render(false);
             android.widget.ScrollView root = a.scroll;
             int y = scroll;
@@ -410,8 +612,42 @@ final class WebmailInbox {
         return row.subject.isEmpty() ? t("(No subject)", "（無主旨）") : row.subject;
     }
 
+    private boolean askBeforeRead() {
+        return a.prefs.getBoolean(ASK_BEFORE_READ, true);
+    }
+
+    private void askBeforeRead(boolean ask) {
+        a.prefs.edit().putBoolean(ASK_BEFORE_READ, ask).apply();
+    }
+
+    void readOption(LinearLayout options) {
+        if (options.getChildCount() > 0) a.rule(options);
+        LinearLayout area = a.add(options, a.pad(a.column(), 12, 5));
+        CheckBox ask =
+                a.loginCheck(
+                        area,
+                        t("Ask before opening unread mail", "開啟未讀郵件前先詢問"),
+                        askBeforeRead(),
+                        TEAL);
+        ask.setOnCheckedChangeListener((box, checked) -> askBeforeRead(checked));
+        a.add(
+                area,
+                a.pad(
+                        a.note(
+                                t(
+                                        "Opening a server message may mark it as read at NTU.",
+                                        "開啟伺服器上的郵件可能會在臺大信箱標記為已讀。")),
+                        36,
+                        0,
+                        4,
+                        7));
+    }
+
     private void select(WebmailSnapshot folder, Row row) {
-        if (!mail.serverReady() || running) return;
+        if (mail.serverClient() == null
+                || running
+                || folders.get(selected) != folder
+                || !folder.rows.contains(row)) return;
         if (row.id.isEmpty()) {
             a.confirm(
                     t("Open Webmail?", "開啟網頁信箱？"),
@@ -425,14 +661,39 @@ final class WebmailInbox {
             return;
         }
         scroll = a.scroll.getScrollY();
-        if (row.unread)
-            a.confirm(
-                    t("Open unread message?", "開啟未讀郵件？"),
-                    t("NTU Webmail may mark this message as read.", "臺大網頁信箱可能將此信件標記為已讀。"),
-                    t("Open", "開啟"),
-                    false,
-                    () -> start(row, false));
-        else start(row, false);
+        WebmailMessage cached = recent.get(row);
+        if (cached != null) {
+            opened = row;
+            message = cached;
+            warning = "";
+            retry = null;
+            problem = 0;
+            a.render(false);
+            return;
+        }
+        if (!row.unread || !askBeforeRead()) {
+            start(row, false);
+            return;
+        }
+        LinearLayout panel = a.sheet(t("Open unread message?", "開啟未讀郵件？"));
+        a.add(panel, a.note(t("NTU Webmail may mark this message as read.", "臺大網頁信箱可能將此信件標記為已讀。")));
+        a.space(panel, 10);
+        CheckBox skip = a.loginCheck(panel, t("Don’t ask again", "不再詢問"), false, TEAL);
+        a.space(panel, 10);
+        a.add(
+                panel,
+                a.button(
+                        t("Open", "開啟"),
+                        true,
+                        () -> {
+                            a.closeSheet();
+                            if (mail.serverClient() == null || folders.get(selected) != folder)
+                                return;
+                            if (skip.isChecked()) askBeforeRead(false);
+                            start(row, false);
+                        }));
+        a.space(panel, 7);
+        a.add(panel, a.linkButton(t("Cancel", "取消"), a::closeSheet));
     }
 
     void draw() {
