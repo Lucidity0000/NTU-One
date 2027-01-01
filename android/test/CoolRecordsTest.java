@@ -72,6 +72,7 @@ public class CoolRecordsTest {
         Board b = new Board();
         CoolRecords.merge(b, response(rows(db, nlp), rows(dbTask, lab, extra), rows()));
         String id = "cool-course-81";
+        check(b.moveCourse(id, 0));
         b.find("courses", id).put("url", "").put("title", "NLP").put("notes", "Keep me");
         b.find("tasks", "cool-task-81-17").put("memo", "Review");
         String link = PORTAL + "/courses/81/assignments/17";
@@ -100,6 +101,7 @@ public class CoolRecordsTest {
                         .put("partial", true);
         CoolRecords.mergeCourse(b, refresh, "81");
         JSONObject c = b.find("courses", id);
+        equal(c, b.courseCards().get(0));
         equal("NLP", str(c, "title"));
         equal("CSIE 52", str(c, "code"));
         equal("Teaching team", str(c, "teacher"));
@@ -338,6 +340,21 @@ public class CoolRecordsTest {
         task.put("due_at", JSONObject.NULL);
         CoolRecords.merge(board, payload);
         equal("", str(board.list("tasks").get(0), "due"));
+        Board custom = Board.read(board.json(false), false);
+        JSONObject changed = custom.list("tasks").get(0);
+        planDue(changed, "2027-01-12T17:00");
+        equal("", originalDue(changed));
+        task.put("due_at", "2027-01-10T12:01:00Z");
+        CoolRecords.merge(custom, payload);
+        changed = custom.list("tasks").get(0);
+        equal("2027-01-12T17:00", str(changed, "due"));
+        equal("2027-01-10T20:01", originalDue(changed));
+        planDue(changed, originalDue(changed));
+        check(!changed.has("sourceDue"));
+        task.put("due_at", JSONObject.NULL);
+        CoolRecords.merge(custom, payload);
+        equal("", str(custom.list("tasks").get(0), "due"));
+        check(!custom.list("tasks").get(0).has("sourceDue"));
 
         Board joined = new Board();
         joined.add("courses", copy(c).put("id", "saved-1").put("coolSync", null));

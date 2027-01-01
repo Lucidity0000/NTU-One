@@ -237,9 +237,23 @@ final class PlannerCalendar {
         String uid = e.get("UID");
         if (e.title.isEmpty()
                 || e.get("STATUS").equalsIgnoreCase("CANCELLED")
-                || uid.length() > 1024
-                || e.get(key).isEmpty()) {
+                || uid.length() > 1024) {
             skipped++;
+            return;
+        }
+        if (e.get(key).isEmpty()) {
+            // A non-recurring VTODO may omit both dates. Keep it out of the calendar
+            // until the user assigns a planner date. A broken event is still invalid.
+            if (e.todo
+                    && !"EVENT".equals(e.get("X-COOL-KIND"))
+                    && !e.fields.containsKey("DTSTART")
+                    && !e.fields.containsKey("DUE")
+                    && !e.fields.containsKey("RRULE")
+                    && !e.fields.containsKey("RDATE")
+                    && !e.fields.containsKey("RECURRENCE-ID")
+                    && !e.fields.containsKey("DURATION")) {
+                add(e, "", "", uid.isEmpty() ? e.title + "--" + e.url : uid, false);
+            } else skipped++;
             return;
         }
         ZonedDateTime start = e.time(key), end = start;
@@ -346,7 +360,11 @@ final class PlannerCalendar {
     }
 
     private void add(Entry e, ZonedDateTime from, ZonedDateTime to, String uid, boolean date) {
-        String value = local(from), finish = local(to), id = "ics:" + uid;
+        add(e, local(from), local(to), uid, date);
+    }
+
+    private void add(Entry e, String value, String finish, String uid, boolean date) {
+        String id = "ics:" + uid;
         String body = limit(e.get("DESCRIPTION"), 12000), roomName = limit(e.get("LOCATION"), 500);
         room -=
                 300

@@ -34,22 +34,35 @@ import java.util.concurrent.Executors;
 public final class CourseActivity extends Design {
     private static final Kind[] TABS = {INFO, MODULES, FILES, DISCUSS};
 
+    static boolean linked(StudentActivity a, JSONObject task) {
+        JSONObject course = a.board.course(task);
+        if (course == null) return false;
+        if (a.demo) return CourseDemo.bundled(str(task, "id"));
+        if (!a.sync.active() || !CoolApi.validId(a.prefs.getString("coolOwner", ""))) return false;
+        String id = CourseApi.courseId(course);
+        return CoolApi.validId(id) && !Homework.taskId(task, id).isEmpty();
+    }
+
     static Intent assignment(StudentActivity a, JSONObject task) {
-        if (!a.demo && !a.sync.active()) return null;
+        if (!linked(a, task)) return null;
         JSONObject c = a.board.course(task);
-        if (c == null) return null;
         String course = a.demo ? "1" : CourseApi.courseId(c);
-        String id = a.demo ? "71" : Homework.taskId(task, course);
-        String owner = a.demo ? "1" : a.prefs.getString("coolOwner", "");
-        if (!CoolApi.validId(course) || !CoolApi.validId(id) || !CoolApi.validId(owner))
-            return null;
-        return new Intent(a, CourseActivity.class)
-                .putExtra("course", course)
-                .putExtra("owner", owner)
-                .putExtra("title", a.label(c))
-                .putExtra("assignment", id)
-                .putExtra("zh", a.zh)
-                .putExtra("demo", a.demo);
+        Intent request =
+                new Intent(a, CourseActivity.class)
+                        .putExtra("course", course)
+                        .putExtra("owner", a.demo ? "1" : a.prefs.getString("coolOwner", ""))
+                        .putExtra("title", a.label(c))
+                        .putExtra("assignment", a.demo ? "71" : Homework.taskId(task, course))
+                        .putExtra("zh", a.zh)
+                        .putExtra("demo", a.demo);
+        if (task.has("sourceDue")) request.putExtra("plannerDue", str(task, "due"));
+        if (a.demo) {
+            request.putExtra("demoTask", str(task, "id"));
+            request.putExtra("demoTitle", a.label(task));
+            request.putExtra("demoBody", a.item(task, "body"));
+            request.putExtra("demoDue", Board.originalDue(task));
+        }
+        return request;
     }
 
     static void links(StudentActivity a, JSONObject c) {
@@ -133,7 +146,7 @@ public final class CourseActivity extends Design {
             return;
         }
         boolean demo = intent.getBooleanExtra("demo", false);
-        if (demo)
+        if (demo) {
             sample =
                     new CourseDemo(
                             zh,
@@ -141,7 +154,8 @@ public final class CourseActivity extends Design {
                             intent.getStringExtra("code"),
                             intent.getStringExtra("teacher"),
                             intent.hasExtra("assignment"));
-        else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            if (intent.hasExtra("demoTask")) sample.task(intent);
+        } else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         setupWindow();
         if (Build.VERSION.SDK_INT >= 29)
             shell.setImportantForContentCapture(
@@ -303,8 +317,8 @@ public final class CourseActivity extends Design {
                 different
                         ? t(
                                 "This session belongs to another account. Reconnect the original"
-                                        + " account from Settings.",
-                                "此工作階段屬於其他帳號，請至設定重新連結原帳號。")
+                                        + " account from Profile.",
+                                "此工作階段屬於其他帳號，請至「個人選單」重新連結原帳號。")
                         : error instanceof CoolApi.SignIn
                                 ? t(
                                         "Your COOL session expired. Sign in again to view this"

@@ -150,8 +150,7 @@ final class CoolSync {
                         && a.hasWindowFocus()
                         && a.dialog == null
                         && !MAIL.equals(a.page)
-                        && !SETTINGS.equals(a.page)
-                        && !MORE.equals(a.page))) {
+                        && !PROFILE.equals(a.page))) {
             if (!ForegroundLogin.fresh(
                     a.prefs.getLong("coolFreshAt", 0L),
                     System.currentTimeMillis(),
@@ -228,8 +227,6 @@ final class CoolSync {
                 "Globe",
                 t("Open NTU COOL website", "開啟 NTU COOL 網頁"),
                 () -> a.university(CampusUrls.COOL));
-        a.menu(list, "User", t("Use personal planner", "使用個人計畫"), () -> a.workspace(false));
-        a.menu(list, "LogOut", t("Clear sign-ins", "清除登入紀錄"), a.campus::clear);
         a.space(p, 13);
         a.add(
                 p,
@@ -322,8 +319,8 @@ final class CoolSync {
             if (ready || used || failed)
                 a.toast(
                         t(
-                                "COOL auto-login paused. Check your login in Settings.",
-                                "已暫停 COOL 自動登入，請到設定確認帳密。"));
+                                "COOL auto-login paused. Check Auto-login in Profile.",
+                                "已暫停 COOL 自動登入，請到「個人選單」確認自動登入。"));
         }
         usedSavedLogin = ready && used && !failed;
         if (code != Activity.RESULT_OK) error("engine");

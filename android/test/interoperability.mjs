@@ -16,5 +16,8 @@ for (const value of [board, calendar]) {
   assert.equal(value.tasks[0].due, '2026-12-31T23:10')
 }
 assert.equal(board.tasks[0].memo, 'Private test')
+assert.equal(board.courses[0].cardPosition, 0)
+assert.equal(board.tasks[1].sourceDue, '2027-01-09T23:59')
+assert.equal(board.tasks[1].due, '2027-01-04T11:15')
 assert.equal(ics.includes('Private test'), false)
 console.log('The web edition read the native calendar and backup successfully.')

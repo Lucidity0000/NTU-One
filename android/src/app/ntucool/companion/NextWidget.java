@@ -140,6 +140,7 @@ public final class NextWidget extends AppWidgetProvider {
                                                     zh ? "M月d日 HH:mm" : "MMM d · HH:mm",
                                                     zh ? Locale.TAIWAN : Locale.US));
                 }
+                if (chosen.has("sourceDue")) label = (zh ? "自訂 · " : "Personal · ") + label;
             }
         } catch (Exception invalid) {
             title = zh ? "開啟計畫" : "Open planner";

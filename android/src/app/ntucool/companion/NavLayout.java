@@ -20,19 +20,26 @@ final class NavLayout {
                             "grades",
                             "announcements",
                             "myntu",
-                            "more",
-                            "settings"));
+                            "profile"));
     private final ArrayList<String> chosen = new ArrayList<>();
     final List<String> items = Collections.unmodifiableList(chosen);
     private String first;
 
+    // Older layouts could pin both More and Settings, or start on either one.
+    static String canonical(String id) {
+        return "more".equals(id) || "settings".equals(id) ? "profile" : id;
+    }
+
     NavLayout(String order, String start) {
         if (order != null && order.length() <= 512) {
-            for (String id : order.split(","))
+            for (String old : order.split(",")) {
+                String id = canonical(old);
                 if (PAGES.contains(id) && !chosen.contains(id) && chosen.size() < LIMIT)
                     chosen.add(id);
+            }
         }
         if (chosen.isEmpty()) chosen.addAll(Arrays.asList(DEFAULT.split(",")));
+        start = canonical(start);
         first = chosen.contains(start) ? start : chosen.get(0);
     }
 

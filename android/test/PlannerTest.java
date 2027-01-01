@@ -34,7 +34,115 @@ public class PlannerTest {
         }
     }
 
+    private static String order(java.util.List<JSONObject> tasks) {
+        StringBuilder ids = new StringBuilder();
+        for (JSONObject task : tasks) ids.append(str(task, "id"));
+        return ids.toString();
+    }
+
+    private static void taskOrder() throws Exception {
+        Board board = new Board();
+        for (String task :
+                new String[] {
+                    "{id:'x',courseId:'cs',title:'Undated'}",
+                    "{id:'c',courseId:'cs',due:'2026-12-30T12:00'}",
+                    "{id:'d',courseId:'cs',due:'2026-12-30T11:40',done:true}",
+                    "{id:'a',courseId:'cs',due:'2026-12-30T10:02'}",
+                    "{id:'b',courseId:'ma',due:'2026-12-30T11:59'}",
+                    "{id:'n',courseId:'cs',due:'2027-01-06T00:00'}",
+                    "{id:'z',courseId:'cs',title:'Zero',due:'2026-12-30T11:40',done:true}"
+                }) board.add("tasks", new JSONObject(task));
+        LocalDateTime noon = TODAY.atTime(12, 0);
+        equal(order(board.tasks("all", "", noon, false)), "adzbcnx");
+        equal(order(board.tasks("all", "", noon, true)), "ncbdzax");
+        equal(order(board.tasks("past", "", noon, true)), "bdza");
+        equal(order(board.tasks("past", "cs", noon, false)), "adz");
+        equal(order(board.tasks("late", "", noon, true)), "ba");
+        equal(order(board.tasks("open", "", noon, true)), "ncbax");
+        equal(order(board.tasks("done", "", noon, true)), "dz");
+        equal(order(board.tasks("soon", "", noon, false)), "c");
+        equal(order(board.rows("tasks", null)), "abcnxdz");
+        equal(order(board.list("tasks")), "xcdabnz");
+    }
+
+    private static void cardOrder(Board sample) throws Exception {
+        Board cards = new Board();
+        for (JSONObject course : sample.list("courses")) cards.add("courses", copy(course));
+        String before = order(cards.courseCards());
+        require(!cards.customCourseOrder());
+        require(!cards.moveCourse("invalid", 0) && !cards.moveCourse("ds", -1));
+        require(cards.moveCourse("ux", 0));
+        equal(str(cards.courseCards().get(0), "id"), "ux");
+        require(!cards.find("courses", "ux").getBoolean("pinned"));
+        equal(str(cards.rows("courses", null).get(0), "id"), "ds");
+        String moved = order(cards.courseCards());
+        Board reopened = Board.read(cards.json(false), false);
+        equal(order(reopened.courseCards()), moved);
+        equal(order(Board.read(cards.json(true), true).courseCards()), moved);
+        reopened.add("courses", new JSONObject("{id:'new',pinned:true}"));
+        equal(order(reopened.courseCards()), moved + "new");
+        reopened.remove("courses", "new");
+        reopened.resetCourseOrder();
+        equal(order(reopened.courseCards()), before);
+        require(!reopened.customCourseOrder());
+    }
+
+    private static void undatedImport() throws Exception {
+        String row = "BEGIN:VTODO\nUID:open\nSUMMARY:Read handout [CS]\nEND:VTODO";
+        PlannerCalendar file =
+                new PlannerCalendar(
+                        field(
+                                row
+                                        + "\n"
+                                        + "BEGIN:VEVENT\n"
+                                        + "UID:broken\n"
+                                        + "SUMMARY:Bad event\n"
+                                        + "END:VEVENT\n"
+                                        + "BEGIN:VTODO\n"
+                                        + "UID:repeat\n"
+                                        + "SUMMARY:Read\n"
+                                        + "RRULE:FREQ=DAILY\n"
+                                        + "END:VTODO\n"
+                                        + "BEGIN:VTODO\n"
+                                        + "UID:forced\n"
+                                        + "SUMMARY:Bad\n"
+                                        + "X-COOL-KIND:EVENT\n"
+                                        + "END:VTODO\n"
+                                        + "BEGIN:VTODO\n"
+                                        + "UID:cancelled\n"
+                                        + "SUMMARY:Skip\n"
+                                        + "STATUS:CANCELLED\n"
+                                        + "END:VTODO"),
+                        TODAY);
+        equal(file.skipped, 4);
+        equal(file.data.size("tasks"), 1);
+        equal(file.data.size("events"), 0);
+        JSONObject item = file.data.find("tasks", "ics:open");
+        equal(str(item, "due"), "");
+        require(!PlannerCalendar.export(file.data, false).contains("Read handout"));
+        planDue(item, "2027-01-04T18:30");
+        Board edited = Board.read(file.data.json(true), true);
+        JSONObject saved = edited.find("tasks", "ics:open");
+        require(saved.has("sourceDue"));
+        equal(originalDue(saved), "");
+        String withDate =
+                row.replace("END:VTODO", "DUE;TZID=America/New_York:20270103T110000\nEND:VTODO");
+        Board revised = edited.merge(new PlannerCalendar(field(withDate), TODAY).data);
+        JSONObject current = revised.find("tasks", "ics:open");
+        equal(str(current, "due"), "2027-01-04T18:30");
+        equal(originalDue(current), "2027-01-04T00:00");
+        planDue(current, originalDue(current));
+        equal(
+                str(
+                        revised.merge(new PlannerCalendar(field(row), TODAY).data)
+                                .find("tasks", "ics:open"),
+                        "due"),
+                "");
+    }
+
     public static void main(String[] args) throws Exception {
+        taskOrder();
+        undatedImport();
         String calendar =
                 field(
                         "BEGIN:VEVENT\n"
@@ -81,6 +189,15 @@ public class PlannerTest {
         String refreshed = calendar.replace("20261231T160000Z", "20261231T151000Z");
         Board updated = imported.merge(new PlannerCalendar(refreshed, TODAY).data);
         equal(updated.size("tasks"), 2);
+        Board dated = Board.read(updated.json(false), false);
+        planDue(dated.find("tasks", "ics:assignment-908"), "2026-12-25T12:34");
+        JSONObject reimported = dated.merge(imported).find("tasks", "ics:assignment-908");
+        equal(str(reimported, "due"), "2026-12-25T12:34");
+        equal(originalDue(reimported), str(task, "due"));
+        JSONObject restoredDate =
+                Board.read(dated.json(true), true).find("tasks", "ics:assignment-908");
+        equal(originalDue(restoredDate), "2026-12-31T23:10");
+        equal(str(restoredDate, "due"), "2026-12-25T12:34");
         equal(updated.size("courses"), 1);
         equal(str(updated.find("tasks", "ics:assignment-908"), "due"), "2026-12-31T23:10");
         require(updated.find("tasks", "ics:assignment-908").optBoolean("done"));
@@ -140,6 +257,7 @@ public class PlannerTest {
                 "2027-01-03T00:00");
         String raw = new String(Files.readAllBytes(Paths.get(args[0])), StandardCharsets.UTF_8);
         Board sample = Board.demo(raw, LocalDateTime.of(2026, 12, 30, 10, 23));
+        cardOrder(sample);
         require(GradeStats.distribution(Board.read(raw, false).find("grades", "g1")) == null);
         equal(GradeStats.distribution(sample.find("grades", "g1")).getDouble("mean"), 82.5);
         equal(GradeStats.distribution(sample.find("grades", "g3")).getDouble("mean"), 40.2);
@@ -149,6 +267,16 @@ public class PlannerTest {
         equal(sample.on("tasks", TODAY).size(), 1);
         equal(str(sample.find("announcements", "post1"), "posted"), "2026-12-30T08:46");
         JSONObject demo = sample.list("tasks").get(0);
+        String due = str(demo, "due");
+        planDue(demo, "2027-01-03T17:15");
+        planDue(demo, "2027-01-04T08:45");
+        equal(originalDue(demo), due);
+        equal(sample.on("tasks", TODAY).size(), 0);
+        JSONObject restored = Board.read(sample.json(false), false).find("tasks", str(demo, "id"));
+        equal(str(restored, "due"), "2027-01-04T08:45");
+        equal(originalDue(restored), due);
+        planDue(demo, originalDue(demo));
+        require(!demo.has("sourceDue"));
         String chinese = String.join("", java.util.Collections.nCopies(17, "中文，測試;"));
         put(demo, "titleZh", chinese);
         put(demo, "memo", "Private test");
@@ -170,6 +298,8 @@ public class PlannerTest {
             Board web = Board.read(backup, true);
             JSONObject course = web.list("courses").get(0);
             put(course, "currentScore", 90);
+            put(course, "cardPosition", 0);
+            planDue(web.find("tasks", "ics:meeting"), "2027-01-04T11:15");
             put(web.list("tasks").get(0), "pointsPossible", 100);
             web.add(
                     "grades",
@@ -183,6 +313,7 @@ public class PlannerTest {
             Files.write(Paths.get(args[1], "native.ics"), shared.getBytes(StandardCharsets.UTF_8));
         }
         System.out.println(
-                "Passed native calendar, course, demo, privacy, backup and merge checks.");
+                "Passed native task sorting, calendar, course, demo, privacy, backup and merge"
+                        + " checks.");
     }
 }

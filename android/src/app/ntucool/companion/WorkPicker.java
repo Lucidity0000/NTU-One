@@ -111,13 +111,13 @@ final class WorkPicker {
     }
 
     WorkFile example(CourseDemo sample) throws IOException {
-        byte[] pdf = sample.proposal(true);
+        byte[] file = sample.work(true);
         return WorkFile.stage(
                 a.getCacheDir(),
-                a.t("Proposal.pdf", "專題提案.pdf"),
-                "application/pdf",
-                pdf.length,
-                new ByteArrayInputStream(pdf),
+                sample.filename(true),
+                sample.zip() ? "application/zip" : "application/pdf",
+                file.length,
+                new ByteArrayInputStream(file),
                 WorkFile.PER_FILE);
     }
 }

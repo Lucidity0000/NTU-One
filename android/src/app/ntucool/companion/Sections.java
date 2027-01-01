@@ -34,10 +34,10 @@ final class Sections {
         return a.t(en, tw);
     }
 
-    private LinearLayout group(String title) {
-        a.space(a.main, 15);
-        a.add(a.main, a.pad(a.text(title, 13, 690, MUTED), 3, 0, 3, 9));
-        return a.add(a.main, a.card());
+    private LinearLayout group(LinearLayout root, String title) {
+        a.space(root, 18);
+        a.add(root, a.pad(a.text(title, 13, 690, MUTED), 3, 0, 3, 9));
+        return a.add(root, a.card());
     }
 
     private void identity(LinearLayout root) {
@@ -70,97 +70,58 @@ final class Sections {
                         13,
                         500,
                         MUTED));
+        if (!a.demo && !a.connected)
+            a.add(
+                    info,
+                    a.tool(
+                            "Pencil",
+                            t("Edit display name", "編輯顯示名稱"),
+                            BLUE,
+                            17,
+                            44,
+                            this::changeName),
+                    44,
+                    44);
+        a.rule(root);
+        LinearLayout actions = a.add(root, a.pad(a.row(), 5, 4));
+        a.fill(
+                actions,
+                a.linkButton(
+                        a.demo || a.connected
+                                ? t("Use personal planner", "使用個人計畫")
+                                : t("View demo", "查看範例"),
+                        () -> a.workspace(!a.demo && !a.connected)));
+        a.add(actions, new View(a), 1, 20).setBackgroundColor(LINE);
+        a.fit(actions, a.pad(a.linkButton(a.zh ? "English" : "繁體中文", this::language), 15, 9));
     }
 
-    private void switchMode(LinearLayout root) {
-        a.menu(
-                root,
-                "User",
-                a.demo || a.connected
-                        ? t("Use personal planner", "使用個人計畫")
-                        : t("View demo", "查看範例"),
-                () -> a.workspace(!a.demo && !a.connected));
-    }
-
-    private void language(LinearLayout root) {
-        a.menu(
-                root,
-                "Languages",
-                a.zh ? "English" : "繁體中文",
-                () -> {
-                    a.zh = !a.zh;
-                    a.prefs.edit().putBoolean("zh", a.zh).apply();
-                    NextWidget.changed(a);
-                    a.closeSheet();
-                    a.render(true);
-                });
+    private void language() {
+        a.zh = !a.zh;
+        a.prefs.edit().putBoolean("zh", a.zh).apply();
+        NextWidget.changed(a);
+        a.closeSheet();
+        a.render(true);
     }
 
     private void calendarButton(LinearLayout root) {
         a.menu(root, "Upload", t("Import calendar", "匯入行事曆"), a.campus::calendar);
     }
 
-    private void portal(LinearLayout root) {
-        a.menu(
-                root,
-                "BookOpen",
-                a.sync.exists()
-                        ? t("COOL account", "COOL 帳號")
-                        : t("Connect NTU COOL", "連結 NTU COOL"),
-                a.sync.exists() ? a.sync.stamp() : null,
-                a.sync::account);
-        a.menu(
-                root,
-                "Globe",
-                t("NTU COOL website", "NTU COOL 網頁"),
-                () -> a.university(CampusUrls.COOL));
-        a.menu(root, "Mail", t("NTU Webmail", "臺大信箱"), () -> a.go(MAIL));
-    }
-
     void profile() {
-        LinearLayout panel = a.sheet(t("My planner", "我的計畫"));
-        LinearLayout links = a.add(panel, a.card());
-        identity(links);
-        switchMode(links);
-        a.menu(links, "PanelsTopLeft", t("All pages", "所有頁面"), a.navigation::all);
-        a.menu(links, "University", "myNTU", a.myNtu::show);
-        calendarButton(links);
-        language(links);
-        a.menu(links, "Settings", t("Settings", "設定"), () -> a.go(SETTINGS));
-        a.menu(links, "Ellipsis", t("More tools", "更多工具"), () -> a.go(MORE));
-        portal(links);
+        if (PROFILE.equals(a.page)) {
+            a.scroll.smoothScrollTo(0, 0);
+            return;
+        }
+        // A temporary menu must leave the current tab, scroll position and Mail draft intact.
+        profileContent(a.sheet(a.navigation.name(PROFILE)));
     }
 
-    void more() {
-        a.pageTitle(t("More", "更多"), null);
-        LinearLayout person = a.add(a.main, a.card());
-        identity(person);
-        switchMode(person);
-        LinearLayout classTools = group(t("Course tools", "課程工具"));
-        a.menu(classTools, "Megaphone", t("Announcements", "公告"), () -> a.go(NEWS));
-        a.menu(classTools, "GraduationCap", t("Grades", "成績"), () -> a.go(GRADES));
-        calendarButton(classTools);
-        a.menu(classTools, "University", "myNTU", a.myNtu::show);
-        portal(classTools);
-        LinearLayout manage = group(t("Preferences", "偏好設定"));
-        a.menu(
-                manage,
-                "Settings",
-                t("Settings", "設定"),
-                t("Name, planner backups and calendar", "姓名、計畫備份及行事曆"),
-                () -> a.go(SETTINGS));
-        language(manage);
-        a.menu(manage, "CircleHelp", t("Help and support", "使用說明與支援"), this::help);
-    }
-
-    void settings() {
-        a.pageTitle(t("Settings", "設定"), null);
-        LinearLayout prefs = a.add(a.main, a.card());
-        identity(prefs);
-        if (!a.demo && !a.connected)
-            a.menu(prefs, "Pencil", t("Edit display name", "編輯顯示名稱"), this::changeName);
-        switchMode(prefs);
-        language(prefs);
+    void profileContent(LinearLayout root) {
+        identity(a.add(root, a.card()));
+        a.space(root, 12);
+        a.navigation.shortcuts(a.add(root, a.card()));
+        a.campus.accountRows(group(root, t("University accounts", "臺大帳號")));
+        LinearLayout prefs = group(root, t("Personalize", "個人化"));
         a.menu(
                 prefs,
                 "PanelsTopLeft",
@@ -169,13 +130,17 @@ final class Sections {
                 a.navigation::edit);
         a.menu(
                 prefs,
-                "PanelsTopLeft",
+                "House",
                 t("Home screen widget", "主畫面小工具"),
                 t("Show the next deadline and a Mail shortcut", "顯示下一個截止時間和信箱捷徑"),
                 () -> NextWidget.pin(a));
-        LinearLayout university = group(t("University accounts", "臺大帳號"));
-        a.campus.accountRows(university);
-        LinearLayout planner = group(t("Calendar", "行事曆"));
+        a.menu(
+                prefs,
+                "University",
+                t("Customize myNTU", "自訂 myNTU"),
+                t("Home shortcut, favorites and website language", "首頁捷徑、常用服務與網站語言"),
+                a.myNtu::configure);
+        LinearLayout planner = group(root, t("Calendar", "行事曆"));
         calendarButton(planner);
         a.menu(
                 planner,
@@ -183,15 +148,8 @@ final class Sections {
                 t("Export calendar", "匯出行事曆"),
                 t("Events and dated tasks only", "僅行程與有截止日期的待辦"),
                 a.files::calendar);
-        LinearLayout backup = group(t("Planner backup", "計畫備份"));
-        if (a.demo)
-            a.menu(
-                    backup,
-                    "User",
-                    t("Use personal planner", "使用個人計畫"),
-                    t("Backups are for your personal data.", "備份僅供個人資料使用。"),
-                    () -> a.workspace(false));
-        else
+        LinearLayout backup = group(root, t("Planner backup", "計畫備份"));
+        if (!a.demo)
             a.menu(
                     backup,
                     "Download",
@@ -212,15 +170,15 @@ final class Sections {
                     t("Download your previous backup, then restore it here.", "下載舊版備份，再回到這裡還原。"),
                     () -> a.startActivity(new Intent(a, PlannerActivity.class)));
         }
-        a.space(a.main, 15);
+        a.space(root, 15);
         a.add(
-                a.main,
+                root,
                 a.note(
                         t(
                                 "Saved on this device. Back up before uninstalling or switching"
                                         + " phones. Times use Asia/Taipei.",
                                 "資料儲存在此裝置，請在解除安裝或更換手機前先備份。時間以台北時區為準。")));
-        LinearLayout about = group(a.getString(R.string.app_name));
+        LinearLayout about = group(root, a.getString(R.string.app_name));
         a.menu(about, "CircleHelp", t("Help and support", "使用說明與支援"), this::help);
         a.menu(about, "FileText", t("Open-source licenses", "開放原始碼授權"), this::licenses);
         if (a.demo)
@@ -241,14 +199,14 @@ final class Sections {
                                         a.prefs.edit().remove("sample").apply();
                                         a.workspace(true);
                                     }));
-        a.space(a.main, 18);
+        a.space(root, 18);
         String info = t("Independent Android app", "非官方 Android 版");
         try {
             info += " · " + a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName;
         } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
             // The independent app notice remains visible if the version is unavailable.
         }
-        a.add(a.main, a.note(info));
+        a.add(root, a.note(info));
     }
 
     void help() {
@@ -283,8 +241,8 @@ final class Sections {
                         t(
                                 "Long-press myNTU on Home to choose a destination, reorder"
                                     + " favorites or change the website language. You can also use"
-                                    + " Settings → myNTU.",
-                                "長按首頁 myNTU 可選擇捷徑目的地、調整常用服務順序及網站語言。也可前往「設定 → myNTU」。")));
+                                    + " Profile → Customize myNTU.",
+                                "長按首頁 myNTU 可選擇捷徑目的地、調整常用服務順序及網站語言。也可前往「個人選單 → 自訂 myNTU」。")));
         a.space(p, 17);
         a.add(p, a.title(t("Getting a calendar file", "取得行事曆檔案"), 17));
         a.space(p, 9);
@@ -302,11 +260,13 @@ final class Sections {
                 p,
                 a.note(
                         t(
-                                "Open a COOL task to submit work or check your files. Download"
-                                    + " materials from Course content. Use Mail to read and reply."
-                                    + " Clear sign-ins in Settings removes the COOL workspace and"
-                                    + " signs you out of mail.",
-                                "開啟 COOL 待辦即可繳交作業或查看已交的檔案。可從課程內容下載教材，並在「信箱」閱讀與回覆。「設定」內的「清除登入紀錄」會移除"
+                                "Tap a COOL task to submit or review work. Use the pencil beside it"
+                                        + " for notes and grades. Download materials from Course"
+                                        + " content. Use Mail to read and reply. Clear sign-ins in"
+                                        + " Profile removes the COOL workspace and signs you out of"
+                                        + " mail.",
+                                "點選 COOL"
+                                    + " 待辦即可繳交或查看作業。點旁邊的鉛筆可查看筆記與成績。可從課程內容下載教材，並在「信箱」閱讀與回覆。「個人選單」內的「清除登入紀錄」會移除"
                                     + " COOL 空間並登出信箱。")));
         a.space(p, 20);
         LinearLayout links = a.add(p, a.card());
@@ -694,7 +654,7 @@ final class Sections {
                                     a.course(str(o, "id"));
                                     break;
                                 case TASKS:
-                                    a.edit.taskDetail(o);
+                                    a.edit.openTask(o);
                                     break;
                                 case EVENTS:
                                     a.edit.eventDetail(o, null);

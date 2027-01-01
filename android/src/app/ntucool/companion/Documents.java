@@ -325,9 +325,9 @@ final class Documents {
                                         "還原會取代此裝置上個人計畫的課程、待辦、行程與成績。")
                                 : t(
                                         "Add to your personal planner. Matching entries will be"
-                                                + " updated. Your completion status and notes stay"
-                                                + " intact.",
-                                        "加入個人計畫，更新相同項目，保留完成狀態與私人筆記。")));
+                                                + " updated. Personal dates, completion status and"
+                                                + " notes stay intact.",
+                                        "加入個人計畫，更新相同項目，保留自訂期限、完成狀態與私人筆記。")));
         a.space(p, 14);
         String[] names = {
             t("Courses", "課程"), t("Tasks", "待辦"), t("Events", "行程"), t("Grades", "成績")

@@ -23,7 +23,16 @@ public class NavLayoutTest {
                 new NavLayout(
                         "x,x,grades,grades,settings,myntu,course,mail,calendar,more",
                         "nonexistent");
-        ok(n.order().equals("grades,settings,myntu,mail,calendar") && n.start().equals("grades"));
+        ok(n.order().equals("grades,profile,myntu,mail,calendar") && n.start().equals("grades"));
+        for (String legacy : new String[] {"more", "settings"}) {
+            n = new NavLayout("calendar,settings,more,mail,profile,tasks,home", legacy);
+            ok(n.order().equals("calendar,profile,mail,tasks,home"));
+            ok(n.start().equals("profile"));
+            ok(!NavLayout.PAGES.contains(legacy));
+            n = new NavLayout(legacy, legacy);
+            ok(n.start().equals("profile") && n.items.size() == 1);
+        }
+        ok(NavLayout.canonical("course").equals("course"));
         for (String id : NavLayout.PAGES) {
             n = new NavLayout(id, id);
             n.toggle(id);
@@ -34,6 +43,6 @@ public class NavLayoutTest {
         }
         System.out.println(
                 "PASS  bottom bar visibility, reordering, restart, hidden start fallback and all"
-                    + " launch destinations");
+                        + " launch destinations");
     }
 }

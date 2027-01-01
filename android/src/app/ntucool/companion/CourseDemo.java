@@ -1,5 +1,6 @@
 package app.ntucool.companion;
 
+import android.content.Intent;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
@@ -12,7 +13,11 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.util.Arrays;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /** Local examples for the opt-in demo planner. Never construct a network client in this mode. */
 final class CourseDemo implements Homework.Writer {
@@ -22,6 +27,33 @@ final class CourseDemo implements Homework.Writer {
     private JSONObject last;
     private final boolean firstPractice;
     private final byte[][] examples = new byte[2][];
+    private String taskId = "", taskTitle = "", instructions = "", due = "";
+
+    // Only the seven assignments in mobile/demo.json have simulated submissions.
+    // A new local to-do, even in Demo, always opens its planner notes.
+    static boolean bundled(String id) {
+        return Arrays.asList("hw3", "ps4", "case", "proto", "lab", "hw2", "ps3").contains(id);
+    }
+
+    void task(Intent request) {
+        taskId = request.getStringExtra("demoTask");
+        taskTitle = request.getStringExtra("demoTitle");
+        instructions = request.getStringExtra("demoBody");
+        due = request.getStringExtra("demoDue");
+    }
+
+    boolean zip() {
+        return "hw3".equals(taskId);
+    }
+
+    String filename(boolean revised) {
+        if (!taskId.isEmpty()) return WorkFile.safeName(taskTitle + (zip() ? ".zip" : ".pdf"));
+        return revised ? t("Proposal.pdf", "專題提案.pdf") : t("Proposal draft.pdf", "提案初稿.pdf");
+    }
+
+    private boolean firstAttempt() {
+        return firstPractice && !"hw2".equals(taskId) && !"ps3".equals(taskId);
+    }
 
     void write(CourseActivity a, String id, OutputStream out) throws IOException {
         if ("53".equals(id)) {
@@ -33,7 +65,7 @@ final class CourseDemo implements Homework.Writer {
             return;
         }
         if (!"52".equals(id)) {
-            out.write(proposal(!"70".equals(id)));
+            out.write(work(!"70".equals(id)));
             return;
         }
         try (java.io.InputStream clip = a.getAssets().open("grade-example.mp4")) {
@@ -58,7 +90,7 @@ final class CourseDemo implements Homework.Writer {
                 number,
                 "submitted_at",
                 java.time.Instant.now()
-                        .minusSeconds(number == 1 && !firstPractice ? 3600 : 0)
+                        .minusSeconds(number == 1 && !firstAttempt() ? 3600 : 0)
                         .toString(),
                 "workflow_state",
                 "submitted",
@@ -255,23 +287,36 @@ final class CourseDemo implements Homework.Writer {
                         "course_id",
                         1,
                         "name",
-                        t("Project proposal", "專題提案"),
+                        taskId.isEmpty() ? t("Project proposal", "專題提案") : taskTitle,
+                        "due_at",
+                        due.isEmpty()
+                                ? null
+                                : LocalDateTime.parse(due)
+                                        .atZone(Board.TAIPEI)
+                                        .toInstant()
+                                        .toString(),
                         "allowed_attempts",
                         3,
                         "allowed_extensions",
-                        new JSONArray().put("pdf"),
+                        new JSONArray().put(zip() ? "zip" : "pdf"),
                         "description",
-                        t("Include your research question and one example.", "請附上研究問題和一個例子。"),
+                        taskId.isEmpty()
+                                ? t(
+                                        "Include your research question and one example.",
+                                        "請附上研究問題和一個例子。")
+                                : org.jsoup.nodes.Entities.escape(instructions),
                         "attachments",
-                        list(checklist()),
+                        taskId.isEmpty() ? list(checklist()) : new JSONArray(),
                         "submission_types",
-                        new JSONArray()
-                                .put("online_upload")
-                                .put("online_text_entry")
-                                .put("online_url"));
+                        zip() || "ps4".equals(taskId)
+                                ? new JSONArray().put("online_upload")
+                                : new JSONArray()
+                                        .put("online_upload")
+                                        .put("online_text_entry")
+                                        .put("online_url"));
             case "courses/1/assignments/71/submissions/self":
                 if (last == null) {
-                    if (firstPractice) {
+                    if (firstAttempt()) {
                         return row(
                                 "id",
                                 42,
@@ -289,9 +334,9 @@ final class CourseDemo implements Homework.Writer {
                                     "id",
                                     70,
                                     "display_name",
-                                    t("Proposal draft.pdf", "提案初稿.pdf"),
+                                    filename(false),
                                     "size",
-                                    proposal(false).length,
+                                    work(false).length,
                                     "content-type",
                                     "application/pdf");
                     last = sampleReceipt(1, "online_upload").put("attachments", list(initial));
@@ -414,10 +459,20 @@ final class CourseDemo implements Homework.Writer {
     }
 
     // Keep the two example documents byte-for-byte stable when reopened or saved.
-    synchronized byte[] proposal(boolean revised) throws IOException {
+    synchronized byte[] work(boolean revised) throws IOException {
         int index = revised ? 1 : 0;
         if (examples[index] != null) return examples[index];
         ByteArrayOutputStream out = new ByteArrayOutputStream();
+        if (zip()) {
+            try (ZipOutputStream archive = new ZipOutputStream(out)) {
+                archive.putNextEntry(new ZipEntry("README.txt"));
+                archive.write(
+                        (taskTitle + "\n" + t("Offline practice file", "離線練習檔案"))
+                                .getBytes(StandardCharsets.UTF_8));
+                archive.closeEntry();
+            }
+            return examples[index] = out.toByteArray();
+        }
         PdfDocument doc = new PdfDocument();
         try {
             PdfDocument.Page page =
@@ -438,7 +493,9 @@ final class CourseDemo implements Homework.Writer {
                     pen);
             pen.setTextSize(24);
             pen.setColor(Design.INK);
-            canvas.drawText(t("Campus routes", "校園路線規劃"), 20, 81, pen);
+            String headingText = taskId.isEmpty() ? t("Campus routes", "校園路線規劃") : taskTitle;
+            pen.setTextSize(Math.min(24f, 24f * 340f / Math.max(1f, pen.measureText(headingText))));
+            canvas.drawText(headingText, 20, 81, pen);
             String[] lines = {
                 t("Research question", "研究問題"),
                 t("Which routes between classrooms", "從一間教室到另一間教室，"),
@@ -448,6 +505,13 @@ final class CourseDemo implements Homework.Writer {
                 t("East path    /    14 steps", "東側路線    /    14 階"),
                 t("West path    /    Step-free", "西側路線    /    無階梯")
             };
+            if (!taskId.isEmpty())
+                lines =
+                        new String[] {
+                            t("Offline practice file", "離線練習檔案"),
+                            t("You can preview or save this file.", "可預覽或儲存此檔案。"),
+                            t("Nothing was sent to NTU.", "未傳送任何資料至臺大。")
+                        };
             pen.setTextSize(16);
             for (int i = 0; i < (revised ? lines.length : 3); i++) {
                 boolean heading = i == 0 || i == 3;

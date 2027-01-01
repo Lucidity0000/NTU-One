@@ -311,8 +311,14 @@ final class CoolRecords {
         if (a.has("description") || !rec.row.has("body"))
             rec.field("body", plain(a, "description"));
         String due = time(a, "due_at");
-        if (!due.isEmpty() || !rec.row.has("due") || (a.has("due_at") && a.isNull("due_at")))
-            rec.field("due", due);
+        if (!due.isEmpty() || !rec.row.has("due") || (a.has("due_at") && a.isNull("due_at"))) {
+            // A personal deadline does not freeze the official one. Keep the latest COOL
+            // value for comparison and reset, including for edits made on older versions.
+            if (rec.row.has("sourceDue") || !rec.canRefresh("due", due)) {
+                put(rec.row, "sourceDue", due.equals(str(rec.row, "due")) ? null : due);
+                put(rec.baseline, "due", fingerprint(due));
+            } else rec.field("due", due);
+        }
         JSONObject s = a.optJSONObject("submission");
         String status = str(s, "workflow_state");
         boolean submitted =

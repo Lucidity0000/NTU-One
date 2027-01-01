@@ -58,6 +58,7 @@ final class Editors {
     private CheckBox check(LinearLayout p, String label, boolean initial) {
         CheckBox c = new CheckBox(a);
         c.setText("  " + label);
+        c.setContentDescription(label);
         c.setTextSize(14);
         c.setTextColor(INK);
         c.setTypeface(a.font(550));
@@ -70,6 +71,7 @@ final class Editors {
     private void store(String group, JSONObject o) {
         if (str(o, "source").isEmpty() && !a.demo) put(o, "source", "local");
         a.board.add(group, o);
+        if (TASKS.equals(group)) followDate(str(o, "due"));
         a.changed();
         a.toast(t("Saved", "已儲存"));
     }
@@ -381,19 +383,7 @@ final class Editors {
                         false,
                         500);
         Subject who = new Subject(p, course, true);
-        String due = str(old, "due");
-        LinearLayout dates = a.add(p, a.column());
-        Moment deadline =
-                new Moment(
-                        dates,
-                        t("Due in Taipei time", "截止日期與時間（台北）"),
-                        due.isEmpty() ? date + "T23:59" : due,
-                        true);
-        CheckBox none = check(p, t("No due date", "無截止日期"), !fresh && due.isEmpty());
-        dates.setVisibility(none.isChecked() ? View.GONE : View.VISIBLE);
-        none.setOnCheckedChangeListener(
-                (x, v) -> dates.setVisibility(v ? View.GONE : View.VISIBLE));
-        a.space(p, 6);
+        Deadline deadline = new Deadline(p, old, date, fresh);
         EditText body =
                 a.field(
                         p,
@@ -413,17 +403,126 @@ final class Editors {
                     write(o, "title", title);
                     write(o, "body", body);
                     put(o, "courseId", who.id);
-                    put(o, "due", none.isChecked() ? "" : deadline.stamp());
                     if (fresh) {
+                        put(o, "due", deadline.value());
                         put(o, "done", false);
                         if (!suggestedUrl.isEmpty()) put(o, "url", suggestedUrl);
-                    }
+                    } else planDue(o, deadline.value());
                     if (TASKS.equals(a.page) && fresh) {
                         a.filter = "open";
                         a.courseFilter = "";
                     }
                     store(TASKS, o);
                 });
+    }
+
+    private boolean schoolDate(JSONObject task) {
+        return task.has("coolSync") || CourseActivity.linked(a, task);
+    }
+
+    String originalDate(JSONObject task) {
+        return (schoolDate(task)
+                        ? t("COOL deadline · ", "COOL 期限 · ")
+                        : t("Original date · ", "原始日期 · "))
+                + a.due(originalDue(task));
+    }
+
+    private final class Deadline {
+        final Moment date;
+        final CheckBox none;
+
+        Deadline(LinearLayout p, JSONObject task, LocalDate today, boolean suggest) {
+            String due = str(task, "due");
+            if (task != null
+                    && (schoolDate(task)
+                            || !due.isEmpty()
+                            || task.has("sourceDue")
+                            || task.has("url"))) {
+                String warning =
+                        originalDate(task)
+                                + "\n"
+                                + (schoolDate(task)
+                                        ? t(
+                                                "Changes only affect your planner. COOL still uses"
+                                                        + " the official deadline.",
+                                                "變更只會套用於個人計畫，實際繳交仍以 COOL 公告的期限為準。")
+                                        : t(
+                                                "A changed date is marked as personal. You can"
+                                                        + " restore the original.",
+                                                "變更日期後會標示為自訂，可隨時還原。"));
+                a.add(
+                        p,
+                        a.round(
+                                a.pad(a.text(warning, 13, 600, 0xff873f03), 13, 11),
+                                0xfffff1df,
+                                12,
+                                0));
+                a.space(p, 14);
+            }
+            LinearLayout dates = a.add(p, a.column());
+            date =
+                    new Moment(
+                            dates,
+                            task == null
+                                    ? t("Due in Taipei time", "截止日期與時間（台北）")
+                                    : t("Planner deadline · Taipei", "計畫截止時間 · 台北"),
+                            due.isEmpty() ? today + "T23:59" : due,
+                            true);
+            none = check(p, t("No due date", "無截止日期"), !suggest && due.isEmpty());
+            dates.setVisibility(none.isChecked() ? View.GONE : View.VISIBLE);
+            none.setOnCheckedChangeListener(
+                    (x, v) -> dates.setVisibility(v ? View.GONE : View.VISIBLE));
+            a.space(p, 6);
+        }
+
+        String value() {
+            return none.isChecked() ? "" : date.stamp();
+        }
+    }
+
+    void deadline(JSONObject task) {
+        LinearLayout p =
+                a.sheet(
+                        str(task, "due").isEmpty()
+                                ? t("Set due date", "設定截止日期")
+                                : t("Change due date", "變更截止日期"));
+        a.add(p, a.title(a.label(task), 17));
+        a.space(p, 14);
+        Deadline deadline = new Deadline(p, task, a.today(), true);
+        a.add(
+                p,
+                a.button(
+                        t("Save planner date", "儲存計畫日期"),
+                        true,
+                        () -> saveDeadline(task, deadline.value())));
+        if (task.has("sourceDue")) {
+            a.space(p, 6);
+            a.add(
+                    p,
+                    a.linkButton(
+                            t("Restore original date", "還原原始日期"),
+                            () -> saveDeadline(task, originalDue(task))));
+        }
+    }
+
+    // Keep the changed task in view when a date edit moves it to another day or month.
+    private void followDate(String date) {
+        if (CALENDAR.equals(a.page) && !date.isEmpty()) a.selected = LocalDate.parse(day(date));
+    }
+
+    private void saveDeadline(JSONObject task, String date) {
+        if (a.board.find(TASKS, str(task, "id")) != task) {
+            a.closeSheet();
+            a.toast(t("Task updated. Open it again.", "待辦已更新，請重新開啟。"));
+            return;
+        }
+        planDue(task, date);
+        followDate(date);
+        a.changed();
+        a.toast(
+                task.has("sourceDue")
+                        ? t("Personal date saved", "已儲存自訂日期")
+                        : t("Planner date saved", "已儲存計畫日期"));
     }
 
     private void metadata(LinearLayout p, JSONObject o, String when) {
@@ -463,11 +562,20 @@ final class Editors {
         a.space(p, 19);
     }
 
+    void openTask(JSONObject task) {
+        Intent assignment = CourseActivity.assignment(a, task);
+        if (assignment != null) a.campus.course(assignment);
+        else taskDetail(task);
+    }
+
     void taskDetail(JSONObject o) {
         LinearLayout p = a.sheet(a.label(o));
-        Intent submission = CourseActivity.assignment(a, o);
-        LinearLayout actions = a.add(p, a.column());
-        metadata(p, o, a.due(str(o, "due")));
+        metadata(
+                p,
+                o,
+                o.has("sourceDue")
+                        ? t("Personal · ", "自訂 · ") + a.due(str(o, "due")) + "\n" + originalDate(o)
+                        : a.due(str(o, "due")));
         LinearLayout scorePanel = a.add(p, a.column());
         EditText memo =
                 a.field(
@@ -478,23 +586,6 @@ final class Editors {
                         true,
                         12000);
         Runnable save = () -> put(o, "memo", value(memo));
-        if (submission != null) {
-            a.add(
-                    actions,
-                    a.button(
-                            a.demo
-                                    ? t("Practice with a sample proposal", "練習繳交範例提案")
-                                    : t("Submit or review work", "繳交或查看作業"),
-                            true,
-                            () -> {
-                                if (!str(o, "memo").equals(value(memo))) {
-                                    save.run();
-                                    a.save();
-                                }
-                                a.campus.course(submission);
-                            }));
-            a.space(actions, 14);
-        }
         a.grades.task(
                 scorePanel,
                 o,
@@ -520,7 +611,7 @@ final class Editors {
                 p,
                 a.button(
                         done ? t("Mark incomplete", "標記為未完成") : t("Mark complete", "標記完成"),
-                        submission == null,
+                        true,
                         () -> {
                             save.run();
                             put(o, "done", !done);
@@ -541,7 +632,7 @@ final class Editors {
                 a.note(
                         t(
                                 "Marking a task complete only updates this planner. It does not"
-                                    + " submit your work.",
+                                        + " submit your work.",
                                 "標記完成只會更新個人計畫，並不會繳交作業。")));
     }
 
@@ -706,7 +797,7 @@ final class Editors {
                     a.note(
                             t(
                                     "Leave Score blank for a future item. Enter 0 for an actual"
-                                        + " zero.",
+                                            + " zero.",
                                     "尚未評分請留白。若實際得分為零，請輸入 0。")));
             a.space(p, 12);
         }

@@ -2,7 +2,6 @@ package app.ntucool.companion;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.Instrumentation;
 import android.content.ClipData;
 import android.content.ContentProvider;
 import android.content.ContentValues;
@@ -14,25 +13,17 @@ import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
-import android.os.SystemClock;
 import android.provider.OpenableColumns;
-import android.view.View;
-import android.view.ViewGroup;
 import android.widget.EditText;
-import android.widget.TextView;
 
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.Callable;
-import java.util.concurrent.FutureTask;
 
 /** Permissionless demo. The document picker is intercepted and never touches user storage. */
-public final class HomeworkUiTest extends Instrumentation {
-    private CourseActivity a;
-    private String stage;
+public final class HomeworkUiTest extends NativeUiTest<CourseActivity> {
     private static final Uri DOCUMENT = Uri.parse("content://app.ntucool.testdocs/1");
 
     private static final Uri SECOND = Uri.parse("content://app.ntucool.testdocs/2");
@@ -81,66 +72,6 @@ public final class HomeworkUiTest extends Instrumentation {
         public Uri insert(Uri u, ContentValues v) {
             return null;
         }
-    }
-
-    private static void require(boolean value) {
-        if (!value) throw new AssertionError();
-    }
-
-    private <T> T ui(Callable<T> fn) throws Exception {
-        FutureTask<T> task = new FutureTask<>(fn);
-        runOnMainSync(task);
-        return task.get();
-    }
-
-    private void stage(String name) {
-        stage = name;
-        Bundle update = new Bundle();
-        update.putString("stage", name);
-        sendStatus(1, update);
-    }
-
-    private void await(Callable<Boolean> check) throws Exception {
-        long stop = SystemClock.uptimeMillis() + 40000;
-        while (!ui(check)) {
-            if (SystemClock.uptimeMillis() >= stop)
-                throw new AssertionError("Timed out at " + stage);
-            SystemClock.sleep(80);
-        }
-        waitForIdleSync();
-    }
-
-    private View find(View root, String label) {
-        if (root == null || root.getVisibility() != View.VISIBLE) return null;
-        if (label == null && root instanceof EditText) return root;
-        if (label != null
-                && (label.contentEquals(String.valueOf(root.getContentDescription()))
-                        || root instanceof TextView
-                                && label.contentEquals(((TextView) root).getText()))) return root;
-        if (root instanceof ViewGroup) {
-            ViewGroup children = (ViewGroup) root;
-            for (int i = 0; i < children.getChildCount(); i++) {
-                View v = find(children.getChildAt(i), label);
-                if (v != null) return v;
-            }
-        }
-        return null;
-    }
-
-    private View find(String label) {
-        return find(a.dialog == null ? a.shell : a.dialog.getWindow().getDecorView(), label);
-    }
-
-    private void click(String label) throws Exception {
-        stage(label);
-        await(() -> find(label) != null && find(label).hasWindowFocus());
-        ui(
-                () -> {
-                    View v = find(label);
-                    while (!v.isClickable()) v = (View) v.getParent();
-                    require(v.performClick());
-                    return null;
-                });
     }
 
     private void launch(boolean zh, String tab) {
@@ -272,12 +203,6 @@ public final class HomeworkUiTest extends Instrumentation {
                     a.finish();
                     return null;
                 });
-    }
-
-    @Override
-    public void onCreate(Bundle args) {
-        super.onCreate(args);
-        start();
     }
 
     @Override

@@ -45,10 +45,10 @@ final class Navigation {
                 return a.t("Grades", "成績");
             case MYNTU:
                 return "myNTU";
-            case SETTINGS:
-                return a.t("Settings", "設定");
+            case PROFILE:
+                return a.t("Profile", "個人選單");
             default:
-                return a.t("More", "更多");
+                return "";
         }
     }
 
@@ -70,10 +70,43 @@ final class Navigation {
                 return "GraduationCap";
             case MYNTU:
                 return "University";
-            case SETTINGS:
-                return "Settings";
+            case PROFILE:
+                return "User";
             default:
                 return "Ellipsis";
+        }
+    }
+
+    // Pages already on the bar stay there. The remaining destinations are one tap away.
+    void shortcuts(LinearLayout list) {
+        int remaining = NavLayout.PAGES.size() - saved.items.size() - (visible(PROFILE) ? 0 : 1);
+        int columns =
+                remaining == 4
+                                || a.width() < 350
+                                || a.getResources().getConfiguration().fontScale > 1.25f
+                        ? 2
+                        : 3;
+        LinearLayout row = null;
+        int count = 0;
+        for (String id : NavLayout.PAGES) {
+            if (PROFILE.equals(id) || visible(id)) continue;
+            if (count % columns == 0) {
+                if (row != null) a.rule(list);
+                row = a.add(list, a.row());
+            }
+            count++;
+            LinearLayout tile = a.fill(row, a.pad(a.column(), 4, 13));
+            tile.setGravity(Gravity.CENTER);
+            a.add(tile, a.icon(icon(id), BLUE), 21, 21);
+            a.space(tile, 6);
+            a.add(tile, a.text(name(id), 13, 660, INK)).setGravity(Gravity.CENTER);
+            a.hit(
+                    tile,
+                    name(id),
+                    () -> {
+                        a.closeSheet();
+                        if (!id.equals(a.page)) a.tab(id);
+                    });
         }
     }
 
@@ -96,9 +129,6 @@ final class Navigation {
     LinearLayout bar() {
         LinearLayout nav = a.pad(a.row(), 4, 0);
         String active = SINGLE.equals(a.page) ? COURSES : a.page;
-        if (!saved.items.contains(active)
-                && (NEWS.equals(active) || GRADES.equals(active) || SETTINGS.equals(active)))
-            active = MORE;
         int n = saved.items.size(), max = (a.width() - 10) / n;
         for (String id : saved.items) {
             boolean selected = id.equals(active);
@@ -140,7 +170,7 @@ final class Navigation {
                 a.note(
                         a.t(
                                 "Tap a page name to make it your starting page. Use the arrows to"
-                                    + " reorder the bar.",
+                                        + " reorder the bar.",
                                 "點選頁面名稱即可設為啟動頁面。使用箭頭變更順序。")));
         a.space(p, 12);
         LinearLayout controls = a.add(p, a.column());
@@ -238,7 +268,7 @@ final class Navigation {
                     a.note(
                             a.t(
                                     "Hide a page above to add another. All pages stay available"
-                                        + " from Profile.",
+                                            + " from Profile.",
                                     "請先移除上方一個頁面再新增。仍可從個人資料開啟所有頁面。")));
             a.space(controls, 8);
         }

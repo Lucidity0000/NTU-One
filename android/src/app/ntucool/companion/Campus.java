@@ -502,12 +502,6 @@ final class Campus {
     void accountRows(LinearLayout list) {
         a.menu(
                 list,
-                "University",
-                "myNTU",
-                t("Home shortcut, favorites and language", "首頁捷徑、常用服務與語言"),
-                a.myNtu::configure);
-        a.menu(
-                list,
                 "LockKeyhole",
                 t("Auto-login", "自動登入"),
                 t("One NTU login for COOL, Mail and myNTU", "共用帳密登入 COOL、信箱和 myNTU"),
@@ -515,14 +509,14 @@ final class Campus {
         a.menu(
                 list,
                 "BookOpen",
-                a.sync.exists()
+                a.sync.active()
                         ? t("COOL account", "COOL 帳號")
-                        : t("Connect NTU COOL", "連結 NTU COOL"),
+                        : a.sync.exists()
+                                ? t("Use COOL planner", "使用 COOL 計畫")
+                                : t("Connect NTU COOL", "連結 NTU COOL"),
                 a.sync.exists() ? a.sync.stamp() : "cool.ntu.edu.tw",
                 a.sync::account);
-        a.menu(list, "Globe", t("NTU COOL website", "NTU COOL 網頁"), () -> open(CampusUrls.COOL));
-        a.menu(list, "Mail", t("NTU Webmail", "臺大信箱"), kind(provider()), () -> a.go(MAIL));
-        a.menu(list, "User", t("Choose a mailbox", "選擇信箱"), this::chooseAccount);
+        a.menu(list, "Mail", t("Choose a mailbox", "選擇信箱"), kind(provider()), this::chooseAccount);
         a.menu(
                 list,
                 "LogOut",
@@ -618,8 +612,8 @@ final class Campus {
                 a.sync.saved.disablePortal();
                 a.toast(
                         t(
-                                "myNTU auto-login paused. Check Auto-login in Settings.",
-                                "已暫停 myNTU 自動登入，請查看「設定 → 自動登入」。"));
+                                "myNTU auto-login paused. Check Auto-login in Profile.",
+                                "已暫停 myNTU 自動登入，請查看「個人選單 → 自動登入」。"));
             }
             if (data != null && data.hasExtra("gradeCourse") && a.sync.active()) {
                 String id = data.getStringExtra("gradeCourse");

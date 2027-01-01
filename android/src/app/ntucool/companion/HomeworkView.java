@@ -478,6 +478,34 @@ final class HomeworkView {
         a.space(body, 14);
     }
 
+    private void deadlines(LinearLayout parent) {
+        String personal = a.getIntent().getStringExtra("plannerDue");
+        if (page.due == null && personal == null) return;
+        a.space(parent, 6);
+        String due =
+                page.due == null
+                        ? t("No deadline listed", "未設定截止日期")
+                        : date(page.due) + t("  ·  Taipei", "  ·  台北時間");
+        a.add(
+                parent,
+                a.note(
+                        (personal == null
+                                        ? t("Due ", "繳交期限 ")
+                                        : t("COOL deadline · ", "COOL 期限 · "))
+                                + due));
+        if (personal != null) {
+            String mine =
+                    personal.isEmpty() ? t("No due date", "無截止日期") : personal.replace('T', ' ');
+            warning(
+                    parent,
+                    t("Personal · ", "自訂 · ")
+                            + mine
+                            + t(
+                                    "\nYour planner date doesn’t change COOL’s deadline.",
+                                    "\n自訂日期不會變更 COOL 的繳交期限。"));
+        }
+    }
+
     private void render(boolean focusDraft) {
         working = null;
         editor = null;
@@ -495,12 +523,7 @@ final class HomeworkView {
                     true);
         if (!notice.isEmpty()) banner(notice, false);
         a.add(body, a.title(page.title, 22));
-        if (page.due != null) {
-            a.space(body, 6);
-            a.add(
-                    body,
-                    a.note(t("Due ", "繳交期限 ") + date(page.due) + t("  ·  Taipei", "  ·  台北時間")));
-        }
+        deadlines(body);
         if (page.lock != null) {
             a.space(body, 4);
             a.add(body, a.note(t("Closes ", "停止收件 ") + date(page.lock)));
@@ -741,7 +764,9 @@ final class HomeworkView {
                                     + "\n";
             String limits =
                     example != null
-                            ? t("Practice with the included PDF.", "使用內建範例 PDF 練習。")
+                            ? example.zip()
+                                    ? t("Practice with the included ZIP.", "使用內建範例 ZIP 練習。")
+                                    : t("Practice with the included PDF.", "使用內建範例 PDF 練習。")
                             : t(
                                     "Up to 10 files, 100 MiB each, 200 MiB total.",
                                     "最多 10 個檔案，每個 100 MiB，總計 200 MiB 以內。");
@@ -775,7 +800,9 @@ final class HomeworkView {
                         box,
                         a.button(
                                 example != null
-                                        ? t("Use sample PDF", "使用範例 PDF")
+                                        ? example.zip()
+                                                ? t("Use sample ZIP", "使用範例 ZIP")
+                                                : t("Use sample PDF", "使用範例 PDF")
                                         : files.isEmpty()
                                                 ? t("Choose files", "選擇檔案")
                                                 : t("Add files", "新增檔案"),
@@ -913,10 +940,7 @@ final class HomeworkView {
                                 + t("", " 次")
                                 + "  ·  "
                                 + attempts()));
-        if (page.due != null)
-            a.add(
-                    panel,
-                    a.note(t("Due ", "繳交期限 ") + date(page.due) + t("  ·  Taipei", "  ·  台北時間")));
+        deadlines(panel);
         if (example != null) a.add(panel, a.note(t("Offline practice only", "僅供離線練習")));
         else a.add(panel, a.note(t("COOL account ID ", "COOL 帳號 ID ") + owner));
         a.space(panel, 14);

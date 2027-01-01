@@ -8,15 +8,17 @@ NTU One is the new name of NTU COOL Companion on Android. Install over the previ
 
 1. Open **NTU-One.apk** on Android 8.0 or later. Choose **Update** if you have an earlier copy from this project. Updating in place keeps your planner. If Android asks, temporarily allow installs from the file manager. Leave Play Protect enabled.
 2. On **Home**, tap **Sign in to NTU COOL → Use one NTU login**. Enter your NTU ID without @ntu.edu.tw and your password. Select **Native Mail**, **Sync Student Webmail folders** and **myNTU**, then tap **Save and sign in**. If you prefer to enter your details on NTU’s page for this session, choose **Continue with NTU ID** instead. For fictional data, tap **Try demo** on an empty planner or **Profile → View demo**.
-3. Tap any **course** for its tasks, news, grades and dates. Tap a task for its description, notes and completion status. Pull down on a connected screen to refresh, or use the circular arrow on Home. Choose **Course info**, **Content** or **Discussions** for class materials and conversations. The arrow on the course cover opens the official class page inside the app.
+3. Tap any **course** for its tasks, news, grades and dates. Tap a synced assignment to open the submission and files directly. Tap its pencil for notes and grades. Pull down on a connected screen to refresh, or use the circular arrow on Home. Choose **Course info**, **Content** or **Discussions** for class materials and conversations. The arrow on the course cover opens the official class page inside the app.
 4. Open **Mail** to connect your inbox using the shared login. For another mailbox, select its type and sign in separately. Tap **Inbox ▾** for folders and **Sync all** for a fresh server list. Open a message and tap a filename to preview it or **Save a copy**. Use **Save to Drafts** in the composer to keep your message.
-5. Long-press the launcher icon for **Mail**, **Tasks**, **Calendar** or **myNTU**. To show the next task on your home screen, choose **Profile → Settings → Home screen widget**, or use the Android widget picker. Anyone who can see that home screen can see the task title and deadline. The widget shows the current planner, with demo items labeled.
+5. Long-press the launcher icon for **Mail**, **Tasks**, **Calendar** or **myNTU**. To show the next task on your home screen, choose **Profile → Home screen widget**, or use the Android widget picker. Anyone who can see that home screen can see the task title and deadline. The widget shows the current planner, with demo items labeled.
 
 This independent app requests Internet access only. The planner, dashboard, course details, calendar, inbox, composer, myNTU directory and academic record views use native Android controls. The app uses Android System WebView for university authentication, other myNTU websites, server Webmail and Exchange. A background renderer can also read interactive academic records. Keep WebView updated. NTU controls authentication, extra verification, session duration and access to course data. No external browser is launched for sign-in.
 
 ## Choose your starting page
 
-Long-press any bottom tab or open **Profile → Settings → Bottom bar & start page**. Tap a page name to select the starting page, use the arrows to reorder and tap × to make room for another page. Keep one to five of Home, Courses, Tasks, Calendar, Mail, Grades, News, myNTU, More or Settings. Save to apply. The NTU logo returns to the starting page. Long-press the logo or open **Profile → All pages** for hidden pages. Launcher shortcuts and the widget can open another page directly.
+Tap the avatar in the top right to open **Profile** over your current page. The shortcuts under your name show pages missing from the bottom bar. Account controls, language, calendar tools and backups are in this menu. If you previously pinned More or Settings, the app keeps one Profile shortcut in the first of those positions and preserves your starting page.
+
+Long-press any bottom tab or choose **Profile → Bottom bar & start page**. Tap a page name to set the starting page, use the arrows to reorder, then tap × to make room. Keep one to five of Home, Courses, Tasks, Calendar, Mail, Grades, News, myNTU or Profile. Save to apply. Tap the NTU logo to return to the starting page or long-press it to see all pages. Launcher shortcuts and the widget can open another page directly.
 
 ## Home and myNTU
 
@@ -25,14 +27,14 @@ Tap the date on Home to open the calendar. The line below the date counts today'
 - **Home → myNTU → Course catalog** opens NTU Course Neo at https://course.ntu.edu.tw/. Existing Course catalog shortcuts now point there. Choose **Classic catalog** for the earlier nol.ntu.edu.tw site. A second classic server is available as **Course catalog 2** in the directory.
 - **Add or remove services** searches 229 items by name, category or site. English and Traditional Chinese searches work in either language. Check the items you want. The **Added** filter shows your list. Removing a shortcut clears its star and resets Home to the list if needed. Removing every item is allowed. These choices only affect this app.
 - **Customize** lets you pin services with the stars and reorder favorites with the arrows. Set **Home shortcut opens** to the list, portal or a specific service. Long-press the myNTU button on Home to customize it when the shortcut opens a service directly.
-- **Profile → Settings → myNTU** lets you show or hide the Home button, choose the website language and reset preferences. Changes save immediately on this device. **Profile → myNTU** always opens the list.
+- **Profile → Customize myNTU** lets you show or hide the Home button, choose the website language and reset preferences. Changes save immediately on this device. Open the directory from **myNTU** on the bottom bar or in the shortcuts under your name.
 - The bundled directory includes the ten public categories from myNTU, highlights, a contact shortcut and the portal itself. The published site may change, show additional account-specific links or restrict access by role. Some older sites might not support HTTPS. Each directory website is limited to its listed host and supported NTU sign-in pages. External redirects, downloads and uploads within myNTU can be unavailable.
 
 ## University grades and ePortfolio
 
-Select **myNTU → Grades & rank** or **myNTU → ePortfolio**. Each opens directly in its own Android screen. The app can reuse your myNTU session and your saved myNTU login. If prompted, choose **Use one NTU login** or **Continue to NTU sign-in**. The university sign-in form can appear for authentication. The report itself stays in Android controls.
+Select **myNTU → Grades & rank** or **myNTU → ePortfolio**. Each opens directly in its own Android screen. The app can reuse your myNTU session and your saved myNTU login. If prompted, choose **Use one NTU login** or **Continue to NTU sign-in**. The report stays in Android controls.
 
-- With **Profile → Settings → Auto-login → myNTU** on, the app waits for NTU’s official form to become visible and focused. It recognizes the mobile iNTU form used by Grades & rank as well as the desktop form. The saved login is used once. Typing or touching the sign-in screen cancels automatic entry. NTU may still request verification.
+- With **Profile → Auto-login → myNTU** enabled, Android shows progress while NTU checks the current session. For a new session the app waits for a verified, focused iNTU form before trying the saved login once. If more verification is needed, choose **Continue to NTU sign-in** to show the official form or **Cancel** to return. Opening a web-only service still displays that service after sign-in.
 - **Grades & rank** shows recognized semester records, course grades, credits, GPA and rank as published. **Terms and reports** appears when the page offers supported filters or report links. Blank and pending grades are marked **Unavailable**. A recorded zero still counts. When your connected planner has courses missing from the current NTU report, they appear separately for checking local estimates. Name and code matching can miss a renamed class or a different semester. Estimates never replace official grades.
 - **ePortfolio** displays supported profile, learning, credit and activity records. Use **Portfolio sections** to follow links offered by the site.
 - Tap a row for details. Use the refresh arrow to reload the overview. If no supported report is available, the app shows a native status and retry screen. This read-only view holds records in memory during the visit and excludes them from planner backups.
@@ -40,7 +42,7 @@ Select **myNTU → Grades & rank** or **myNTU → ePortfolio**. Each opens direc
 
 ## Grades by course
 
-1. Choose **Home → Grades** or **Profile → More tools → Grades**. Select a course to see its individual results. You can also open a course and tap **Grades**.
+1. Choose **Home → Grades** or **Profile → Grades**. Select a course to see its individual results. You can also open a course and tap **Grades**.
 2. **Recorded points** divides the sum of recorded scores by the sum of their possible points for that course. Only numeric grades with positive possible points count. Scores marked as excluded stay visible. Ungraded work contributes nothing to either sum. Lowest and highest refer to the percentages on individual included items.
 3. The app shows **Current grade on COOL** separately when released by NTU. This can differ from your recorded points because of course weights, dropped scores and local edits. Check the official page for the grade used by your instructor.
 4. Tap an assignment score for its published class mean, median, quartiles and range when available. The chart marks your score in blue. A course can hide some or all statistics. Only aggregate values and your own grades are requested. Local edits do not change COOL. To see sample figures, choose **Try demo** on an empty planner and open **Grades → Data Structures → HW 2**.
@@ -60,7 +62,7 @@ The app checks your assignments, categories, submissions and the course’s Grad
 
 ## One NTU login
 
-**Profile → Settings → Auto-login** manages the login on this phone. Use only a private phone. Anyone who can unlock it could access the enabled services.
+**Profile → Auto-login** manages the login on this phone. Use only a private phone. Anyone who can unlock it could access the enabled services.
 
 - **Updating from an earlier build?** To include server folders, enable **Student Webmail folders** for your shared student login. The update preserves your earlier sign-in choices. If myNTU is already enabled, the catalogs and supported services use that same login. No new password setup is needed.
 - **Already saved a COOL login in 1.6.0?** Choose **Use for all three** to reuse it without entering your password. If you have a separate Mail login, confirm its replacement only if you want to switch. Replacement clears the inbox view and any unsaved edits. Saved folders stay with the original account.
@@ -72,6 +74,12 @@ The app checks your assignments, categories, submissions and the course’s Grad
 - **Extra verification** is controlled by NTU. If it requests a code, changes its sign-in page or rejects the password, follow the prompt in the app. The app stops automatic entry when you interact with the sign-in page or leave it. A rejected login can turn off that service to avoid repeated attempts.
 - **Turn off a service** using its switch. Turning off the last one or choosing **Forget NTU login** removes the encrypted login and keeps saved courses. Existing web sessions can remain active. To change the password, forget the login, then set it up again.
 
+## Organize courses and tasks
+
+- In **Courses**, hold a card and drag it to a new position. Hold near the top or bottom to scroll. Dropping a card leaves its star unchanged. Home still puts favorites first. **Reset order** restores the default layout. Screen reader actions can move a course earlier or later.
+- In **Tasks**, tap **Earliest first** or **Latest first** beside the course filter to reverse the due-time order. **Past** includes every elapsed deadline, including completed work. **Overdue** shows only unfinished tasks with elapsed deadlines. Past, Overdue and Done start latest first. The other filters start earliest first. Each remembers its own direction. Undated tasks stay last.
+- In **Tasks** or Calendar’s daily list, tap the **calendar icon** beside a task to assign, change or clear its planner deadline in Taipei time. A personal date appears in amber alongside the original date. It controls task sorting, the calendar and the widget. When you reschedule a task from Calendar, the agenda follows it to its new day. Clearing its date keeps it in Tasks. The COOL deadline and closing time still govern submissions. **Restore original date** goes back to the latest known deadline, including no date if none was set.
+
 ## Your connected courses
 
 - Connecting COOL using either sign-in option authorizes a read-only request to NTU COOL from this device. A verified session is required. If the server permits it, the app reads your display name and account ID, active and recent completed student courses, assignments, numeric scores, announcements and calendar entries. The data stays in a separate offline workspace. Use **Profile → Use personal planner** to switch back and **Return to NTU COOL** to reopen the saved courses.
@@ -82,15 +90,17 @@ The app checks your assignments, categories, submissions and the course’s Grad
 
 ### Homework
 
-1. Open a synced assignment in **Tasks → Submit or review work**, or select an assignment under **Course → Content → Modules**. Check the deadline, instructions and any existing submission. Times use Taipei time.
+1. Tap a synced assignment on Home, in Tasks, on the calendar, in a course or in Search. Its deadline, instructions and submission status load immediately. You can also choose an assignment under **Course → Content → Modules**. Times use Taipei time.
 2. Choose an option the instructor accepts. For **Files**, select one or more documents in Android’s picker. Check names, sizes and extensions. The app accepts up to 10 nonempty files with distinct names, at most 100 MiB each and 200 MiB combined. COOL can impose smaller limits. **Text** accepts plain text and **Link** accepts an HTTP or HTTPS address.
 3. Tap **Review submission**. Check the course, assignment, account, attempt and entire selection. Only the selected method is sent. A new attempt does not carry over earlier files. For group assignments, this submission may apply to your whole group.
 4. Tap **Submit to COOL** once. Wait for the receipt with the attempt number and time. The app checks the recorded attempt before marking a task complete. If a connection breaks and the result is uncertain, use **Check submission** and inspect the latest attempt before trying again. The app never automatically resends your work.
 5. Tap a submitted filename to preview it or use its download icon. **Earlier attempts** shows history when COOL returns it. Use **Open assignment in COOL** for quizzes, external tools, required pledges or providers that need their own submission process.
 
+The **pencil** beside a linked task opens planner notes, grades and editing. The checkbox changes planner completion only. Personal tasks still open their planner details.
+
 Choosing files and reviewing the form keep your work on this device. Unsaved drafts are cleared on exit or process loss. Uploads begin only after confirmation. If you cancel or lose connectivity, COOL may retain files that already uploaded. The app uses HTTPS on `cool.ntu.edu.tw` and blocks transfers to other hosts. The planner backup excludes these drafts, files and receipts. Keep your originals until you have checked the receipt.
 
-For offline practice, choose **Try demo**. Open a sample task and select **Practice with a sample proposal**. This opens a separate first attempt for the sample project. For a resubmission, open a sample course and select **Content → Project workshop → Project proposal → Try another attempt → Use sample PDF**. Review the example and choose **Practice submission**. Expand **Earlier attempts** to compare the two PDFs. Practice results last for that visit and never reach NTU.
+For offline practice, choose **Try demo**. Tap **HW 3 – Binary Trees → Use sample ZIP** or **Problem Set 4 → Use sample PDF**, then **Review submission**. For a resubmission, open a sample course and select **Content → Project workshop → Project proposal → Try another attempt → Use sample PDF**. Review the example and choose **Practice submission**. Expand **Earlier attempts** to compare the two PDFs. Practice results last for that visit and never reach NTU.
 
 ### Course materials
 
@@ -119,11 +129,11 @@ The app can preview supported COOL PDFs up to 40 MiB and play direct MP4 or WebM
 - **Drafts** stores messages you explicitly save on this phone. Reopen one and choose **Edit draft**. After the outgoing server accepts a message, the app saves a copy in **Sent** and removes the saved draft in the same operation. If the copy fails, the app warns you. Avoid resending a delivered message.
 - **Junk** and **Trash** hide selected inbox messages on this phone. Restore them from the message screen. A moved inbox message still needs the original on the server to display its contents. You can also move local drafts and sent copies into Trash, then restore or permanently delete those copies.
 - **On this phone** folders are encrypted per account with Android Keystore and excluded from backups. Each account has space for up to 2,000 records and 4 MB. They remain across sign-outs and are available when you reconnect the same mailbox.
-- **NTU server folders** reads the recent page of each recognized Webmail folder, including Inbox, Drafts, Sent, Junk, Trash and custom folders. Use **Sync all** in the folder picker. Student ID users who enable **Student Webmail folders** can refresh automatically with the inbox. The app checks the Webmail account against the connected mailbox. You can keep reading the inbox during an automatic refresh. Manual sync shows progress inside Mail. Tap **Cancel** or use Back to stop it. Opening another message takes priority. If NTU needs a new login, tap **Sign in and retry** to open its sign-in page. The app retries the request after verifying the account. Connection failures and timeouts return you to Mail.
+- **NTU server folders** reads the recent page of each recognized Webmail folder, including Inbox, Drafts, Sent, Junk, Trash and custom folders. Use **Sync all** in the folder picker. Student ID users who enable **Student Webmail folders** can refresh automatically with the inbox. The app checks the Webmail account against the connected mailbox. You can keep reading the inbox during an automatic refresh. Manual sync shows progress inside Mail. Tap **Cancel** or use Back to stop it. Opening another message takes priority. If the session expires, tap **Sign in and retry**. You see native progress while NTU verifies the account. The app retries the same folder, message or attachment once. When manual input is required, choose **Continue to NTU sign-in** to reveal the official form. The mailbox website stays hidden. Connection failures and timeouts return you to Mail.
 - **Read alerts** are on by default for unread server messages. Check **Don’t ask again** and tap **Open** to skip future prompts on this device. **Cancel** leaves your choice unchanged. Turn the warning back on under **Mail → … → Ask before opening unread mail**. This setting only controls the prompt. NTU can still mark a message as read.
 - **Scope of sync** is one-way from Webmail, up to 48 folders and 48 messages per folder on the first page. Results stay in memory during the session. A preview comes from text already visible in the folder or a message you chose to open. Folder sync never opens a message just to fetch its preview. Opening a message may mark it read in Webmail. Use the official in-app view for older items and unrecognized folders or accounts.
 - **Preview from Webmail** appears for recognized attachments on a message you open. Tap a file to recheck the account, folder, message and attachment before downloading it over HTTPS in the Webmail session. The app accepts a single file up to 6 MiB without following redirects. If it cannot verify or preview the file, use **Open original in Webmail**. POP only exposes the Inbox, so the encrypted on-device folders stay separate. The app does not upload drafts, move messages or delete server copies through sync.
-- **Mail → … → Sign out of native mail** disconnects Mail and turns off its saved sign-in. After ten minutes in the background, the in-memory mailbox and unsaved edits expire. **Clear web sign-ins** removes website sessions and disables COOL, myNTU and Student Webmail auto-login. It leaves native Mail and saved courses intact. **Profile → Settings → Clear sign-ins** removes saved logins, deletes all local mail folders, clears website sessions and the connected COOL workspace, including offline edits. Back up those edits first. The personal planner is retained. Use each site’s own logout to end its server-side session.
+- **Mail → … → Sign out of native mail** disconnects Mail and turns off its saved sign-in. After ten minutes in the background, the in-memory mailbox and unsaved edits expire. **Clear web sign-ins** removes website sessions and disables COOL, myNTU and Student Webmail auto-login. It leaves native Mail and saved courses intact. **Profile → Clear sign-ins** removes saved logins, deletes all local mail folders, clears website sessions and the connected COOL workspace, including offline edits. Back up those edits first. The personal planner is retained. Use each site’s own logout to end its server-side session.
 - **University web pages** use Android’s document picker. A supported same-origin attachment download in this web viewer uses your session for that single HTTPS request. Files over 100 MB, redirected downloads, third-party sites and browser-specific flows may be unavailable. No web sign-in data goes into planner backups.
 
 NTU’s account guide is at https://ntumail.cc.ntu.edu.tw/ntumailfaq/ and the Android mail instructions are at https://ntumail.cc.ntu.edu.tw/ntumailfaq/pdf/WMAG1200EP-20220804.pdf
@@ -133,9 +143,9 @@ NTU’s account guide is at https://ntumail.cc.ntu.edu.tw/ntumailfaq/ and the An
 On a new installation the planner starts empty. If you see sample classes, tap the profile picture and choose **Use personal planner**. The personal planner, connected courses and demo use separate storage.
 
 - From an open COOL course or assignment, tap **…** and choose **Save this course** or **Add to tasks**. Review the suggested title and enter any deadline before saving.
-- To import events and deadlines, choose **Import COOL calendar**. If Calendar Feed is available, tap its private .ics link or paste it into **Use a private feed link**. The app previews the data for your approval and does not store the subscription URL. You can also select an .ics file. Reimport to refresh matching events while keeping notes and completion marks.
-- Before uninstalling, clearing app data or switching devices, choose **Profile → Settings → Planner backup → Download backup** in your personal planner. A backup exports the current non-demo workspace, including private notes and grades. It excludes announcements, session credentials and mail. Store it privately. **Restore backup** replaces the personal planner after you review the item counts. It does not reconnect a university account. The Android and web editions have separate storage and can exchange these backups.
-- For upgrades from 1.0, open **Settings → Open the 1.0 planner** if available, download a backup and restore it in the new planner. This optional legacy screen requires WebView.
+- To import events and deadlines, choose **Profile → Import calendar**. A nonrepeating to-do with no start or due date appears in Tasks without a deadline. If Calendar Feed is available, tap its private .ics link or paste it into **Use a private feed link**. The app previews the data for your approval and does not store the subscription URL. You can also select an .ics file. Reimport to refresh matching events while keeping notes and completion marks.
+- Before uninstalling, clearing app data or switching devices, choose **Profile → Planner backup → Download backup** in your personal planner. A backup exports the current non-demo workspace, including private notes and grades. It excludes announcements, session credentials and mail. Store it privately. **Restore backup** replaces the personal planner after you review the item counts. It does not reconnect a university account. The Android and web editions have separate storage and can exchange these backups.
+- For upgrades from 1.0, open **Profile → Open the 1.0 planner** if available, download a backup and restore it in the new planner. This optional legacy screen requires WebView.
 
 ## 安裝與登入
 
@@ -143,17 +153,25 @@ On a new installation the planner starts empty. If you see sample classes, tap t
 
 1. 在 Android 8.0 以上的裝置開啟 **NTU-One.apk**，點選「安裝」或「更新」。請直接更新以保留原有資料。
 2. 在首頁點選「登入 NTU COOL → 使用同一組臺大帳密」，輸入不含 @ntu.edu.tw 的臺大帳號及密碼，勾選「原生信箱」、「同步學號網頁信箱資料夾」和「myNTU」，再點「儲存並登入」。也可以選擇「使用臺大帳號繼續」，直接在校方頁面登入，不在 App 儲存密碼。若校方允許，App 會唯讀載入姓名、帳號識別碼、課程、作業、分數、公告及行事曆。尚未使用真實帳號驗證 App 內的登入流程。
-3. 開啟課程後，點選「待辦、公告、成績、行程」即可切換。下拉或點選首頁的更新圖示重新取得資料。課程封面右上角的箭頭可開啟校方網頁。修改與勾選完成僅保存在本機。同步時不會上傳或繳交作業。校方撤回分數時，未經本機修改的同步成績也會移除。最新資訊請以校方為準。
+3. 開啟課程後，點選「待辦、公告、成績、行程」即可切換。點選已同步的作業可直接繳交或檢視已繳檔案，點選鉛筆可編輯筆記及成績。下拉或點選首頁的更新圖示重新取得資料。課程封面右上角的箭頭可開啟校方網頁。修改與勾選完成僅保存在本機。同步時不會上傳或繳交作業。校方撤回分數時，未經本機修改的同步成績也會移除。最新資訊請以校方為準。
 4. 開啟「信箱」時會以共用帳密連線至原生收件匣。也可選擇其他信箱類型並個別登入。點選「收件匣」切換資料夾。開啟郵件後點選附件即可預覽或儲存副本。Exchange 需另行登入。此為非官方 App，請核對網域，勿向他人提供密碼或驗證碼。
-5. 長按 App 圖示可快速開啟信箱、待辦、行事曆或 myNTU。可在「頭像 → 設定 → 主畫面小工具」加入下一個待辦。主畫面會顯示待辦標題及期限。
+5. 長按 App 圖示可快速開啟信箱、待辦、行事曆或 myNTU。可在「頭像 → 主畫面小工具」加入下一個待辦。主畫面會顯示待辦標題及期限。
 
 ### 自訂啟動頁面
 
-長按任一底部按鈕或開啟「頭像 → 設定 → 底部導覽列與啟動頁面」。點選名稱設定啟動頁面，使用箭頭調整順序，按 × 移除後可加入其他頁面。可保留一至五項。儲存後，點選 NTU 標誌返回啟動頁面，長按標誌或選擇「頭像 → 所有頁面」可前往隱藏的頁面。
+點選右上角頭像即可開啟「個人選單」，直接切換語言、管理帳號、匯入行事曆或備份計畫。姓名下方列出未放在底部導覽列的頁面。若原先釘選「更多」或「設定」，更新後會合併為一個「個人選單」，並保留啟動頁面的選擇。
+
+長按任一底部按鈕或開啟「頭像 → 底部導覽列與啟動頁面」。點選名稱設定啟動頁面，使用箭頭調整順序，按 × 移除後可加入其他頁面。可保留一至五項。儲存後，點選 NTU 標誌返回啟動頁面，長按標誌可查看所有頁面。
+
+### 課程排序與待辦期限
+
+- 在「課程」長按卡片並拖曳即可調整位置，移到畫面上緣或下緣可捲動。拖曳不會變更星號，首頁仍優先顯示最愛。點選「重設順序」可恢復預設排列。螢幕閱讀器也提供往前移和往後移的操作。
+- 在「待辦」點選課程篩選旁的「由早到晚」或「由晚到早」切換截止時間排序。「已截止」包含所有已過截止時間的待辦，「已逾期」僅列出已截止且未完成的待辦。這兩項與「已完成」預設由晚到早，其餘由早到晚。各篩選條件會分別記住排序方式，無截止日期的項目排在最後。
+- 在待辦或行事曆的每日清單中，點選待辦旁的行事曆圖示，即可新增、變更或清除計畫中的截止時間（台北時間）。自訂日期以橘色標示，並列出原始日期。在行事曆調整期限時，畫面會移到新的日期。清除期限後仍可在待辦中找到該項目。待辦排序、行事曆與小工具會採用自訂日期，實際繳交與停止收件時間仍以 COOL 為準。選擇「還原原始日期」即可恢復最近同步的期限，原本無期限的項目會恢復為無截止日期。匯入行事曆時，未指定開始與截止日期的非重複待辦也會保留。
 
 ### 繳交作業與查看紀錄
 
-1. 從「待辦」開啟已同步的作業，點選「繳交或查看作業」，或從「課程內容」的單元開啟作業。先確認作業說明、台北時間的截止期限及既有繳交紀錄。
+1. 從首頁、待辦、行事曆、課程或搜尋結果點選已同步的作業，就能直接查看或繳交。也可以從「課程內容」的單元開啟作業。先確認作業說明、台北時間的截止期限及既有繳交紀錄。
 2. 依教師開放的方式選擇「檔案」、「文字」或「網址」。檔案須符合副檔名限制，不可空白或同名。一次最多 10 個，每個上限 100 MiB，總計上限 200 MiB。校方可能另有限制。網址須使用 HTTP 或 HTTPS。
 3. 點選「檢查繳交內容」，確認課程、作業、帳號、次數與內容。只會送出目前選擇的方式。再次繳交時，請重新附上這一次要交的所有檔案。小組作業可能代表全組繳交。
 4. 點選「確認繳交至 COOL」後，等候校方確認並核對繳交時間及次數。若結果不明，請先點選「查看繳交狀態」核對最新紀錄，避免重複繳交。App 不會自動重送。
@@ -161,7 +179,9 @@ On a new installation the planner starts empty. If you see sample classes, tap t
 
 選取檔案和檢查內容時不會上傳。草稿會在離開或程序結束後清除。確認繳交後才會開始上傳，若中途取消或斷線，校方可能保留已上傳的檔案。App 僅透過 HTTPS 與 cool.ntu.edu.tw 傳輸作業，草稿、檔案及繳交紀錄不會存入計畫備份。請保留原始檔，直到確認繳交成功。
 
-若要離線練習，可從範例待辦選擇「練習繳交範例提案」，或開啟範例課程的「課程內容 → 專題工作坊 → 專題提案 → 再練習一次 → 使用範例 PDF」。檢查內容後點選「模擬繳交」，再展開「歷次繳交紀錄」比較兩份 PDF。練習紀錄僅保留至離開課程，不會傳送至臺大。
+點選作業旁的鉛筆可編輯待辦、查看筆記與成績。勾選完成只會更新個人計畫。個人待辦仍會直接開啟詳細資料。
+
+若要離線練習，可點選「作業 3 – 二元樹 → 使用範例 ZIP」或「習題 4 → 使用範例 PDF」，再點選「檢查繳交內容」。也可以開啟範例課程的「課程內容 → 專題工作坊 → 專題提案 → 再練習一次 → 使用範例 PDF」。檢查內容後點選「模擬繳交」，再展開「歷次繳交紀錄」比較兩份 PDF。練習紀錄僅保留至離開課程，不會傳送至臺大。
 
 ### 課程資訊與教材
 
@@ -177,7 +197,7 @@ On a new installation the planner starts empty. If you see sample classes, tap t
 
 點選首頁的日期可開啟行事曆，下方顯示今日行程與含今天在內七天內到期的待辦數量。點選「myNTU」可開啟校務入口、查詢課程、成績與排名、學生請假、學籍資料、學習歷程、校曆、校園活動或公告。
 
-在「myNTU → 自訂」點選星號加入常用服務，使用箭頭調整順序。可設定首頁捷徑直接開啟服務清單、入口網站或特定服務。長按首頁 myNTU 按鈕，或選擇「頭像 → 設定 → myNTU」，即可隱藏或重新顯示捷徑、設定網站語言或恢復預設。偏好只儲存在本機。部分網站僅提供中文。「頭像 → myNTU」隨時可開啟服務清單。
+在「myNTU → 自訂」點選星號加入常用服務，使用箭頭調整順序。可設定首頁捷徑直接開啟服務清單、入口網站或特定服務。長按首頁 myNTU 按鈕，或選擇「頭像 → 自訂 myNTU」，即可隱藏或重新顯示捷徑、設定網站語言或恢復預設。偏好只儲存在本機。部分網站僅提供中文。可在底部導覽列或個人選單的捷徑開啟 myNTU 服務清單。
 
 「臺大新課程網」預設開啟 course.ntu.edu.tw。舊版可選「原臺大課程網」。在「新增或移除服務」可搜尋 229 個項目，支援中文、英文、類別與網站查詢。勾選的項目會留在清單內。移除項目也會取消其常用標記，如果是首頁捷徑，則會回到服務清單。這些設定只影響本機 App。
 
@@ -189,7 +209,7 @@ On a new installation the planner starts empty. If you see sample classes, tap t
 
 成績尚未公布的科目會標示為無可用成績。已連結的 COOL 課程如未出現在目前的校方報表中，會另外列出，點選即可查看本機試算。課名或代碼變更時可能無法正確比對。
 
-若已開啟「頭像 → 設定 → 自動登入 → myNTU」，App 會等臺大登入表單可見並取得焦點，再使用已儲存的帳密登入一次。支援「成績與名次」導向的 iNTU 行動版表單與桌面版表單。若操作登入頁面，App 會停止自動填寫。校方仍可能要求額外驗證。
+若已開啟「頭像 → 自動登入 → myNTU」，App 會顯示原生登入進度，等臺大登入表單通過確認並取得焦點後，僅使用已儲存的帳密登入一次。需要進一步驗證時，請點選「前往臺大登入」開啟校方登入表單，或點選「取消」返回。僅提供網頁版的服務會在登入後顯示服務網頁。
 
 ### 各課程成績
 
@@ -205,7 +225,7 @@ On a new installation the planner starts empty. If you see sample classes, tap t
 
 請僅在私人手機上使用。能解鎖手機的人也可能存取你開啟的服務。
 
-- 在「頭像 → 設定 → 自動登入」管理三項服務。從 1.6.0 更新後不會自動擴大原有授權。若已儲存 COOL 帳密，選擇「三項服務皆使用此帳密」即可沿用。若另有信箱登入，確認取代時會清除畫面上的收件匣及未儲存的編輯內容，已儲存的資料夾會留在原本的帳號中。
+- 在「頭像 → 自動登入」管理三項服務。從 1.6.0 更新後不會自動擴大原有授權。若已儲存 COOL 帳密，選擇「三項服務皆使用此帳密」即可沿用。若另有信箱登入，確認取代時會清除畫面上的收件匣及未儲存的編輯內容，已儲存的資料夾會留在原本的帳號中。
 - 已連結但未儲存帳密時，請點「使用同一組臺大帳密」，輸入同一帳號。登入仍有效時可選「儲存在此手機」，校方下次要求密碼時才會驗證。首次連結需先確認 COOL 帳號，取消或失敗會清除暫存帳密。
 - 共用帳密以 AES-GCM 和 Android Keystore 金鑰加密，僅儲存於本機，排除在備份之外。App 不會從瀏覽器取得密碼，也不儲存驗證碼。
 - 開啟已連結的課程或離開十分鐘後返回時，會嘗試更新 COOL。登入過期會顯示提示，請點選「更新 → 使用臺大帳號登入」。同步時不會自動開啟網頁。信箱在開啟時才連線。myNTU 則在開啟支援的服務時登入。
@@ -223,13 +243,13 @@ On a new installation the planner starts empty. If you see sample classes, tap t
 
 點選「收件匣」可切換「草稿、寄件備份、垃圾郵件、垃圾桶」。選擇「儲存至草稿」即可保留信件。寄信前請確認收件人。伺服器確認寄出後，會儲存本機寄件備份並移除已寄出的草稿。將收件匣的郵件移至垃圾郵件或垃圾桶只會在此手機隱藏該信件，可隨時還原。伺服器上的原信仍須保留才能讀取。每個帳號的資料夾各自加密，最多 2,000 筆、4 MB，登出後保留，不含在備份中。
 
-自動同步時可以繼續閱讀收件匣。手動同步時，信箱上方會顯示進度，點選「取消」或返回鍵可停止同步。若開啟其他郵件，會優先載入該封信。登入過期時，點選「登入後重試」才會開啟校方登入網頁，確認帳號後會重試原本的操作。若連線失敗或逾時，會回到信箱。
+自動同步時可以繼續閱讀收件匣。手動同步時，信箱上方會顯示進度，點選「取消」或返回鍵可停止同步。若開啟其他郵件，會優先載入該封信。登入過期時，點選「登入後重試」即可查看登入進度。確認帳號後會重試原來的資料夾、郵件或附件一次。若需手動驗證，點選「前往臺大登入」才會開啟校方登入表單。校方網頁信箱會保持隱藏。若連線失敗或逾時，會回到信箱。
 
 開啟未讀的校方郵件前預設會先詢問。勾選「不再詢問」並點選「開啟」，可在此手機停用提示。取消不會變更設定。可在「信箱 → … → 開啟未讀郵件前先詢問」重新啟用。此設定只影響提示，校方仍可能將信件標記為已讀。
 
-從資料夾選單點選「全部同步」，即可從校方網頁信箱讀取收件匣、草稿、寄件備份、垃圾郵件、垃圾桶和自訂資料夾。學號信箱可在「設定 → 自動登入 → 學號網頁信箱資料夾」啟用自動更新。最多讀取 48 個可辨識的資料夾，擷取各資料夾首頁最多 48 封信件的摘要，僅於本次登入期間保留。預覽文字取自資料夾清單中已有的內容，或是你主動開啟過的信件。同步時不會為了取得預覽而開啟信件。開啟信件時，校方可能將信件標為已讀。點選「從網頁信箱預覽」後，App 會重新核對帳號、資料夾、信件與附件，再透過該網頁信箱的 HTTPS 連線下載單一檔案（最多 6 MiB）。若無法驗證、檔案過大或需重新導向，請點選「在網頁信箱開啟原信」。舊信件及無法辨識的資料夾可在 App 內開啟校方信箱查看。POP 僅提供收件匣。本機資料夾與校方分開，單向同步不會上傳草稿、移動或刪除校方信件。
+從資料夾選單點選「全部同步」，即可從校方網頁信箱讀取收件匣、草稿、寄件備份、垃圾郵件、垃圾桶和自訂資料夾。學號信箱可在「頭像 → 自動登入 → 學號網頁信箱資料夾」啟用自動更新。最多讀取 48 個可辨識的資料夾，擷取各資料夾首頁最多 48 封信件的摘要，僅於本次登入期間保留。預覽文字取自資料夾清單中已有的內容，或是你主動開啟過的信件。同步時不會為了取得預覽而開啟信件。開啟信件時，校方可能將信件標為已讀。點選「從網頁信箱預覽」後，App 會重新核對帳號、資料夾、信件與附件，再透過該網頁信箱的 HTTPS 連線下載單一檔案（最多 6 MiB）。若無法驗證、檔案過大或需重新導向，請點選「在網頁信箱開啟原信」。舊信件及無法辨識的資料夾可在 App 內開啟校方信箱查看。POP 僅提供收件匣。本機資料夾與校方分開，單向同步不會上傳草稿、移動或刪除校方信件。
 
-連結的 COOL 資料、個人計畫與範例分開儲存，可使用頭像選單切換。更新最多讀取 40 門課程、過去 120 天的公告，以及從 30 天前到未來 120 天內的行程。「設定 → 清除登入紀錄」會移除兩組已儲存帳密，登出信箱、刪除本機郵件資料夾及清除 App 內的網頁登入紀錄，並移除連結的 COOL 本機資料與筆記。個人計畫仍會保留。清除前請先下載備份。備份含私人筆記與成績，請妥善保管。還原備份會取代個人計畫。匯入行事曆時可選擇 .ics 檔或個人訂閱網址，App 不保留網址。
+連結的 COOL 資料、個人計畫與範例分開儲存，可使用頭像選單切換。更新最多讀取 40 門課程、過去 120 天的公告，以及從 30 天前到未來 120 天內的行程。「頭像 → 清除登入紀錄」會移除兩組已儲存帳密，登出信箱、刪除本機郵件資料夾及清除 App 內的網頁登入紀錄，並移除連結的 COOL 本機資料與筆記。個人計畫仍會保留。清除前請先下載備份。備份含私人筆記與成績，請妥善保管。還原備份會取代個人計畫。匯入行事曆時可選擇 .ics 檔或個人訂閱網址，App 不保留網址。
 
 ## Build and verify
 
@@ -245,11 +265,11 @@ npm run apk
 (cd release && sha256sum -c NTU-One.apk.sha256)
 ```
 
-The initial build downloads Android JavaMail and Activation 1.6.7, jsoup 1.18.3 and PdfBox-Android 2.0.27.0 from Maven Central and checks pinned SHA-256 digests. Their licenses and notices are included in Settings. You can prepopulate `NTU_MAIL_LIBS` with both mail JARs. For offline builds also provide `android/build/records/jsoup-1.18.3.jar` and `android/build/pdf/pdfbox-android-2.0.27.0.aar`. The build checks signing, alignment, package identity, launch activity, API levels, permissions, archive integrity and offline resources. The resulting files are `release/NTU-One.apk` and `release/NTU-One.apk.sha256`.
+The initial build downloads Android JavaMail and Activation 1.6.7, jsoup 1.18.3 and PdfBox-Android 2.0.27.0 from Maven Central and checks pinned SHA-256 digests. Their licenses and notices are under **Profile → Open-source licenses**. You can prepopulate `NTU_MAIL_LIBS` with both mail JARs. For offline builds also provide `android/build/records/jsoup-1.18.3.jar` and `android/build/pdf/pdfbox-android-2.0.27.0.aar`. The build checks signing, alignment, package identity, launch activity, API levels, permissions, archive integrity and offline resources. The resulting files are `release/NTU-One.apk` and `release/NTU-One.apk.sha256`.
 
 On the first build, the script creates a private signing identity under `android/signing/` or an explicit `NTU_SIGNING_DIR`. Both the key and its password file are required for future releases. Keep them private, back them up securely, and leave them out of source archives. A fresh source checkout generates a different signer. Android accepts in-place updates only when the application ID and signing identity match. Increase the version code in `AndroidManifest.xml` for new releases.
 
-Run the bottom bar, course content, Webmail folder, myNTU, grade weights, grade statistics, automatic sign-in, native Canvas API, refresh, calendar, date, privacy, backup and interoperability checks with `python3 android/test/check.py` using installed Android SDK sources or the SDK sources ZIP as the first argument. Run `python3 android/test/check_mail.py` with OpenSSL and keytool installed for MIME, read-only POP3S and SMTP tests against temporary loopback TLS servers. All accounts and messages in the test are synthetic. Run `node android/test/check_cool_grades.mjs` for rendered student grade tables. Run `node android/test/check_academic.mjs` for synthetic academic-page tests. Run `node android/test/check_webmail_sync.mjs` for account-bound folder reads. After building the app, run `python3 android/test/build_sync_test.py /tmp/sync-test.apk` and follow the installation and instrumentation commands at the top of that script. This disposable, offline test app exercises the native read setting, folder sync, expired sessions, attachment transfer, cache, cancellation and timeout. On WebView versions below 96 it checks the native update prompt. Run `node android/test/check_webmail_form.mjs` and `node android/test/check_webmail_folder.mjs` for the Student Webmail adapter and folder navigation. Run `node android/test/check_cool_form.mjs` and `node android/test/check_myntu_form.mjs` for offline Chromium checks of the login form, origin, form changes and duplicate messages. The optional Playwright Chromium test reads the packaged legacy screen directly and checks both languages, offline startup, calendar files, task notes, reload and export messaging. To install on a connected test device, use Android SDK Platform-Tools.
+Run the bottom bar, course content, Webmail folder, myNTU, grade weights, grade statistics, automatic sign-in, native Canvas API, refresh, calendar, date, privacy, backup and interoperability checks with `python3 android/test/check.py` using installed Android SDK sources or the SDK sources ZIP as the first argument. Run `python3 android/test/check_mail.py` with OpenSSL and keytool installed for MIME, read-only POP3S and SMTP tests against temporary loopback TLS servers. All accounts and messages in the test are synthetic. Run `node android/test/check_cool_grades.mjs` for rendered student grade tables. Run `node android/test/check_academic.mjs` for synthetic academic-page tests. Run `node android/test/check_webmail_sync.mjs` for account-bound folder reads. After building the app, run `python3 android/test/build_sync_test.py /tmp/sync-test.apk` and follow the installation and instrumentation commands at the top of that script. This disposable, offline test app exercises the native read setting, folder sync, expired sessions, attachment transfer, cache, cancellation and timeout. `PlannerUiTest` checks the bilingual Profile menu, direct homework access, course order, sorting, personal deadlines and planner-only edits. `SignInUiTest` requires Android System WebView 96 or newer. It uses synthetic HTTPS responses to check first and repeat visits, manual verification, cancellation and account matching. On WebView versions below 96, `WebmailSyncTest` checks the native update prompt. Run `node android/test/check_webmail_form.mjs` and `node android/test/check_webmail_folder.mjs` for the Student Webmail adapter and folder navigation. Run `node android/test/check_cool_form.mjs` and `node android/test/check_myntu_form.mjs` for offline Chromium checks of the login form, origin, form changes and duplicate messages. The optional Playwright Chromium test reads the packaged legacy screen directly and checks both languages, offline startup, calendar files, task notes, reload and export messaging. To install on a connected test device, use Android SDK Platform-Tools.
 
 ```sh
 node android/check-assets.mjs
@@ -263,6 +283,8 @@ The host tests include synthetic submission history, account and assignment chec
 python3 android/test/build_sync_test.py /tmp/homework-test.apk
 adb install --no-incremental /tmp/homework-test.apk
 adb shell am instrument -w app.ntucool.synccheck/app.ntucool.companion.HomeworkUiTest
+adb shell am instrument -w app.ntucool.synccheck/app.ntucool.companion.PlannerUiTest
+adb shell am instrument -w app.ntucool.synccheck/app.ntucool.companion.SignInUiTest
 adb uninstall app.ntucool.synccheck
 ```
 
