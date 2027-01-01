@@ -20,12 +20,8 @@ final class CourseDemo implements Homework.Writer {
     private final String title, teacher, code;
     private final JSONArray attempts = new JSONArray();
     private JSONObject last;
-    private String homework = "";
+    private final boolean firstPractice;
     private final byte[][] examples = new byte[2][];
-
-    void assignment(String title) {
-        homework = title == null ? "" : title;
-    }
 
     void write(CourseActivity a, String id, OutputStream out) throws IOException {
         if ("53".equals(id)) {
@@ -62,7 +58,7 @@ final class CourseDemo implements Homework.Writer {
                 number,
                 "submitted_at",
                 java.time.Instant.now()
-                        .minusSeconds(number == 1 && homework.isEmpty() ? 3600 : 0)
+                        .minusSeconds(number == 1 && !firstPractice ? 3600 : 0)
                         .toString(),
                 "workflow_state",
                 "submitted",
@@ -103,7 +99,8 @@ final class CourseDemo implements Homework.Writer {
         return receipt;
     }
 
-    CourseDemo(boolean zh, String title, String code, String teacher) {
+    CourseDemo(boolean zh, String title, String code, String teacher, boolean firstPractice) {
+        this.firstPractice = firstPractice;
         this.zh = zh;
         this.title = title;
         this.teacher = teacher;
@@ -137,8 +134,8 @@ final class CourseDemo implements Homework.Writer {
     private String checklistText() {
         return t(
                 "1. State your research question.\n"
-                    + "2. Give one worked example.\n"
-                    + "3. Check that the PDF opens.",
+                        + "2. Give one worked example.\n"
+                        + "3. Check that the PDF opens.",
                 "1. 說明你的研究問題。\n2. 附上一個完整的範例。\n3. 確認 PDF 檔案可以開啟。");
     }
 
@@ -258,7 +255,7 @@ final class CourseDemo implements Homework.Writer {
                         "course_id",
                         1,
                         "name",
-                        homework.isEmpty() ? t("Project proposal", "專題提案") : homework,
+                        t("Project proposal", "專題提案"),
                         "allowed_attempts",
                         3,
                         "allowed_extensions",
@@ -274,7 +271,7 @@ final class CourseDemo implements Homework.Writer {
                                 .put("online_url"));
             case "courses/1/assignments/71/submissions/self":
                 if (last == null) {
-                    if (!homework.isEmpty()) {
+                    if (firstPractice) {
                         return row(
                                 "id",
                                 42,

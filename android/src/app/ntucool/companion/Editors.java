@@ -483,7 +483,7 @@ final class Editors {
                     actions,
                     a.button(
                             a.demo
-                                    ? t("Try a sample submission", "試用範例繳交")
+                                    ? t("Practice with a sample proposal", "練習繳交範例提案")
                                     : t("Submit or review work", "繳交或查看作業"),
                             true,
                             () -> {

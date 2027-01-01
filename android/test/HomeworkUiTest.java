@@ -152,9 +152,7 @@ public final class HomeworkUiTest extends Instrumentation {
                         .putExtra("demo", true)
                         .putExtra("zh", zh)
                         .putExtra("title", zh ? "資料結構" : "Data Structures");
-        if ("fresh".equals(tab))
-            intent.putExtra("assignment", "71").putExtra("exampleTitle", "Weekly exercise");
-        else if (tab == null) intent.putExtra("assignment", "71");
+        if (tab == null) intent.putExtra("assignment", "71");
         else intent.putExtra("tab", tab);
         a = (CourseActivity) startActivitySync(intent);
     }
@@ -190,8 +188,8 @@ public final class HomeworkUiTest extends Instrumentation {
     private void saveChecklist() throws Exception {
         String expected =
                 "1. State your research question.\n"
-                    + "2. Give one worked example.\n"
-                    + "3. Check that the PDF opens.";
+                        + "2. Give one worked example.\n"
+                        + "3. Check that the PDF opens.";
         File target = a.getFileStreamPath("checklist.txt");
         IntentFilter filter = new IntentFilter(Intent.ACTION_CREATE_DOCUMENT);
         filter.addCategory(Intent.CATEGORY_OPENABLE);
@@ -290,12 +288,19 @@ public final class HomeworkUiTest extends Instrumentation {
                     getTargetContext().checkSelfPermission(Manifest.permission.INTERNET)
                             == PackageManager.PERMISSION_DENIED);
             stage("launch");
-            launch(false, null);
+            launch(false, "MODULES");
+            click("Project workshop");
+            click("Project proposal");
             await(() -> find("Attempt 1") != null && find("Proposal draft.pdf") != null);
             save("Download Proposal draft.pdf");
             stage("read selected document");
             Homework.Page page =
-                    new Homework("1", "1", "71", false, new CourseDemo(false, "Course", "", ""))
+                    new Homework(
+                                    "1",
+                                    "1",
+                                    "71",
+                                    false,
+                                    new CourseDemo(false, "Course", "", "", true))
                             .load();
             Intent chosen = new Intent().setData(DOCUMENT);
             try {
@@ -368,7 +373,9 @@ public final class HomeworkUiTest extends Instrumentation {
                         return null;
                     });
             stage("launch Chinese");
-            launch(true, null);
+            launch(true, "MODULES");
+            click("專題工作坊");
+            click("專題提案");
             await(() -> find("再練習一次") != null && find("提案初稿.pdf") != null);
             click("再練習一次");
             click("網址");
@@ -388,8 +395,12 @@ public final class HomeworkUiTest extends Instrumentation {
                         return null;
                     });
             stage("first submission");
-            launch(false, "fresh");
-            await(() -> find("Not submitted") != null && find("Weekly exercise") != null);
+            launch(false, null);
+            await(
+                    () ->
+                            find("Not submitted") != null
+                                    && find("Project proposal") != null
+                                    && find("Proposal checklist.txt") != null);
             click("Use sample PDF");
             click("Review submission");
             await(() -> find("Practice submission") != null && find("Proposal.pdf") != null);

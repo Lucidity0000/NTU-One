@@ -43,16 +43,13 @@ public final class CourseActivity extends Design {
         String owner = a.demo ? "1" : a.prefs.getString("coolOwner", "");
         if (!CoolApi.validId(course) || !CoolApi.validId(id) || !CoolApi.validId(owner))
             return null;
-        Intent open =
-                new Intent(a, CourseActivity.class)
-                        .putExtra("course", course)
-                        .putExtra("owner", owner)
-                        .putExtra("title", a.label(c))
-                        .putExtra("assignment", id)
-                        .putExtra("zh", a.zh)
-                        .putExtra("demo", a.demo);
-        if (a.demo) open.putExtra("exampleTitle", a.label(task));
-        return open;
+        return new Intent(a, CourseActivity.class)
+                .putExtra("course", course)
+                .putExtra("owner", owner)
+                .putExtra("title", a.label(c))
+                .putExtra("assignment", id)
+                .putExtra("zh", a.zh)
+                .putExtra("demo", a.demo);
     }
 
     static void links(StudentActivity a, JSONObject c) {
@@ -142,7 +139,8 @@ public final class CourseActivity extends Design {
                             zh,
                             title,
                             intent.getStringExtra("code"),
-                            intent.getStringExtra("teacher"));
+                            intent.getStringExtra("teacher"),
+                            intent.hasExtra("assignment"));
         else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         setupWindow();
         if (Build.VERSION.SDK_INT >= 29)
@@ -158,8 +156,6 @@ public final class CourseActivity extends Design {
                 finish();
                 return;
             }
-            if (demo && intent.hasExtra("exampleTitle"))
-                sample.assignment(intent.getStringExtra("exampleTitle"));
             showHomework(assignment);
             return;
         }

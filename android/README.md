@@ -90,7 +90,7 @@ The app checks your assignments, categories, submissions and the course’s Grad
 
 Choosing files and reviewing the form keep your work on this device. Unsaved drafts are cleared on exit or process loss. Uploads begin only after confirmation. If you cancel or lose connectivity, COOL may retain files that already uploaded. The app uses HTTPS on `cool.ntu.edu.tw` and blocks transfers to other hosts. The planner backup excludes these drafts, files and receipts. Keep your originals until you have checked the receipt.
 
-For offline practice, choose **Try demo**. Open a sample task and select **Try a sample submission** to try a first attempt. For a resubmission, open a sample course and select **Content → Project workshop → Project proposal → Try another attempt → Use sample PDF**. Review the example and choose **Practice submission**. Expand **Earlier attempts** to compare the two PDFs. Practice results last for that visit and never reach NTU.
+For offline practice, choose **Try demo**. Open a sample task and select **Practice with a sample proposal**. This opens a separate first attempt for the sample project. For a resubmission, open a sample course and select **Content → Project workshop → Project proposal → Try another attempt → Use sample PDF**. Review the example and choose **Practice submission**. Expand **Earlier attempts** to compare the two PDFs. Practice results last for that visit and never reach NTU.
 
 ### Course materials
 
@@ -161,7 +161,7 @@ On a new installation the planner starts empty. If you see sample classes, tap t
 
 選取檔案和檢查內容時不會上傳。草稿會在離開或程序結束後清除。確認繳交後才會開始上傳，若中途取消或斷線，校方可能保留已上傳的檔案。App 僅透過 HTTPS 與 cool.ntu.edu.tw 傳輸作業，草稿、檔案及繳交紀錄不會存入計畫備份。請保留原始檔，直到確認繳交成功。
 
-若要離線練習，可從範例待辦試交作業，或開啟範例課程的「課程內容 → 專題工作坊 → 專題提案 → 再練習一次 → 使用範例 PDF」。檢查內容後點選「模擬繳交」，再展開「歷次繳交紀錄」比較兩份 PDF。練習紀錄僅保留至離開課程，不會傳送至臺大。
+若要離線練習，可從範例待辦選擇「練習繳交範例提案」，或開啟範例課程的「課程內容 → 專題工作坊 → 專題提案 → 再練習一次 → 使用範例 PDF」。檢查內容後點選「模擬繳交」，再展開「歷次繳交紀錄」比較兩份 PDF。練習紀錄僅保留至離開課程，不會傳送至臺大。
 
 ### 課程資訊與教材
 
