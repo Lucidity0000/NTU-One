@@ -44,8 +44,24 @@ final class Board {
     final Map<String, LinkedHashMap<String, JSONObject>> tables = new LinkedHashMap<>();
     private static final Comparator<JSONObject> TASK_ORDER =
             Comparator.comparing((JSONObject obj) -> obj.optBoolean("done"))
-                    .thenComparing(obj -> str(obj, "due").isEmpty() ? "9999" : str(obj, "due"))
-                    .thenComparing(obj -> str(obj, "title"));
+                    .thenComparing(byDeadline(false));
+
+    private static final Comparator<JSONObject> NEWEST_DUE = byDeadline(true);
+    private static final Comparator<JSONObject> COURSE_TASK_ORDER =
+            Comparator.comparing((JSONObject obj) -> obj.optBoolean("done"))
+                    .thenComparing(
+                            (left, right) ->
+                                    left.optBoolean("done")
+                                            ? NEWEST_DUE.compare(left, right)
+                                            : TASK_ORDER.compare(left, right));
+
+    private static Comparator<JSONObject> byDeadline(boolean latestFirst) {
+        Comparator<String> times =
+                latestFirst ? Comparator.reverseOrder() : Comparator.naturalOrder();
+        return Comparator.comparing((JSONObject task) -> str(task, "due").isEmpty())
+                .thenComparing(task -> str(task, "due"), times)
+                .thenComparing(task -> str(task, "title"));
+    }
 
     Board() {
         for (String key : GROUPS) tables.put(key, new LinkedHashMap<>());
@@ -53,6 +69,18 @@ final class Board {
 
     static String str(JSONObject obj, String key) {
         return obj == null || obj.isNull(key) ? "" : obj.optString(key, "");
+    }
+
+    // Keep the planner's effective date in "due" for widgets, exports and older clients.
+    // sourceDue exists only while a personal date differs, including an originally empty date.
+    static String originalDue(JSONObject task) {
+        return str(task, task.has("sourceDue") ? "sourceDue" : "due");
+    }
+
+    static void planDue(JSONObject task, String value) {
+        String source = originalDue(task);
+        put(task, "due", value);
+        put(task, "sourceDue", source.equals(value) ? null : source);
     }
 
     static JSONObject put(JSONObject obj, String key, Object value) {
@@ -75,6 +103,28 @@ final class Board {
     static String name(JSONObject item, String field, boolean chinese) {
         String zh = str(item, field + "Zh");
         return chinese && !zh.isEmpty() ? zh : str(item, field);
+    }
+
+    // A COOL course code is often the full course name. Use it only as a fallback.
+    static String courseTitle(JSONObject course, boolean chinese) {
+        String title = name(course, "title", chinese).trim();
+        if (title.isEmpty()) title = str(course, "titleZh").trim();
+        if (title.isEmpty()) title = str(course, "code").trim();
+        return displayTitle(title, chinese);
+    }
+
+    static String displayTitle(String title, boolean chinese) {
+        String[] parts = title.trim().split("\\s*(?:[/／|｜]|[\\r\\n]+)\\s*");
+        if (parts.length == 2 && !parts[0].isEmpty() && !parts[1].isEmpty()) {
+            if (parts[0].equalsIgnoreCase(parts[1])) return parts[0];
+            // Android 8/9 ICU does not accept the desktop Java IsHan pattern.
+            boolean left = parts[0].codePoints().anyMatch(Character::isIdeographic);
+            boolean right = parts[1].codePoints().anyMatch(Character::isIdeographic);
+            // Keep technical names such as Input/Output and mixed-language titles intact.
+            if (left != right && parts[left ? 1 : 0].matches(".*[A-Za-z]{3,}.*"))
+                return parts[left == chinese ? 0 : 1];
+        }
+        return title;
     }
 
     static String text(InputStream stream, int max) throws IOException {
@@ -156,15 +206,50 @@ final class Board {
         return new ArrayList<>(tables.get(table).values());
     }
 
+    // The Courses grid can be arranged independently of favorite stars. A missing
+    // position puts new courses after the existing layout, in their usual order.
+    private static final String CARD_POSITION = "cardPosition";
+
+    private static int position(JSONObject course) {
+        return course.optInt(CARD_POSITION, Integer.MAX_VALUE);
+    }
+
+    List<JSONObject> courseCards() {
+        List<JSONObject> cards = rows("courses", null);
+        cards.sort(Comparator.comparingInt(Board::position));
+        return cards;
+    }
+
+    boolean moveCourse(String id, int to) {
+        List<JSONObject> cards = courseCards();
+        int from = cards.indexOf(find("courses", id));
+        if (from < 0 || to < 0 || to >= cards.size() || from == to) return false;
+        cards.add(to, cards.remove(from));
+        for (int i = 0; i < cards.size(); i++) put(cards.get(i), CARD_POSITION, i);
+        return true;
+    }
+
+    boolean customCourseOrder() {
+        for (JSONObject course : tables.get("courses").values())
+            if (course.has(CARD_POSITION)) return true;
+        return false;
+    }
+
+    void resetCourseOrder() {
+        for (JSONObject course : tables.get("courses").values()) course.remove(CARD_POSITION);
+    }
+
     List<JSONObject> rows(String table, String courseId) {
         List<JSONObject> rows = list(table);
         if (courseId != null) rows.removeIf(o -> !courseId.equals(str(o, "courseId")));
         switch (table) {
             case "courses":
-                rows.sort(Comparator.comparing(o -> !o.optBoolean("pinned")));
+                rows.sort(
+                        Comparator.comparing((JSONObject o) -> !o.optBoolean("pinned"))
+                                .thenComparingInt(Board::position));
                 break;
             case "tasks":
-                rows.sort(TASK_ORDER);
+                rows.sort(courseId == null ? TASK_ORDER : COURSE_TASK_ORDER);
                 break;
             case "grades":
                 GradePlan.pending(this, rows, courseId);
@@ -178,6 +263,39 @@ final class Board {
                 break;
         }
         return rows;
+    }
+
+    // The Tasks page orders the whole filtered list before pagination. Other views keep
+    // their existing open-first order, including the widget and today's reminders.
+    List<JSONObject> tasks(String filter, String course, LocalDateTime time, boolean latestFirst) {
+        String now = minute(time), end = time.toLocalDate().plusDays(7).toString();
+        List<JSONObject> result = new ArrayList<>();
+        for (JSONObject task : tables.get("tasks").values()) {
+            if (!course.isEmpty() && !course.equals(str(task, "courseId"))) continue;
+            String due = str(task, "due");
+            boolean done = task.optBoolean("done");
+            boolean past = !due.isEmpty() && due.compareTo(now) < 0;
+            switch (filter) {
+                case "open":
+                    if (done) continue;
+                    break;
+                case "soon":
+                    if (done || due.isEmpty() || past || due.compareTo(end) >= 0) continue;
+                    break;
+                case "late":
+                    if (done || !past) continue;
+                    break;
+                case "past":
+                    if (!past) continue;
+                    break;
+                case "done":
+                    if (!done) continue;
+                    break;
+            }
+            result.add(task);
+        }
+        result.sort(byDeadline(latestFirst));
+        return result;
     }
 
     /** Return the start of the instance covering this day. Midnight ends are exclusive. */
@@ -396,6 +514,7 @@ final class Board {
                     "roomZh",
                     "url",
                     "due",
+                    "sourceDue",
                     "start",
                     "end",
                     "weeklyUntil",
@@ -410,6 +529,11 @@ final class Board {
             require(!str(obj, "id").matches(".*[/?#\\s].*") && !str(obj, "code").trim().isEmpty());
             require(obj.has("teacher") && Arrays.asList(COVERS).contains(str(obj, "cover")));
             require(obj.opt("pinned") instanceof Boolean);
+            if (obj.has(CARD_POSITION))
+                require(
+                        obj.opt(CARD_POSITION) instanceof Integer
+                                && position(obj) >= 0
+                                && position(obj) < 25000);
             return;
         }
         require(obj.has("courseId") && (course(obj) != null || str(obj, "courseId").isEmpty()));
@@ -430,6 +554,7 @@ final class Board {
             require(obj.has("due") && obj.opt("done") instanceof Boolean);
             require(!obj.has("submitted") && !obj.has("points"));
             if (!str(obj, "due").isEmpty()) date(str(obj, "due"), true);
+            if (!str(obj, "sourceDue").isEmpty()) date(str(obj, "sourceDue"), true);
         } else {
             date(str(obj, "start"), true);
             date(str(obj, "end"), true);
@@ -468,6 +593,7 @@ final class Board {
                 if (aliases.containsKey(cid)) put(obj, "courseId", aliases.get(cid));
                 if (task && old != null) {
                     put(obj, "done", old.optBoolean("done"));
+                    if (old.has("sourceDue")) planDue(obj, str(old, "due"));
                     if (old.has("memo")) put(obj, "memo", str(old, "memo"));
                 }
                 out.remove(task ? "events" : "tasks", id);

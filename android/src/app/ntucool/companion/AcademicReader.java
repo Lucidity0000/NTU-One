@@ -13,7 +13,6 @@ import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.SslErrorHandler;
-import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -112,7 +111,7 @@ final class AcademicReader {
             settings.setLoadWithOverviewMode(true);
             CookieManager.getInstance().setAcceptThirdPartyCookies(v, false);
             v.setWebChromeClient(
-                    new WebChromeClient() {
+                    a.new SignInChrome() {
                         @Override
                         public boolean onConsoleMessage(ConsoleMessage m) {
                             return true;
@@ -259,7 +258,8 @@ final class AcademicReader {
                         if (round < 7
                                 && (records == null
                                         || !payload.equals(prior)
-                                        || records.groups.isEmpty() && round < 3)) {
+                                        || records.groups.isEmpty() && round < 3
+                                        || "portfolio".equals(kind) && round < 2)) {
                             ui.postDelayed(
                                     () -> read(v, url, token, round + 1, payload),
                                     round < 2 ? 350 : 1000);

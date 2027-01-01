@@ -10,6 +10,7 @@ import {
   Plus,
 } from 'lucide-react'
 import { useApp } from '../state'
+import { courseCards } from '../lib/model'
 import { CourseCard, Empty, EventRow, IconButton, NewsRow, SectionTitle, TaskRow } from './Common'
 import { dayOf, eventsOn, formatDay, moveDay, taskSort, week } from '../lib/time'
 
@@ -109,7 +110,7 @@ function Greeting() {
 }
 
 function TodaySchedule() {
-  const { t, lang, today, board, navigate, open } = useApp()
+  const { t, lang, today, board, navigate } = useApp()
   const [selected, select] = useState('')
   const date = selected || today
   const events = eventsOn(board.events, date)
@@ -176,9 +177,8 @@ function TodaySchedule() {
           )}
           {!events.length && (
             <Empty icon={Clock3} heading={t('No events scheduled', '尚無行程')}>
-              <button className="link" onClick={() => open({ kind: 'edit-event', date })}>
-                <Plus size={15} />
-                {t('Add event', '新增行程')}
+              <button className="link" onClick={() => navigate('calendar', date)}>
+                {t('View tasks for this day', '查看當日待辦')}
               </button>
             </Empty>
           )}
@@ -190,8 +190,7 @@ function TodaySchedule() {
 
 export function Home() {
   const { t, board, navigate, open } = useApp()
-  const courses = board.courses
-    .slice()
+  const courses = courseCards(board.courses)
     .sort((a, b) => Number(b.pinned) - Number(a.pinned))
     .slice(0, 3)
   const tasks = board.tasks.filter((task) => !task.done).sort(taskSort)

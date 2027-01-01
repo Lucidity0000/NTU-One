@@ -54,9 +54,36 @@ abstract class Design extends Activity {
             NAVY = 0xff152f51;
     final Map<String, Bitmap> images = new HashMap<>();
     final Map<Integer, Typeface> fonts = new HashMap<>();
-    boolean zh;
+    boolean zh, dark;
+
+    @Override
+    protected void onCreate(android.os.Bundle state) {
+        dark = Appearance.dark(this);
+        if (!dark) setTheme(R.style.PlannerLight);
+        super.onCreate(state);
+    }
+
+    int fg(int c) {
+        return dark ? Appearance.foreground(c) : c;
+    }
+
+    int bg(int c) {
+        return dark ? Appearance.background(c) : c;
+    }
+
+    void changeAppearance(boolean night) {
+        if (!Appearance.setDark(this, night)) {
+            toast(t("Could not save appearance", "無法儲存外觀設定"));
+            return;
+        }
+        dark = night;
+        setTheme(dark ? R.style.Theme_Planner : R.style.PlannerLight);
+        systemColors();
+    }
+
     FrameLayout shell;
     Dialog dialog;
+    HomeworkView homework;
 
     String t(String en, String tw) {
         return zh ? tw : en;
@@ -89,8 +116,13 @@ abstract class Design extends Activity {
     @SuppressWarnings("deprecation")
     void setupWindow() {
         shell = new FrameLayout(this);
-        shell.setBackgroundColor(WHITE);
         setContentView(shell);
+        systemColors();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void systemColors() {
+        shell.setBackgroundColor(bg(WHITE));
         Window w = getWindow();
         if (Build.VERSION.SDK_INT >= 30) {
             w.setDecorFitsSystemWindows(false);
@@ -101,7 +133,7 @@ abstract class Design extends Activity {
                     WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                             | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
             WindowInsetsController c = w.getInsetsController();
-            if (c != null) c.setSystemBarsAppearance(style, style);
+            if (c != null) c.setSystemBarsAppearance(dark ? 0 : style, style);
             shell.setOnApplyWindowInsetsListener(
                     (v, insets) -> {
                         Insets edges =
@@ -114,10 +146,14 @@ abstract class Design extends Activity {
                     });
             shell.requestApplyInsets();
         } else {
+            w.setNavigationBarColor(bg(WHITE));
+            w.setStatusBarColor(bg(WHITE));
             w.getDecorView()
                     .setSystemUiVisibility(
-                            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-                                    | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+                            dark
+                                    ? 0
+                                    : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                                            | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         }
     }
 
@@ -166,14 +202,14 @@ abstract class Design extends Activity {
 
     ImageView icon(String name, int color) {
         ImageView v = picture(name);
-        v.setColorFilter(color);
+        v.setColorFilter(fg(color));
         return v;
     }
 
     TextView text(String value, float sp, int weight, int color) {
         TextView v = new TextView(this);
         v.setText(value);
-        v.setTextColor(color);
+        v.setTextColor(fg(color));
         v.setTypeface(font(weight));
         v.setIncludeFontPadding(false);
         v.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
@@ -212,9 +248,9 @@ abstract class Design extends Activity {
 
     GradientDrawable shape(int color, int radius, int border) {
         GradientDrawable d = new GradientDrawable();
-        d.setColor(color);
+        d.setColor(bg(color));
         d.setCornerRadius(dp(radius));
-        if (border != 0) d.setStroke(Math.max(1, dp(0.8f)), border);
+        if (border != 0) d.setStroke(Math.max(1, dp(0.8f)), bg(border));
         return d;
     }
 
@@ -229,8 +265,14 @@ abstract class Design extends Activity {
         v.setClickable(true);
         v.setFocusable(true);
         v.setForeground(
-                new RippleDrawable(ColorStateList.valueOf(0x16205de3), null, shape(WHITE, 9, 0)));
-        v.setOnClickListener(view -> action.run());
+                new RippleDrawable(
+                        ColorStateList.valueOf(dark ? 0x3088adfb : 0x16205de3),
+                        null,
+                        shape(WHITE, 9, 0)));
+        v.setOnClickListener(
+                view -> {
+                    if (homework == null || !homework.leaveFor(view, action)) action.run();
+                });
         return v;
     }
 
@@ -290,7 +332,7 @@ abstract class Design extends Activity {
 
     void rule(LinearLayout parent) {
         View v = new View(this);
-        v.setBackgroundColor(LINE);
+        v.setBackgroundColor(bg(LINE));
         parent.addView(v, new LinearLayout.LayoutParams(-1, Math.max(1, dp(0.7f))));
     }
 
@@ -327,10 +369,10 @@ abstract class Design extends Activity {
         CheckBox box = add(parent, new CheckBox(this));
         box.setText(label);
         box.setTextSize(14);
-        box.setTextColor(INK);
+        box.setTextColor(fg(INK));
         box.setTypeface(font(640));
         box.setMinHeight(dp(48));
-        box.setButtonTintList(ColorStateList.valueOf(color));
+        box.setButtonTintList(ColorStateList.valueOf(fg(color)));
         box.setSaveEnabled(false);
         box.setFilterTouchesWhenObscured(true);
         box.setChecked(enabled);
@@ -351,6 +393,28 @@ abstract class Design extends Activity {
         space(r, 9);
         add(r, icon("ChevronRight", MUTED), 15, 15);
         return hit(r, null, click);
+    }
+
+    void courseFileRow(LinearLayout group, CourseApi.Entry file, Runnable open, Runnable download) {
+        if (file.locked) {
+            menu(group, "LockKeyhole", file.name, t("Locked", "尚未開放"), open);
+            return;
+        }
+        if (group.getChildCount() > 0) rule(group);
+        LinearLayout line = add(group, pad(row(), 0, 0, 4, 0));
+        LinearLayout left = fill(line, pad(row(), 14, 13, 3, 13));
+        left.setMinimumHeight(dp(58));
+        add(left, icon(file.video() ? "PanelsTopLeft" : "FileText", BLUE), 20, 20);
+        space(left, 11);
+        LinearLayout info = fill(left, column());
+        String label = file.name.isEmpty() ? t("Attachment", "附件") : file.name;
+        add(info, text(label, 15, 660, INK));
+        if (!file.sub.isEmpty()) {
+            space(info, 3);
+            add(info, text(file.sub, 12, 510, MUTED));
+        }
+        hit(left, null, open);
+        add(line, tool("Download", t("Download ", "下載 ") + label, BLUE, 20, 48, download), 48, 48);
     }
 
     void menu(LinearLayout list, String glyph, String label, String line, Runnable action) {
@@ -395,15 +459,27 @@ abstract class Design extends Activity {
     }
 
     /**
-     * Keep nested reviews in the same secure window as their source. Back pops the top review.
-     * Closing the whole window still detaches the underlying viewer once.
+     * Keep nested reviews in the same window as their source. Back pops the top review. Closing the
+     * whole window still detaches the underlying viewer once.
      */
     private final class SheetDialog extends Dialog {
         Overlay top;
         final LinearLayout body = column();
 
         SheetDialog() {
-            super(Design.this, android.R.style.Theme_Material_Light_Dialog_NoActionBar);
+            super(
+                    Design.this,
+                    Design.this.dark
+                            ? android.R.style.Theme_Material_Dialog_NoActionBar
+                            : android.R.style.Theme_Material_Light_Dialog_NoActionBar);
+        }
+
+        @Override
+        public void dismiss() {
+            boolean wasShowing = isShowing();
+            super.dismiss();
+            // Run after any custom OnDismissListener and any replacement sheet.
+            if (wasShowing) Design.this.getWindow().getDecorView().post(Design.this::afterSheet);
         }
 
         @Override
@@ -442,7 +518,7 @@ abstract class Design extends Activity {
                 below.clearFocus();
                 body = column();
                 content = sheetBody(body, heading, null, this::dismiss);
-                shade = previewLayer(body, this::dismiss);
+                shade = sheetLayer(body, this::dismiss);
                 shade.setBackgroundColor(0x59000000);
                 owner.addContentView(shade, new FrameLayout.LayoutParams(MATCH, MATCH));
             } else {
@@ -492,17 +568,17 @@ abstract class Design extends Activity {
     }
 
     LinearLayout sheet(String heading) {
-        return sheet(heading, null, false);
+        return openSheet(heading, null);
     }
 
     // Documents supply their own scrolling surface and a persistent toolbar action.
     LinearLayout previewSheet(String heading, View documentAction) {
-        return sheet(heading, documentAction, true);
+        return openSheet(heading, documentAction);
     }
 
-    // Keep the window surface stable while a preview loads, changes size or opens a link.
+    // Keep a stable window surface as rows expand, results filter or a preview loads.
     // Only the card inside this frame wraps its contents. Taps outside close the top card.
-    private FrameLayout previewLayer(LinearLayout body, Runnable close) {
+    private FrameLayout sheetLayer(LinearLayout body, Runnable close) {
         FrameLayout layer =
                 new FrameLayout(this) {
                     @Override
@@ -545,31 +621,61 @@ abstract class Design extends Activity {
         return document ? add(body, column(), MATCH, 0, 1) : sheetContent(body);
     }
 
-    private LinearLayout sheet(String heading, View documentAction, boolean preview) {
+    void beforeSheet() {}
+
+    void afterSheet() {}
+
+    private LinearLayout openSheet(String heading, View documentAction) {
+        beforeSheet();
         closeSheet();
         SheetDialog d = new SheetDialog();
         dialog = d;
         boolean document = documentAction != null;
-        boolean narrow = !document && width() < 590;
         LinearLayout inner = sheetBody(d.body, heading, documentAction, d::dismiss);
-        d.setContentView(preview && !document ? previewLayer(d.body, d::cancel) : d.body);
+        d.setContentView(document ? d.body : sheetLayer(d.body, d::cancel));
         d.setOnDismissListener(
                 di -> {
                     if (dialog == d) dialog = null;
                 });
         Window w = d.getWindow();
-        if (preview
-                || (getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)
-                        != 0) w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         w.setDimAmount(0.35f);
-        w.setGravity(narrow ? Gravity.BOTTOM : Gravity.CENTER);
+        w.setLayout(MATCH, MATCH);
         w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         d.setCanceledOnTouchOutside(true);
         d.show();
-        if (preview) w.setLayout(MATCH, MATCH);
-        else w.setLayout(narrow ? MATCH : dp(510), WRAP);
         return inner;
+    }
+
+    EditText directorySearch(LinearLayout fixed, String label) {
+        LinearLayout box = add(fixed, round(pad(row(), 12, 0, 0, 0), FAINT, 12, LINE));
+        add(box, icon("Search", MUTED), 19, 19);
+        EditText search = fill(box, new EditText(this));
+        search.setBackground(null);
+        search.setSingleLine(true);
+        search.setHint(label);
+        search.setContentDescription(label);
+        search.setTextSize(15);
+        search.setTypeface(font(500));
+        search.setTextColor(fg(INK));
+        search.setHintTextColor(fg(MUTED));
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        search.setFilters(new InputFilter[] {new InputFilter.LengthFilter(90)});
+        pad(search, 9, 9);
+        fit(box, tool("X", t("Clear search", "清除搜尋"), MUTED, 16, 44, () -> search.setText("")));
+        space(fixed, 6);
+        search.setSaveEnabled(false);
+        search.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        return search;
+    }
+
+    // Keep short controls visible above a sheet's scrolling result list.
+    LinearLayout pinnedHeader(LinearLayout content) {
+        ScrollView scroll = (ScrollView) content.getParent();
+        LinearLayout body = (LinearLayout) scroll.getParent();
+        LinearLayout header = pad(column(), 18, 9, 18, 1);
+        body.addView(header, body.indexOfChild(scroll), new LinearLayout.LayoutParams(MATCH, WRAP));
+        return header;
     }
 
     private LinearLayout sheetContent(LinearLayout body) {
@@ -610,8 +716,8 @@ abstract class Design extends Activity {
         l.setLabelFor(e.getId());
         e.setTypeface(font(500));
         e.setTextSize(16);
-        e.setTextColor(INK);
-        e.setHintTextColor(0xff74849c);
+        e.setTextColor(fg(INK));
+        e.setHintTextColor(fg(0xff74849c));
         e.setSingleLine(!multiline);
         if (multiline) {
             e.setInputType(

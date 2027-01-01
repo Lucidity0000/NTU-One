@@ -14,14 +14,12 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
-import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -50,7 +48,7 @@ public final class CampusActivity extends SignInHost {
     private static final class Page {
         WebView view;
         String start, host = "";
-        int problem;
+        int problem, navigation;
         boolean committed, painted;
 
         Page(String url) {
@@ -73,6 +71,7 @@ public final class CampusActivity extends SignInHost {
     private PortalRoute directory;
     private WebmailFolder serverFolder;
     private boolean webMailLogin, webCoolLogin, returningToCool;
+    private boolean protectedLaunch, manual, mailForm;
 
     void webmailDone(int status) {
         if (!isFinishing() && !isDestroyed()) complete(new Intent().putExtra("mailStatus", status));
@@ -83,6 +82,108 @@ public final class CampusActivity extends SignInHost {
     }
 
     private boolean catalog;
+
+    private void protectSignIn() {
+        String service = signingInMail() ? t("Webmail", "網頁信箱") : portal ? "myNTU" : "NTU COOL";
+        String detail =
+                signingInMail()
+                        ? t("Mail will retry after NTU confirms your account.", "臺大確認帳號後，信箱會自動重試。")
+                        : t("Checking your NTU session.", "正在確認臺大登入狀態。");
+        checking(service, detail, this::back);
+    }
+
+    // A recognized form, never a path or a mailbox, may be shown after a manual handoff.
+    void webmailForm(WebView view, String url) {
+        if (!signingInMail()
+                || !active(view)
+                || !url.equals(view.getUrl())
+                || view.getCertificate() == null
+                || !page().committed) return;
+        mailForm = true;
+        if (manual) reveal(view, url);
+        else if (automatic == null || !automatic.pending(url)) signInUnavailable();
+    }
+
+    @Override
+    void signInTimeout() {
+        if (!covered() || isFinishing() || isDestroyed()) return;
+        if (signingInMail() && !mailForm) webmailDone(WebmailSnapshot.TIMEOUT);
+        else signInUnavailable();
+    }
+
+    @Override
+    void signInUnavailable() {
+        if (!covered() || isFinishing() || isDestroyed()) return;
+        if (automatic != null) automatic.stop();
+        if (signingInMail() && !mailForm) return; // Wait for WebmailSync to verify the form.
+        Page p = page();
+        WebView view = p.view;
+        if (!active(view) || !p.committed || view.getCertificate() == null) {
+            fail(p, NETWORK);
+            return;
+        }
+        String url = view.getUrl();
+        int navigation = p.navigation;
+        offerManual(
+                pageHost(url),
+                () -> {
+                    if (!active(view)
+                            || paused
+                            || !p.committed
+                            || navigation != p.navigation
+                            || !url.equals(view.getUrl())
+                            || view.getCertificate() == null) return;
+                    manual = true;
+                    if (automatic != null && automatic.submittedHere()) {
+                        // Do not show a form which might still contain a saved password.
+                        dispose(p);
+                        if (signingInMail()) protectSignIn();
+                        else uncover();
+                        start(p);
+                    } else reveal(view, url);
+                });
+    }
+
+    // Never remove the native surface on the first paint of an SSO redirect. Even the
+    // next frame after onPageFinished can still contain the previous document.
+    private void reveal(WebView view, String url) {
+        if (!covered()) return;
+        Page p = page();
+        try {
+            view.postVisualStateCallback(
+                    p.navigation,
+                    new WebView.VisualStateCallback() {
+                        @Override
+                        public void onComplete(long navigation) {
+                            if (navigation != p.navigation
+                                    || !p.committed
+                                    || !active(view)
+                                    || !url.equals(view.getUrl())
+                                    || view.getCertificate() == null) return;
+                            if (signingInMail() && (!manual || !mailForm)) return;
+                            uncover();
+                            view.requestFocus();
+                        }
+                    });
+        } catch (RuntimeException gone) {
+            fail(p, ENGINE);
+        }
+    }
+
+    private void signedPage(WebView view, String url) {
+        if (!covered() || signingInMail()) return;
+        if (portal && !MyNtuSites.signingIn(url)) {
+            reveal(view, url);
+            return;
+        }
+        if (automatic != null && automatic.pending(url)) return;
+        String host = pageHost(url);
+        if ("adfs.ntu.edu.tw".equals(host)
+                || "web2.cc.ntu.edu.tw".equals(host)
+                        && !java.net.URI.create(url).getRawPath().endsWith("/p6.php")) {
+            signInUnavailable();
+        }
+    }
 
     static Intent intent(Activity a, String url, boolean zh, int provider, boolean handoff) {
         return new Intent(a, CampusActivity.class)
@@ -99,7 +200,6 @@ public final class CampusActivity extends SignInHost {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         setupWindow();
         zh = getIntent().getBooleanExtra("zh", false);
         handoff = getIntent().getBooleanExtra("handoff", false);
@@ -184,6 +284,12 @@ public final class CampusActivity extends SignInHost {
             }
         }
         buildFrame();
+        protectedLaunch =
+                signingInMail()
+                        || portal
+                                && (getIntent().hasExtra("portalSlot") || MyNtuSites.signingIn(url))
+                        || loginOnly && getIntent().hasExtra("coolSlot");
+        if (protectedLaunch) protectSignIn();
         show(current);
     }
 
@@ -441,7 +547,7 @@ public final class CampusActivity extends SignInHost {
             WebView view = new WebView(this);
             p.view = view;
             view.setSaveEnabled(false);
-            if (automatic != null) {
+            if (automatic != null || protectedLaunch || portal) {
                 view.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
                 if (Build.VERSION.SDK_INT >= 29)
                     view.setImportantForContentCapture(
@@ -528,8 +634,11 @@ public final class CampusActivity extends SignInHost {
             closeSheet();
             return;
         }
-        if (loginOnly || page().problem != 0 || page().view == null || !page().view.canGoBack())
-            closePortal();
+        if (covered()
+                || loginOnly
+                || page().problem != 0
+                || page().view == null
+                || !page().view.canGoBack()) closePortal();
         else previous();
     }
 
@@ -655,12 +764,20 @@ public final class CampusActivity extends SignInHost {
                 complete(new Intent().putExtra("portalSite", AcademicRecords.service(url)));
                 return;
             }
+            p.navigation++;
+            if (serverFolder != null && current == MAIL) serverFolder.navigating();
+            mailForm = false;
             if (automatic != null) automatic.navigation();
             if (!allowedDestination(url)) {
                 view.stopLoading();
                 fail(p, OUTSIDE);
                 return;
             }
+            if (signingInMail()
+                    || !manual
+                            && (covered()
+                                    || protectedLaunch && loginOnly
+                                    || portal && MyNtuSites.signingIn(url))) protectSignIn();
             p.host = pageHost(url);
             p.committed = false;
             status(p);
@@ -687,7 +804,11 @@ public final class CampusActivity extends SignInHost {
                 p.host = actual;
                 contentReady(p);
                 p.committed = view.getCertificate() != null;
-                if (automatic != null && p.committed && url.equals(view.getUrl()) && p == page()) {
+                if (!manual
+                        && automatic != null
+                        && p.committed
+                        && url.equals(view.getUrl())
+                        && p == page()) {
                     if (webCoolLogin && current == COOL) {
                         String target = getIntent().getStringExtra("url");
                         String path = java.net.URI.create(url).getRawPath();
@@ -716,14 +837,8 @@ public final class CampusActivity extends SignInHost {
                             || loginOnly
                             || MyNtuSites.credentialPage(url)
                             || CampusUrls.credentialPage(url)) view.requestFocus();
-                    view.post(
-                            () -> {
-                                if (live(view)
-                                        && p == page()
-                                        && p.committed
-                                        && url.equals(view.getUrl())
-                                        && automatic != null) automatic.finished(view, url);
-                            });
+                    int navigation = p.navigation;
+                    view.post(() -> tryLogin(view, url, navigation));
                 }
                 if (serverFolder != null
                         && current == MAIL
@@ -737,8 +852,47 @@ public final class CampusActivity extends SignInHost {
                     finishLogin();
                     return;
                 }
+                if (p == page() && p.committed && url.equals(view.getUrl())) signedPage(view, url);
             }
             status(p);
+        }
+
+        private void tryLogin(WebView view, String url, int navigation) {
+            if (!live(view)
+                    || p != page()
+                    || navigation != p.navigation
+                    || !p.committed
+                    || !url.equals(view.getUrl())
+                    || automatic == null
+                    || manual) return;
+            if (!covered() || !automatic.pending(url)) {
+                automatic.finished(view, url);
+                return;
+            }
+            // On cold start the native window can be focused before Chromium has focused
+            // its document. Wait for both, with the native progress deadline still running.
+            Runnable retry = () -> tryLogin(view, url, navigation);
+            if (!view.hasFocus() && hasWindowFocus()) view.requestFocus();
+            if (!canSignIn(view) || !view.hasFocus()) {
+                view.postDelayed(retry, 120);
+                return;
+            }
+            try {
+                view.evaluateJavascript(
+                        DOCUMENT_READY,
+                        ready -> {
+                            if (!live(view)
+                                    || navigation != p.navigation
+                                    || !url.equals(view.getUrl())
+                                    || !automatic.pending(url)
+                                    || manual) return;
+                            if ("true".equals(ready) && canSignIn(view))
+                                automatic.finished(view, url);
+                            else view.postDelayed(retry, 120);
+                        });
+            } catch (RuntimeException unsupported) {
+                signInUnavailable();
+            }
         }
 
         @Override
@@ -786,7 +940,7 @@ public final class CampusActivity extends SignInHost {
         }
     }
 
-    private final class Chrome extends WebChromeClient {
+    private final class Chrome extends SignInChrome {
         private final Page p;
 
         Chrome(Page owner) {
@@ -853,6 +1007,8 @@ public final class CampusActivity extends SignInHost {
                         || portal
                         || webCoolLogin && current == COOL
                         || webMailLogin && current == MAIL && provider == 0)
+                && !manual
+                && (!protectedLaunch || covered())
                 && !paused
                 && active(view)
                 && page().committed
@@ -864,7 +1020,9 @@ public final class CampusActivity extends SignInHost {
 
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent event) {
-        if (automatic != null && event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN)
+        if (!covered()
+                && automatic != null
+                && event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN)
             automatic.stop();
         return super.dispatchTouchEvent(event);
     }
@@ -899,6 +1057,7 @@ public final class CampusActivity extends SignInHost {
 
     private void recovery(Page p) {
         viewport.removeAllViews();
+        uncover();
         status(p);
         boolean mail = current == MAIL;
         String glyph = "WifiOff",
@@ -1117,6 +1276,7 @@ public final class CampusActivity extends SignInHost {
         if (clearing) return;
         clearing = true;
         CoolProvider.endSession();
+        CourseCache.clear(getCacheDir());
         getSharedPreferences("academic", 0).edit().clear().apply();
         closeSheet();
         files.cancel();
@@ -1192,7 +1352,13 @@ public final class CampusActivity extends SignInHost {
         paused = true;
         courseVideo.hide();
         if (automatic != null) automatic.stop();
-        if (page() != null && page().view != null && page().problem == 0) page().view.onPause();
+        Page p = page();
+        if (p != null && p.view != null && p.problem == 0) {
+            if (covered()
+                    && (mailForm || portal && p.committed && MyNtuSites.signingIn(p.view.getUrl())))
+                signInUnavailable();
+            if (p.view != null) p.view.onPause();
+        }
         super.onPause();
     }
 
@@ -1207,10 +1373,6 @@ public final class CampusActivity extends SignInHost {
     public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
         if (!clearing && page() != null) tabs();
-        if (dialog != null
-                && dialog.getWindow() != null
-                && dialog.getWindow().getAttributes().height != MATCH)
-            dialog.getWindow().setLayout(width() < 590 ? MATCH : dp(510), WRAP);
     }
 
     @Override

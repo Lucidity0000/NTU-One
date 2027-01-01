@@ -54,6 +54,7 @@ final class MailClient implements AutoCloseable {
     static final String STUDENTS = "msa.ntu.edu.tw",
             OTHERS = "ccms.ntu.edu.tw",
             SEND = "smtps.ntu.edu.tw";
+    static final int HOME_LIMIT = 30;
     static final int RECEIVE_PORT = 995, SEND_PORT = 465, BATCH = 15;
     static final int MAX_MESSAGE = 6 * 1024 * 1024, MAX_TEXT = 160000;
     static final int PREVIEW_LINES = 32, PREVIEW_CHARS = 160;
@@ -66,13 +67,19 @@ final class MailClient implements AutoCloseable {
     // Display data only, scoped to this verified connection. A POP message number is
     // never a cache key. Servers without a stable UIDL always get a fresh TOP request.
     private static final int BULK_UID_LIMIT = 2000;
-    private final Map<String, Letter> summaries =
-            new LinkedHashMap<String, Letter>(64, .75f, true) {
-                @Override
-                protected boolean removeEldestEntry(Map.Entry<String, Letter> oldest) {
-                    return size() > 4 * BATCH;
-                }
-            };
+    private final Map<String, Letter> summaries = cache();
+    // A header can satisfy Home but never an inbox request for a body preview.
+    private final Map<String, Letter> homeSummaries = cache();
+
+    private static Map<String, Letter> cache() {
+        return new LinkedHashMap<String, Letter>(64, .75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, Letter> oldest) {
+                return size() > 4 * BATCH;
+            }
+        };
+    }
+
     private boolean cachedPreviews;
     final String owner;
 
@@ -102,7 +109,7 @@ final class MailClient implements AutoCloseable {
         final String from, address, subject, key, reply, id, to, owner, uid;
         final Box box, original;
         final int number;
-        final long time;
+        final long time, received;
         // Display only. Never include body text in message identity or encrypted POP references.
         String preview = "";
 
@@ -130,6 +137,26 @@ final class MailClient implements AutoCloseable {
                 String uid,
                 Box box,
                 Box original) {
+            this(
+                    number, id, from, address, reply, subject, time, to, owner, uid, box, original,
+                    time);
+        }
+
+        private Letter(
+                int number,
+                String id,
+                String from,
+                String address,
+                String reply,
+                String subject,
+                long time,
+                String to,
+                String owner,
+                String uid,
+                Box box,
+                Box original,
+                long received) {
+            this.received = received;
             this.to = to;
             this.owner = owner;
             this.uid = uid;
@@ -148,7 +175,8 @@ final class MailClient implements AutoCloseable {
 
         Letter in(int number, Box box) {
             return new Letter(
-                    number, id, from, address, reply, subject, time, to, owner, uid, box, original);
+                    number, id, from, address, reply, subject, time, to, owner, uid, box, original,
+                    received);
         }
     }
 
@@ -160,6 +188,20 @@ final class MailClient implements AutoCloseable {
 
         Batch(int total) {
             this.total = total;
+        }
+
+        List<Letter> since(long cutoff, long now, String owner) {
+            List<Letter> rows = new ArrayList<>();
+            if (cutoff <= 0 || cutoff > now) return rows;
+            for (Letter item : letters) {
+                if (item.box != Box.INBOX
+                        || !owner.equals(item.owner)
+                        || item.received <= cutoff
+                        || item.received > now) continue;
+                rows.add(item);
+            }
+            rows.sort((a, b) -> Long.compare(b.received, a.received));
+            return rows.subList(0, Math.min(rows.size(), HOME_LIMIT));
         }
     }
 
@@ -292,6 +334,7 @@ final class MailClient implements AutoCloseable {
     public synchronized void close() {
         closed = true;
         summaries.clear();
+        homeSummaries.clear();
         if (password != null) Arrays.fill(password, '\0');
         password = null;
     }
@@ -346,6 +389,30 @@ final class MailClient implements AutoCloseable {
             Consumer<Batch> initial,
             BooleanSupplier interrupted)
             throws MessagingException, IOException {
+        return recent(box, before, previews, initial, interrupted, -1);
+    }
+
+    // Home only needs the newest headers. Do not purge the inbox preview cache or
+    // populate it with incomplete entries, even if message previews are enabled.
+    Batch homeHeaders(long cutoff, BooleanSupplier interrupted)
+            throws MessagingException, IOException {
+        return homeHeaders(cutoff, null, interrupted);
+    }
+
+    Batch homeHeaders(long cutoff, Consumer<Batch> initial, BooleanSupplier interrupted)
+            throws MessagingException, IOException {
+        return recent(Box.INBOX, 0, false, initial, interrupted, Math.max(0, cutoff));
+    }
+
+    private Batch recent(
+            Box box,
+            int before,
+            boolean previews,
+            Consumer<Batch> initial,
+            BooleanSupplier interrupted,
+            long homeSince)
+            throws MessagingException, IOException {
+        boolean home = homeSince >= 0;
         check();
         if (box != Box.INBOX) return local().list(this, box, before, previews);
         return receive(
@@ -354,10 +421,11 @@ final class MailClient implements AutoCloseable {
                     if (before > total + 1) throw new RefreshNeeded();
                     int end = before <= 0 ? total : Math.min(before - 1, total);
                     Batch batch = new Batch(total);
-                    synchronized (this) {
-                        if (cachedPreviews != previews) summaries.clear();
-                        cachedPreviews = previews;
-                    }
+                    if (!home)
+                        synchronized (this) {
+                            if (cachedPreviews != previews) summaries.clear();
+                            cachedPreviews = previews;
+                        }
                     // JavaMail's UID fetch reads the whole UID list. Avoid doing that
                     // for very large inboxes or for a single remaining message.
                     if (folders != null && end > 1 && total <= BULK_UID_LIMIT) fetchUids(inbox);
@@ -375,8 +443,17 @@ final class MailClient implements AutoCloseable {
                     boolean prefixes = previews;
                     int id = end;
                     boolean published = false;
-                    while (id > 0 && batch.letters.size() < BATCH && end - id < 3 * BATCH) {
+                    int limit = home ? HOME_LIMIT : BATCH;
+                    while (id > 0 && batch.letters.size() < limit && end - id < 3 * BATCH) {
                         check();
+                        // Allow for out-of-order deliveries while avoiding a long sequence of
+                        // header requests on a quiet day.
+                        if (home && homeSince > 0 && batch.letters.size() >= 5) {
+                            int n = batch.letters.size();
+                            if (batch.letters.get(n - 1).received <= homeSince
+                                    && batch.letters.get(n - 2).received <= homeSince
+                                    && batch.letters.get(n - 3).received <= homeSince) break;
+                        }
                         if (initial != null && !published && batch.letters.size() >= 3) {
                             // Send a stable slice. The caller may choose to open one of these
                             // messages immediately instead of waiting for the rest of the list.
@@ -387,14 +464,14 @@ final class MailClient implements AutoCloseable {
                             published = true;
                             initial.accept(slice);
                         }
-                        if (published && interrupted.getAsBoolean()) break;
+                        if ((home || published) && interrupted.getAsBoolean()) break;
                         POP3Message remote = (POP3Message) inbox.getMessage(id);
                         String uid = uid(inbox, remote);
-                        Letter prior = cached(uid);
+                        Letter prior = cached(uid, home);
                         if (prior != null) {
                             if (!hidden.contains(prior.key)) {
                                 Letter row = prior.in(id, Box.INBOX);
-                                row.preview = prior.preview;
+                                if (!home) row.preview = prior.preview;
                                 batch.letters.add(row);
                             }
                             id--;
@@ -408,7 +485,7 @@ final class MailClient implements AutoCloseable {
                             Letter row = header(message, id, owner, uid);
                             if (!hidden.contains(row.key)) {
                                 if (prefixes) row.preview = preview(message);
-                                if (!previews || prefixes) remember(row);
+                                if (home || !previews || prefixes) remember(row, home);
                                 batch.letters.add(row);
                             }
                         }
@@ -419,13 +496,16 @@ final class MailClient implements AutoCloseable {
                 });
     }
 
-    private synchronized Letter cached(String uid) {
-        return uid.isEmpty() ? null : summaries.get(uid);
+    private synchronized Letter cached(String uid, boolean home) {
+        if (uid.isEmpty()) return null;
+        Letter recent = summaries.get(uid);
+        return recent == null && home ? homeSummaries.get(uid) : recent;
     }
 
-    private synchronized void remember(Letter row) {
+    private synchronized void remember(Letter row, boolean home) {
         // Only cache RFC 1939 unique IDs. Never hold onto a result after close().
-        if (!closed && row.uid.matches("[!-~]{1,70}")) summaries.put(row.uid, row);
+        if (!closed && row.uid.matches("[!-~]{1,70}"))
+            (home ? homeSummaries : summaries).put(row.uid, row);
     }
 
     private static void fetchUids(POP3Folder inbox) throws MessagingException {
@@ -542,7 +622,29 @@ final class MailClient implements AutoCloseable {
                 owner,
                 uid,
                 Box.INBOX,
-                Box.INBOX);
+                Box.INBOX,
+                received(message, when));
+    }
+
+    // The first Received trace is the final delivery hop. The sender's Date may
+    // be hours earlier. Keep Date in the existing key used by saved POP folders.
+    private static long received(MimeMessage message, Date fallback) throws MessagingException {
+        String[] traces = message.getHeader("Received");
+        if (traces != null) {
+            javax.mail.internet.MailDateFormat format = new javax.mail.internet.MailDateFormat();
+            for (int i = 0; i < Math.min(8, traces.length); i++) {
+                String line = traces[i];
+                int split = line.lastIndexOf(';');
+                if (split < 0 || line.length() - split > 256) continue;
+                try {
+                    Date arrival = format.parse(line.substring(split + 1).trim());
+                    if (arrival != null) return arrival.getTime();
+                } catch (java.text.ParseException | IllegalArgumentException ignored) {
+                    // Malformed transit stamps must not break the inbox.
+                }
+            }
+        }
+        return fallback == null ? 0 : fallback.getTime();
     }
 
     private static InternetAddress first(Address[] list) {

@@ -36,7 +36,6 @@ public final class MailPreviewTest extends Instrumentation {
 
         public void onCreate(Bundle state) {
             super.onCreate(state);
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
             setupWindow();
             links = new MailLinks(this, address -> recipient = address);
             preview = new MailAttachments(this, links);
@@ -218,7 +217,7 @@ public final class MailPreviewTest extends Instrumentation {
                     check(
                             (host.dialog.getWindow().getAttributes().flags
                                             & WindowManager.LayoutParams.FLAG_SECURE)
-                                    != 0);
+                                    == 0);
                     return null;
                 });
     }

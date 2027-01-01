@@ -14,13 +14,26 @@ final class AcademicRecords {
     final boolean cut;
     final List<Group> groups = new ArrayList<>();
     final List<String> actions = new ArrayList<>();
+    private static final Pattern COURSE_TITLE =
+            Pattern.compile(
+                    "(?:課程|科目)\\s*(?:[（(]?(?:中文|英文|中|英)[)）]?)?\\s*(?:名稱|名)|中文課名|英文課名|課名"
+                        + "|^(?:課程|科目)(?:[（(].*[)）])?$|(?:course|subject)\\s*(?:(?:english|chinese)\\s*)?(?:title|name)"
+                        + "|^(?:course|subject)(?:\\s*[(].*[)])?$",
+                    Pattern.CASE_INSENSITIVE);
     private static final Pattern TITLE =
             Pattern.compile(
-                    "課程名稱|科目名稱|課名|活動名稱|學期|學年|course (title|name)|semester|term|activity name",
+                    "活動名稱|服務學習名稱|社團名稱|競賽名稱|^項目$|^名稱$|導師姓名|學期|學年|semester|term|(?:activity|club|advisor|competition)"
+                        + " name|^title$|^name$|^event$",
                     Pattern.CASE_INSENSITIVE);
     private static final Pattern GRADE =
             Pattern.compile(
                     "成績|等第|分數|grade(?! points)|^score$|^gpa$|名次|排名|^rank",
+                    Pattern.CASE_INSENSITIVE);
+    private static final Pattern PUBLICATION =
+            Pattern.compile(
+                    "(?:成績|等第)(?:狀態|進度|註記|確認|繳交情形|送交情形)|(?:公布|公告)情形|是否(?:正式|公布|公告|確認|送交|繳交)|^正式$"
+                        + "|(?:grade|score|official)\\s+status|^official[?]?$"
+                        + "|publication|(?:released|posted|published)(?!\\s+(?:grade|score)\\b)",
                     Pattern.CASE_INSENSITIVE);
 
     static String service(String url) {
@@ -39,16 +52,58 @@ final class AcademicRecords {
         final List<List<String>> rows = new ArrayList<>();
 
         int primary(List<String> values) {
-            int possible = -1;
+            return primary(values, false);
+        }
+
+        int primary(List<String> values, boolean zh) {
+            int best = -1, priority = -1;
             for (int i = 0; i < values.size(); i++) {
                 if (values.get(i).isEmpty()) continue;
-                if (possible < 0) possible = i;
-                if (i < keys.size() && TITLE.matcher(keys.get(i)).find()) {
-                    if (keys.get(i).matches("(?i).*([名]|course).*")) return i;
-                    possible = i;
+                String key = i < keys.size() ? keys.get(i) : "";
+                int score = 0;
+                if (COURSE_TITLE.matcher(key).find()) {
+                    boolean english = key.matches("(?i).*(英文|english|\\ben\\b).*");
+                    boolean chinese = key.matches("(?i).*(中文|chinese|\\bzh\\b).*");
+                    score = (zh && chinese || !zh && english) ? 5 : (english || chinese) ? 3 : 4;
+                } else if (TITLE.matcher(key).find()) {
+                    score = key.matches("(?i).*(學期|學年|semester|term).*") ? 1 : 2;
+                }
+                if (score > priority) {
+                    best = i;
+                    priority = score;
                 }
             }
-            return Math.max(0, possible);
+            return Math.max(0, best);
+        }
+
+        boolean courseName(int index) {
+            return index >= 0
+                    && index < keys.size()
+                    && COURSE_TITLE.matcher(keys.get(index)).find();
+        }
+
+        String title(List<String> fields, int index) {
+            String value = fields.get(index);
+            // Some responsive reports include desktop and mobile labels in the same cell.
+            if (courseName(index) && value.length() >= 4) {
+                int mid = value.length() / 2;
+                String first = value.substring(0, mid).trim();
+                if (first.length() >= 2
+                        && Character.isWhitespace(value.charAt(mid))
+                        && first.equals(value.substring(mid).trim())) return first;
+            }
+            return value;
+        }
+
+        boolean repeated(List<String> fields, int primary, int index) {
+            if (index == primary || fields.get(index).isEmpty()) return true;
+            if (!courseName(primary)) return false;
+            if (courseName(index)) return true;
+            String other = normalized(fields.get(index));
+            String original = title(fields, primary);
+            return other.equals(normalized(original))
+                    || other.equals(normalized(Board.displayTitle(original, true)))
+                    || other.equals(normalized(Board.displayTitle(original, false)));
         }
 
         boolean pending(List<String> values) {
@@ -59,6 +114,7 @@ final class AcademicRecords {
                         && waiting(values.get(1));
             for (int i = 0; i < keys.size(); i++) {
                 if (i == primary
+                        || statusKey(keys.get(i))
                         || !GRADE.matcher(keys.get(i)).find()
                         || keys.get(i).matches("(?i).*(?:grading|方式|進度|weight|狀態|status).*"))
                     continue;
@@ -70,16 +126,51 @@ final class AcademicRecords {
         private static boolean waiting(String value) {
             return value.trim()
                     .matches(
-                            "(?i)^(?:—+|–+|-+|[＊*]+|n/?a|not (?:available|released|posted|yet"
-                                + " graded)|unavailable|pending|未公布|尚未公布|未登錄|未送交|未上傳|尚無成績|未繳交|未評分|待公布)?$");
+                            "(?i)^(?:—+|–+|-+|[＊*]+|n/?a|not (?:yet"
+                                + " )?(?:available|released|posted|graded|published|submitted)"
+                                + "|unavailable|pending|withheld|unpublished|(?:尚)?未(?:公布|公告|登錄|送交|上傳|繳交|評分|開放)|尚無成績|待公布)?$");
+        }
+
+        private static boolean statusKey(String key) {
+            return PUBLICATION.matcher(key).find() || key.matches("(?i).*(?:狀態|^註記$|status).*");
+        }
+
+        int status(List<String> values, int primary) {
+            int fallback = -1;
+            for (int i = 0; i < Math.min(keys.size(), values.size()); i++) {
+                String key = keys.get(i);
+                if (!statusKey(key) || repeated(values, primary, i)) continue;
+                if (PUBLICATION.matcher(key).find()) return i;
+                if (fallback < 0
+                        && key.matches(
+                                "(?i)^(?:狀態|註記|status|.*(?:成績|等第).*狀態|(?:grade|score).*status)$"))
+                    fallback = i;
+            }
+            if (fallback >= 0) return fallback;
+            // Some reports place the publication status in the grade cell itself.
+            int grade = highlight(values, primary);
+            if (grade >= 0
+                    && waiting(values.get(grade))
+                    && !values.get(grade).trim().matches("(?:—+|–+|-+|[＊*]+|(?i:n/?a))"))
+                return grade;
+            return -1;
+        }
+
+        String statusText(List<String> values, int index) {
+            String value = values.get(index);
+            // An isolated yes/no is ambiguous. Preserve the university's label for flags.
+            return value.matches("(?i)^(?:yes|no|true|false|[yn01是否已未✓✔✗×])$")
+                    ? detail(values, index)
+                    : value;
         }
 
         int highlight(List<String> values, int primary) {
             if (keys.isEmpty() && values.size() == 2 && values.get(1).length() <= 18) return 1;
             for (int i = 0; i < keys.size() && i < values.size(); i++)
                 if (i != primary
+                        && !statusKey(keys.get(i))
+                        && !keys.get(i).matches("(?i).*(?:grading|方式|進度|weight).*")
                         && GRADE.matcher(keys.get(i)).find()
-                        && values.get(i).length() <= 18
                         && !values.get(i).isEmpty()) return i;
             return -1;
         }
@@ -102,13 +193,20 @@ final class AcademicRecords {
         java.util.Set<String> listed = new java.util.HashSet<>();
         for (Group g : groups) {
             for (int i = 0; i < g.keys.size(); i++) {
-                if (!g.keys.get(i)
-                        .matches(
-                                "(?i).*(課程名稱|科目名稱|課號|科目代號|課程編號|課名|科目名|course( name| code|"
-                                    + " title)?|subject).*"))
-                    continue;
+                if (!g.courseName(i)
+                        && !g.keys.get(i)
+                                .matches(
+                                        "(?i).*(課程名稱|科目名稱|課號|科目代號|課程編號|課名|科目名|course( name| code|"
+                                                + " title)?|subject).*")) continue;
                 for (List<String> row : g.rows)
-                    if (i < row.size() && !row.get(i).isEmpty()) listed.add(normalized(row.get(i)));
+                    if (i < row.size() && !row.get(i).isEmpty()) {
+                        String name = g.title(row, i);
+                        listed.add(normalized(name));
+                        if (g.courseName(i)) {
+                            listed.add(normalized(Board.displayTitle(name, true)));
+                            listed.add(normalized(Board.displayTitle(name, false)));
+                        }
+                    }
             }
         }
         return listed;
@@ -116,6 +214,8 @@ final class AcademicRecords {
 
     static boolean listed(java.util.Set<String> listed, String title, String code) {
         return listed.contains(normalized(title))
+                || listed.contains(normalized(Board.displayTitle(title, true)))
+                || listed.contains(normalized(Board.displayTitle(title, false)))
                 || !code.isEmpty() && listed.contains(normalized(code));
     }
 
@@ -151,7 +251,14 @@ final class AcademicRecords {
                 }
                 if (content) g.rows.add(row);
             }
-            if (!g.rows.isEmpty()) groups.add(g);
+            // Desktop and mobile tables can coexist. Keep retakes in distinct terms.
+            boolean duplicate = false;
+            for (Group old : groups)
+                if (old.name.equals(g.name) && old.keys.equals(g.keys) && old.rows.equals(g.rows)) {
+                    duplicate = true;
+                    break;
+                }
+            if (!g.rows.isEmpty() && !duplicate) groups.add(g);
         }
     }
 
@@ -175,14 +282,15 @@ final class AcademicRecords {
             blocks =
                     zh
                             ? "[{name:'114 學年度 · 第一學期',keys:[],rows:[['平均績點','4.00'],['系排名','12 /"
-                                  + " 104'],['修得學分','12']]},{name:'課程成績',keys:['課程名稱','學分','成績'],rows:[['資料結構','3','A+'],['線性代數','3','A'],['微觀經濟學','3','A'],['學術英文','3','A-'],['自然語言處理','3','']]}]"
+                                  + " 104'],['修得學分','12']]},{name:'課程成績',keys:['課程名稱','學分','成績','成績狀態'],rows:[['資料結構','3','A+','已公布'],['線性代數','3','A','已公布'],['微觀經濟學','3','A','已公布'],['學術英文','3','A-','已公布'],['自然語言處理','3','','尚未公布']]}]"
                             : "[{name:'Fall 2025 · 114-1',keys:[],rows:[['Semester"
                                   + " GPA','4.00'],['Department rank','12 / 104'],['Credits"
                                   + " earned','12']]},{name:'Course grades',keys:['Course"
-                                  + " name','Credits','Grade'],rows:[['Data"
-                                  + " Structures','3','A+'],['Linear"
-                                  + " Algebra','3','A'],['Microeconomics','3','A'],['Academic"
-                                  + " English','3','A-'],['Natural Language Processing','3','']]}]";
+                                  + " name','Credits','Grade','Grade status'],rows:[['Data"
+                                  + " Structures','3','A+','Published'],['Linear"
+                                  + " Algebra','3','A','Published'],['Microeconomics','3','A','Published'],['Academic"
+                                  + " English','3','A-','Published'],['Natural Language"
+                                  + " Processing','3','','Not yet released']]}]";
         } else {
             blocks =
                     zh

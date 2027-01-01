@@ -47,6 +47,11 @@ public final class CoolProvider extends ContentProvider {
         return active(owner).buildUpon().appendPath("course").appendPath(cid).build();
     }
 
+    static Uri schedule(String owner, String cid) {
+        if (!CoolApi.validId(owner) || !CoolApi.validId(cid)) throw new IllegalArgumentException();
+        return active(owner).buildUpon().appendPath("dates").appendPath(cid).build();
+    }
+
     private static String owner(Uri uri) {
         if (uri == null) return null;
         if (ACTIVE.equals(uri)) return "";
@@ -56,7 +61,10 @@ public final class CoolProvider extends ContentProvider {
         if (!CoolApi.validId(id)) return null;
         if (parts.size() == 2) return active(id).equals(uri) ? id : null;
         String cid = parts.get(3);
-        return CoolApi.validId(cid) && course(id, cid).equals(uri) ? id : null;
+        return CoolApi.validId(cid)
+                        && (course(id, cid).equals(uri) || schedule(id, cid).equals(uri))
+                ? id
+                : null;
     }
 
     static void endSession() {
@@ -66,6 +74,15 @@ public final class CoolProvider extends ContentProvider {
     @Override
     public boolean onCreate() {
         return true;
+    }
+
+    @Override
+    public android.os.Bundle call(String method, String arg, android.os.Bundle extras) {
+        if (Binder.getCallingUid() != Process.myUid()) return null;
+        if ("clearCourseCache".equals(method) && getContext() != null)
+            return CourseCache.clear(getContext().getCacheDir()) ? android.os.Bundle.EMPTY : null;
+        if (HomeworkChannel.METHOD.equals(method)) return HomeworkChannel.accept(extras);
+        return null;
     }
 
     @Override
@@ -87,7 +104,13 @@ public final class CoolProvider extends ContentProvider {
                             return;
                         }
                         try {
-                            out.write(read(expectedOwner, cid));
+                            out.write(
+                                    read(
+                                            expectedOwner,
+                                            cid,
+                                            !cid.isEmpty()
+                                                    && "dates"
+                                                            .equals(uri.getPathSegments().get(2))));
                         } finally {
                             running.set(false);
                         }
@@ -101,7 +124,7 @@ public final class CoolProvider extends ContentProvider {
         return ("{\"error\":\"" + code + "\"}").getBytes(StandardCharsets.UTF_8);
     }
 
-    private byte[] read(String expectedOwner, String onlyCourse) {
+    private byte[] read(String expectedOwner, String onlyCourse, boolean dates) {
         try {
             final int started = generation.get();
             final long deadline = SystemClock.elapsedRealtime() + 100_000L;
@@ -252,9 +275,11 @@ public final class CoolProvider extends ContentProvider {
                             },
                             Board.now().toLocalDate());
             JSONObject result =
-                    onlyCourse.isEmpty()
-                            ? service.read(expectedOwner)
-                            : service.readCourse(expectedOwner, onlyCourse);
+                    dates
+                            ? service.readSchedule(expectedOwner, onlyCourse)
+                            : onlyCourse.isEmpty()
+                                    ? service.read(expectedOwner)
+                                    : service.readCourse(expectedOwner, onlyCourse);
             if (generation.get() != started) return error("signin");
             byte[] bytes = result.toString().getBytes(StandardCharsets.UTF_8);
             return bytes.length > CoolApi.LIMIT ? error("size") : bytes;

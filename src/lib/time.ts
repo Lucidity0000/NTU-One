@@ -55,7 +55,16 @@ export function monthDays(day: string) {
 export function formatDay(
   day: string,
   lang: Language,
-  style: 'full' | 'medium' | 'short' | 'week' | 'weekday' | 'month' | 'monthName' | 'long' = 'short',
+  style:
+    | 'full'
+    | 'medium'
+    | 'short'
+    | 'week'
+    | 'weekday'
+    | 'month'
+    | 'shortMonth'
+    | 'monthName'
+    | 'long' = 'short',
 ) {
   const opts: Intl.DateTimeFormatOptions = {
     full: { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' },
@@ -64,6 +73,7 @@ export function formatDay(
     week: { weekday: 'short' },
     weekday: { weekday: 'long' },
     month: { year: 'numeric', month: 'long' },
+    shortMonth: { year: 'numeric', month: 'short' },
     monthName: { month: 'long' },
     long: { month: 'long', day: 'numeric' },
   }[style] as Intl.DateTimeFormatOptions
@@ -87,12 +97,15 @@ export function timeAgo(posted: string, now: string, lang: Language) {
   }
   return relativeDay(posted, dayOf(now), lang)
 }
-export function taskSort(a: Task, b: Task) {
-  return (
-    Number(a.done) - Number(b.done) ||
-    (a.due || '9999').localeCompare(b.due || '9999') ||
+export function byDeadline(latestFirst: boolean) {
+  return (a: Task, b: Task) =>
+    Number(!a.due) - Number(!b.due) ||
+    (latestFirst ? b.due.localeCompare(a.due) : a.due.localeCompare(b.due)) ||
     a.title.localeCompare(b.title)
-  )
+}
+const earliest = byDeadline(false)
+export function taskSort(a: Task, b: Task) {
+  return Number(a.done) - Number(b.done) || earliest(a, b)
 }
 export function eventsOn(events: EventItem[], day: string) {
   const list: EventItem[] = []

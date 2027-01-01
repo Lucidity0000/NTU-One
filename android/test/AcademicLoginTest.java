@@ -8,6 +8,34 @@ public final class AcademicLoginTest {
     }
 
     public static void main(String[] args) {
+        // The first visit can have several redirects. None may be mistaken for the
+        // requested university service when the native progress surface is visible.
+        for (String auth :
+                new String[] {
+                    MyNtuSites.signIn(true),
+                    MyNtuSites.signIn(false),
+                    LOGIN,
+                    MyNtuSites.LOGIN_ORIGIN + "/p/s/login2/p6.php?url=demo",
+                    MyNtuSites.LOGIN_ORIGIN + "/p/s/login2/verify.php",
+                    MyNtuSites.find("leave").url,
+                    MyNtuSites.find("records").url,
+                    CourseCatalog.LEGACY_LOGIN,
+                    CourseCatalog.MODERN_LOGIN,
+                    "https://nol2.aca.ntu.edu.tw/nol/auth.php",
+                    "https://adfs.ntu.edu.tw/adfs/ls/?challenge=sample"
+                }) check(MyNtuSites.signingIn(auth));
+        for (String service :
+                new String[] {
+                    MyNtuSites.find("portal").url,
+                    MyNtuSites.find("events").url,
+                    MyNtuSites.find("grades").url,
+                    MyNtuSites.find("portfolio").url,
+                    CourseCatalog.MODERN,
+                    CourseCatalog.legacy(true),
+                    CourseCatalog.legacy(false),
+                    "https://my.ntu.edu.tw/stuLeaveManagement/index.aspx"
+                }) check(!MyNtuSites.signingIn(service));
+
         AcademicLogin flow = new AcademicLogin();
         // An already active NTU session can serve the initial report. A report reload
         // can be the first page that actually asks for sign-in.
@@ -47,6 +75,6 @@ public final class AcademicLoginTest {
         check(!expired.claim(after, LOGIN, AcademicLogin.WAIT_MS, true, true));
         System.out.println(
                 "PASS  academic sign-in waits for the active visible form, ignores redirects, stale"
-                    + " callbacks, interruption, timeout and duplicate attempts");
+                        + " callbacks, interruption, timeout and duplicate attempts");
     }
 }

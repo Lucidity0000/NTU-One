@@ -8,32 +8,48 @@ import java.util.List;
 /** The bottom bar and its starting destination are one validated preference. */
 final class NavLayout {
     static final int LIMIT = 5;
-    static final String DEFAULT = "home,courses,tasks,calendar,mail";
+    private static final String OLD_DEFAULT = "home,courses,tasks,calendar,mail";
+    static final String DEFAULT = "home,courses,tasks,grades,mail";
     static final List<String> PAGES =
             Collections.unmodifiableList(
                     Arrays.asList(
                             "home",
                             "courses",
                             "tasks",
-                            "calendar",
                             "mail",
                             "grades",
                             "announcements",
                             "myntu",
-                            "more",
-                            "settings"));
+                            "profile"));
     private final ArrayList<String> chosen = new ArrayList<>();
     final List<String> items = Collections.unmodifiableList(chosen);
     private String first;
 
+    // Preserve old shortcuts and saved start pages as destinations are consolidated.
+    static String canonical(String id) {
+        if ("calendar".equals(id)) return "tasks";
+        return "more".equals(id) || "settings".equals(id) ? "profile" : id;
+    }
+
     NavLayout(String order, String start) {
+        if (OLD_DEFAULT.equals(order)) order = DEFAULT;
         if (order != null && order.length() <= 512) {
-            for (String id : order.split(","))
+            for (String old : order.split(",")) {
+                String id = canonical(old);
                 if (PAGES.contains(id) && !chosen.contains(id) && chosen.size() < LIMIT)
                     chosen.add(id);
+            }
         }
         if (chosen.isEmpty()) chosen.addAll(Arrays.asList(DEFAULT.split(",")));
+        start = canonical(start);
         first = chosen.contains(start) ? start : chosen.get(0);
+    }
+
+    static String adjacent(List<String> items, String page, int delta) {
+        int index = items.indexOf(page);
+        if (index < 0 || Math.abs(delta) != 1 || index + delta < 0 || index + delta >= items.size())
+            return "";
+        return items.get(index + delta);
     }
 
     String start() {

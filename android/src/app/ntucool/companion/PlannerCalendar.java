@@ -237,9 +237,23 @@ final class PlannerCalendar {
         String uid = e.get("UID");
         if (e.title.isEmpty()
                 || e.get("STATUS").equalsIgnoreCase("CANCELLED")
-                || uid.length() > 1024
-                || e.get(key).isEmpty()) {
+                || uid.length() > 1024) {
             skipped++;
+            return;
+        }
+        if (e.get(key).isEmpty()) {
+            // A non-recurring VTODO may omit both dates. Keep it out of the calendar
+            // until the user assigns a planner date. A broken event is still invalid.
+            if (e.todo
+                    && !"EVENT".equals(e.get("X-COOL-KIND"))
+                    && !e.fields.containsKey("DTSTART")
+                    && !e.fields.containsKey("DUE")
+                    && !e.fields.containsKey("RRULE")
+                    && !e.fields.containsKey("RDATE")
+                    && !e.fields.containsKey("RECURRENCE-ID")
+                    && !e.fields.containsKey("DURATION")) {
+                add(e, "", "", uid.isEmpty() ? e.title + "--" + e.url : uid, false);
+            } else skipped++;
             return;
         }
         ZonedDateTime start = e.time(key), end = start;
@@ -346,7 +360,11 @@ final class PlannerCalendar {
     }
 
     private void add(Entry e, ZonedDateTime from, ZonedDateTime to, String uid, boolean date) {
-        String value = local(from), finish = local(to), id = "ics:" + uid;
+        add(e, local(from), local(to), uid, date);
+    }
+
+    private void add(Entry e, String value, String finish, String uid, boolean date) {
+        String id = "ics:" + uid;
         String body = limit(e.get("DESCRIPTION"), 12000), roomName = limit(e.get("LOCATION"), 500);
         room -=
                 300
@@ -440,23 +458,29 @@ final class PlannerCalendar {
     }
 
     static String export(Board board, boolean zh) {
+        return export(board, zh, false);
+    }
+
+    static String export(Board board, boolean zh, boolean todos) {
         StringBuilder out =
                 new StringBuilder(
                         "BEGIN:VCALENDAR\r\n"
-                            + "VERSION:2.0\r\n"
-                            + "PRODID:-//NTU One//Student Planner//EN\r\n"
-                            + "CALSCALE:GREGORIAN\r\n"
-                            + "X-WR-CALNAME:NTU One\r\n");
+                                + "VERSION:2.0\r\n"
+                                + "PRODID:-//NTU One//Student Planner//EN\r\n"
+                                + "CALSCALE:GREGORIAN\r\n"
+                                + "X-WR-CALNAME:NTU One\r\n");
         String stamp = LocalDateTime.now(ZoneOffset.UTC).format(BASIC) + "Z";
         for (String key : new String[] {"events", "tasks"})
             for (JSONObject item : board.tables.get(key).values()) {
                 boolean task = key.equals("tasks");
                 String id = str(item, "id"), begin = str(item, task ? "due" : "start");
-                if (begin.isEmpty()) continue;
+                if (todos && (!task || item.optBoolean("done"))) continue;
+                if (begin.isEmpty() && !todos) continue;
+                String type = begin.isEmpty() ? "VTODO" : "VEVENT";
                 JSONObject c = board.course(item);
                 String title = name(item, "title", zh), course = name(c, "title", zh);
                 String uid = id.startsWith("ics:") ? id.substring(4) : id + "@cool-companion.local";
-                line(out, "BEGIN:VEVENT");
+                line(out, "BEGIN:" + type);
                 line(out, "UID:" + escape(uid));
                 line(out, "DTSTAMP:" + stamp);
                 line(
@@ -468,7 +492,7 @@ final class PlannerCalendar {
                 }
                 line(out, "X-COOL-KIND:" + (task ? "TASK" : "EVENT"));
                 if (task) {
-                    line(out, "DTSTART:" + utc(begin));
+                    if (!begin.isEmpty()) line(out, "DTSTART:" + utc(begin));
                     line(out, "X-COOL-DONE:" + (item.optBoolean("done") ? "TRUE" : "FALSE"));
                 } else {
                     String end = str(item, "end"), until = str(item, "weeklyUntil");
@@ -497,7 +521,7 @@ final class PlannerCalendar {
                 String body = name(item, "body", zh), url = link(str(item, "url"));
                 if (!body.isEmpty()) line(out, "DESCRIPTION:" + escape(body));
                 if (!url.isEmpty()) line(out, "URL:" + url);
-                line(out, "END:VEVENT");
+                line(out, "END:" + type);
             }
         line(out, "END:VCALENDAR");
         return out.toString();

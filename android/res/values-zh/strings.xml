@@ -12,6 +12,9 @@
     <string name="go_mail">信箱</string>
     <string name="go_tasks">待辦</string>
     <string name="go_calendar">行事曆</string>
-    <string name="widget_name">下一個待辦</string>
-    <string name="widget_description">查看下一個截止時間並開啟信箱。</string>
+    <string name="widget_name">待辦清單</string>
+    <string name="widget_description">捲動瀏覽待辦、開啟作業或從 COOL 更新。</string>
+    <string name="widget_refresh">更新待辦</string>
+    <string name="widget_settings">設定小工具</string>
+    <string name="calendar_widget_description">按週或月查看待辦與行程，點選日期開啟當日清單。</string>
 </resources>

@@ -10,15 +10,16 @@ import { sampleBoard } from '../src/lib/sample.ts'
 
 const dest = join(process.argv[2], 'mobile')
 mkdirSync(dest, { recursive: true })
+for (const lang of ['en', 'zh']) copyFileSync('android/academic-' + lang + '.tsv', join(dest, 'academic-' + lang + '.tsv'))
 function raster(name, svg, width) {
   const r = new Resvg(svg, { fitTo: { mode: 'width', value: width } })
   writeFileSync(join(dest, name + '.png'), r.render().asPng())
 }
-for (const name of `House BookOpen ListChecks CalendarDays Ellipsis Search Bell ChevronRight
+for (const name of `GripVertical Moon Sun SlidersHorizontal ArrowDownUp RefreshCcw CalendarRange CalendarCheck Cloud House BookOpen ListChecks CalendarDays Ellipsis Search Bell ChevronRight
   ChevronLeft ArrowLeft ArrowRight Star Clock Plus X Check Calendar CheckCheck Download Upload
   MapPin Pencil Settings Megaphone GraduationCap ExternalLink Link2 User Languages CircleHelp
   BookMarked Bookmark RotateCcw Trash2 CheckCircle2 FolderOpen CalendarPlus NotepadText
-  ClipboardList AlignLeft Circle ChevronDown Save FileText ArrowUpRight
+  ClipboardList AlignLeft Circle ChevronDown ChevronUp Save FileText ArrowUpRight
   Mail MailOpen MailCheck Inbox Send Reply Paperclip ShieldCheck LockKeyhole Globe RefreshCw
   LogIn LogOut SquarePen WifiOff PanelsTopLeft CircleAlert ShieldAlert CloudDownload
   LibraryBig FileDown ArrowDownToLine KeyRound University ArrowUp ArrowDown ChartNoAxesColumn`.split(/\s+/)) {

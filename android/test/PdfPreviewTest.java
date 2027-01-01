@@ -45,7 +45,6 @@ public final class PdfPreviewTest extends Instrumentation {
         @Override
         public void onCreate(Bundle state) {
             super.onCreate(state);
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
             setupWindow();
             attachments = new MailAttachments(this);
         }
@@ -456,11 +455,11 @@ public final class PdfPreviewTest extends Instrumentation {
                 ui(
                         () -> {
                             int flags = host.dialog.getWindow().getAttributes().flags;
-                            if ((flags & WindowManager.LayoutParams.FLAG_SECURE) == 0
+                            if ((flags & WindowManager.LayoutParams.FLAG_SECURE) != 0
                                     || list.getWidth() != pan.getWidth()
                                     || text(root(), "Save a copy") == null
                                     || find(root(), SeekBar.class).getMax() != COUNT - 1)
-                                throw new AssertionError("privacy or fit");
+                                throw new AssertionError("screenshots or fit");
                             int[] at = new int[2];
                             list.getLocationOnScreen(at);
                             int distance =

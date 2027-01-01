@@ -47,7 +47,7 @@ uncertain = []
 reads = []
 tops = []
 sessions = []
-scenarios = {name: [] for name in ("delta", "uidless", "single", "priority", "large")}
+scenarios = {name: [] for name in ("delta", "uidless", "single", "priority", "large", "home")}
 errors = []
 
 
@@ -136,6 +136,8 @@ class Service(socketserver.StreamRequestHandler):
                     if cmd == "TOP":
                         lines = int(args[1])
                         assert lines in (0, 32)
+                        if account == "home" and len(scenarios[account]) == 1:
+                            assert lines == 0, "Home must never fetch a body prefix"
                         tops.append((i, lines))
                         if indices[i] == 2 and lines:
                             self.line("-ERR headers only")
@@ -251,7 +253,7 @@ with tempfile.TemporaryDirectory() as root:
         assert tops[18:33] == [(i, 0) for i in range(17, 2, -1)], tops
         assert tops[33:36] == [(2, 32), (2, 0), (1, 0)], tops
         for account, counts in (("delta", [5, 1]), ("uidless", [5, 5]),
-                                ("single", [5, 0]), ("priority", [3]), ("large", [15, 0])):
+                                ("single", [5, 0]), ("priority", [3]), ("large", [15, 0]), ("home", [5, 0, 5, 0, 0])):
             assert [s.count("TOP") for s in scenarios[account]] == counts, scenarios
         assert [s.count("UIDL one") for s in scenarios["single"]] == [5, 5], scenarios
         assert [s.count("UIDL one") for s in scenarios["large"]] == [15, 15], scenarios

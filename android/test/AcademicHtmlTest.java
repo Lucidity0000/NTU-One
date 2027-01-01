@@ -21,7 +21,7 @@ public final class AcademicHtmlTest {
                         "grades",
                         GRADES,
                         "<title>Grades</title><dl><dt>Semester"
-                            + " GPA</dt><dd>3.72</dd></dl><h2>113-2</h2>"
+                                + " GPA</dt><dd>3.72</dd></dl><h2>113-2</h2>"
                                 + EXAMPLE
                                 + "<table><tr><th>系排名</th><td>9 /"
                                 + " 105</td><th>學分</th><td>17</td></tr></table>");
@@ -80,7 +80,7 @@ public final class AcademicHtmlTest {
                                 "portfolio",
                                 EPO,
                                 "<form><textarea>draft</textarea><input type='text'"
-                                    + " value='student'></form>")
+                                        + " value='student'></form>")
                         == null);
         for (String url :
                 new String[] {
@@ -106,6 +106,83 @@ public final class AcademicHtmlTest {
         check(
                 AcademicHttp.decode(EXAMPLE.getBytes(StandardCharsets.UTF_8), "text/html")
                         .equals(EXAMPLE));
+        AcademicHtml mix =
+                AcademicHtml.parse(
+                        "portfolio",
+                        EPO,
+                        "<main><div class='info'><span"
+                            + " data-i18n='teacher-info-name'>導師姓名：</span>徐老師</div><div><span"
+                            + " data-i18n='club-position'>職別</span><span"
+                            + " data-i18n='club-title'>職稱</span></div>"
+                            + "<h2>社團經歷</h2><table><tr><th>學年期</th><th>社團名稱</th><th>職稱</th></tr><tr><td"
+                            + " rowspan='2'>114-2</td><td>棋社</td><td>社長</td></tr><tr><td>電影社</td><td>社員</td></tr></table><h3>服務學習</h3><div"
+                            + " class='activity-item'><a href='#'>校園導覽</a></div><div"
+                            + " class='overlay'><div class='activity-item'>Private"
+                            + " dialog</div></div></main>");
+        check(mix.records.groups.size() == 3);
+        check(mix.records.groups.get(0).rows.size() == 1);
+        check(mix.records.groups.get(0).rows.get(0).equals(Arrays.asList("導師姓名", "徐老師")));
+        AcademicRecords.Group clubs = mix.records.groups.get(1);
+        check(clubs.rows.get(1).equals(Arrays.asList("114-2", "電影社", "社員")));
+        check(clubs.primary(clubs.rows.get(1)) == 1);
+        check(mix.records.groups.get(2).rows.get(0).equals(Arrays.asList("校園導覽")));
+        AcademicHtml responsive =
+                AcademicHtml.parse(
+                        "grades",
+                        GRADES,
+                        "<title>成績</title><table><tr><td data-label='課程中文名稱'>線性代數</td><td"
+                                + " data-label='課程英文名稱'>Linear Algebra</td><td"
+                                + " data-label='Grade'>A</td></tr></table>");
+        AcademicRecords.Group dual = responsive.records.groups.get(0);
+        check(
+                dual.primary(dual.rows.get(0), true) == 0
+                        && dual.primary(dual.rows.get(0), false) == 1);
+        check(dual.repeated(dual.rows.get(0), 1, 0));
+        check(dual.title(Arrays.asList("線性代數 線性代數"), 0).equals("線性代數"));
+        check(AcademicRecords.listed(responsive.records.listedCourses(), "Linear Algebra", ""));
+        check(AcademicRecords.listed(responsive.records.listedCourses(), "線性代數", ""));
+        AcademicRecords.Group styles = new AcademicRecords.Group();
+        styles.keys.addAll(
+                Arrays.asList("課程（中）名稱", "Course English Name", "Other", "Credits", "Grade"));
+        java.util.List<String> fields =
+                Arrays.asList("線性代數", "Linear Algebra / 線性代數", "Linear Algebra", "3", "A+");
+        check(styles.primary(fields, false) == 1 && styles.primary(fields, true) == 0);
+        check(styles.repeated(fields, 1, 2) && !styles.repeated(fields, 1, 3));
+        AcademicRecords.Group statuses = new AcademicRecords.Group();
+        statuses.keys.addAll(Arrays.asList("Course name", "Grade status", "Grade", "Credits"));
+        fields = Arrays.asList("Calculus", "Published", "A", "3");
+        check(
+                statuses.status(fields, 0) == 1
+                        && statuses.highlight(fields, 0) == 2
+                        && !statuses.pending(fields));
+        fields = Arrays.asList("Calculus", "Pending", "", "3");
+        check(statuses.status(fields, 0) == 1 && statuses.pending(fields));
+        fields = Arrays.asList("Calculus", "", "Not yet released", "3");
+        check(statuses.status(fields, 0) == 2 && statuses.pending(fields));
+        fields = Arrays.asList("Calculus", "", "尚未登錄", "3");
+        check(statuses.status(fields, 0) == 2 && statuses.pending(fields));
+        fields = Arrays.asList("Calculus", "", "—", "3");
+        check(statuses.status(fields, 0) == -1 && statuses.pending(fields));
+        fields = Arrays.asList("Calculus", "Calculus", "A", "3");
+        check(statuses.status(fields, 0) == -1 && !statuses.pending(fields));
+        statuses.keys.clear();
+        statuses.keys.addAll(
+                Arrays.asList("Course name", "Enrollment status", "Published grade", "Official"));
+        fields = Arrays.asList("Calculus", "Enrolled", "A+", "Yes");
+        check(statuses.highlight(fields, 0) == 2 && statuses.status(fields, 0) == 3);
+        check(statuses.statusText(fields, 3).equals("Official  Yes"));
+        fields = Arrays.asList("Calculus", "Enrolled", "Withheld", "");
+        check(statuses.status(fields, 0) == 2 && statuses.pending(fields));
+        statuses.keys.clear();
+        statuses.keys.addAll(Arrays.asList("課程名稱", "修課狀態", "成績", "是否公布"));
+        fields = Arrays.asList("微積分", "修習中", "", "否");
+        check(statuses.status(fields, 0) == 3 && statuses.statusText(fields, 3).equals("是否公布  否"));
+        for (boolean zh : new boolean[] {true, false}) {
+            AcademicRecords.Group sample = AcademicRecords.example("grades", zh).groups.get(1);
+            check(sample.status(sample.rows.get(0), 0) == 3);
+            check(sample.highlight(sample.rows.get(0), 0) == 2);
+            check(sample.status(sample.rows.get(4), 0) == 3 && sample.pending(sample.rows.get(4)));
+        }
         int[] reads = {0};
         AcademicHttp transport =
                 new AcademicHttp(
@@ -125,6 +202,6 @@ public final class AcademicHtmlTest {
         check(transport.read("grades", GRADES, true) == null && reads[0] == 1);
         System.out.println(
                 "PASS  native academic parser, grade/portfolio navigation, private form exclusion,"
-                    + " session and charset handling");
+                        + " session and charset handling");
     }
 }

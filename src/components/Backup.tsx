@@ -27,15 +27,15 @@ function DownloadBackup() {
 export function BackupControls() {
   const { t, open } = useApp()
   return (
-    <section className="panel settings-block">
-      <h2>
+    <section className="account-info">
+      <h3>
         <Archive size={20} />
         {t('Planner backup', '計畫備份')}
-      </h2>
+      </h3>
       <p>
         {t(
-          'Move your personal planner to another device. Keep the file private as it includes your notes and grades.',
-          '將個人計畫移至其他裝置。備份包含筆記與成績，請妥善保管檔案。',
+          'Back up before clearing your data or changing devices. Keep the file private. It includes notes and grades.',
+          '更換裝置或清除資料前請先備份。備份包含筆記與成績，請妥善保管。',
         )}
       </p>
       <div className="btns">
@@ -82,7 +82,7 @@ export function RestoreBackup() {
       )
       return
     }
-    notify(t('Personal planner restored', '已還原個人計畫'))
+    notify(t('Backup restored', '已還原備份'))
   }
   return (
     <>
@@ -140,8 +140,8 @@ export function RestoreBackup() {
               <div className="confirm-area">
                 <p>
                   {t(
-                    'This will replace your current personal planner. Download a copy first to keep it.',
-                    '還原後會取代目前的個人計畫。如需保留原有資料，請先下載備份。',
+                    'This will replace your local data. Download a copy first to keep it.',
+                    '還原後會取代本機資料。如需保留原有資料，請先下載備份。',
                   )}
                 </p>
                 <div className="btns">

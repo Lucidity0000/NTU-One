@@ -1,6 +1,6 @@
 import { downloadFile } from './download.ts'
 import type { CalendarData } from './import.ts'
-import { covers, courseRoot, itemName, safeLink } from './model.ts'
+import { covers, courseRoot, itemName, refreshTask, safeLink } from './model.ts'
 import type { Board, EventItem, Language, Task } from './model.ts'
 import { dayOf, moveDay } from './time.ts'
 
@@ -32,7 +32,7 @@ function foldLine(text: string) {
   return output
 }
 
-export function makeCalendar(board: Board, lang: Language, now = new Date()) {
+export function makeCalendar(board: Board, lang: Language, now = new Date(), todosOnly = false) {
   const stampNow = utcTime(now)
   const lines = [
     'BEGIN:VCALENDAR',
@@ -46,12 +46,13 @@ export function makeCalendar(board: Board, lang: Language, now = new Date()) {
     const course = courses.get(item.courseId)
     const suffix = course ? ' [' + itemName(course, lang) + ']' : ''
     const task = 'due' in item
+    const component = task && !item.due ? 'VTODO' : 'VEVENT'
     const uid =
       item.source === 'calendar' && item.id.startsWith('ics:')
         ? item.id.slice(4)
         : item.id + '@cool-companion.local'
     lines.push(
-      'BEGIN:VEVENT',
+      'BEGIN:' + component,
       'UID:' + encodeText(uid),
       'DTSTAMP:' + stampNow,
       'SUMMARY:' + encodeText(itemName(item, lang) + suffix),
@@ -62,11 +63,8 @@ export function makeCalendar(board: Board, lang: Language, now = new Date()) {
         'X-COOL-CODE:' + encodeText(course.code),
       )
     if (task) {
-      lines.push(
-        'DTSTART:' + stamp(item.due),
-        'X-COOL-KIND:TASK',
-        'X-COOL-DONE:' + (item.done ? 'TRUE' : 'FALSE'),
-      )
+      if (item.due) lines.push('DTSTART:' + stamp(item.due))
+      lines.push('X-COOL-KIND:TASK', 'X-COOL-DONE:' + (item.done ? 'TRUE' : 'FALSE'))
     } else {
       lines.push('X-COOL-KIND:EVENT')
       if (item.allDay) {
@@ -90,15 +88,19 @@ export function makeCalendar(board: Board, lang: Language, now = new Date()) {
     if (body) lines.push('DESCRIPTION:' + encodeText(body))
     const link = safeLink(item.url)
     if (link) lines.push('URL:' + link)
-    lines.push('END:VEVENT')
+    lines.push('END:' + component)
   }
-  board.events.forEach(add)
-  board.tasks.filter((task) => task.due).forEach(add)
+  if (!todosOnly) board.events.forEach(add)
+  board.tasks.filter((task) => (todosOnly ? !task.done : task.due)).forEach(add)
   lines.push('END:VCALENDAR')
   return lines.map(foldLine).join('\r\n') + '\r\n'
 }
-export function downloadCalendar(board: Board, lang: Language) {
-  downloadFile('NTU-COOL.ics', makeCalendar(board, lang), 'text/calendar;charset=utf-8')
+export function downloadCalendar(board: Board, lang: Language, todosOnly = false) {
+  downloadFile(
+    todosOnly ? 'NTU-One-Todos.ics' : 'NTU-COOL.ics',
+    makeCalendar(board, lang, new Date(), todosOnly),
+    'text/calendar;charset=utf-8',
+  )
 }
 
 export function mergeCalendar(before: Board, incoming: CalendarData): Board {
@@ -127,7 +129,7 @@ export function mergeCalendar(before: Board, incoming: CalendarData): Board {
   for (const incomingTask of incoming.tasks) {
     const task = associate(incomingTask)
     const old = tasks.get(task.id)
-    tasks.set(task.id, old ? { ...task, done: old.done, memo: old.memo } : task)
+    tasks.set(task.id, old ? { ...refreshTask(task, old), done: old.done, memo: old.memo } : task)
     events.delete(task.id)
   }
   return {

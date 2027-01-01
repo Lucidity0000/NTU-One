@@ -11,7 +11,6 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
@@ -111,7 +110,7 @@ public final class AcademicActivity extends SignInHost {
                 46);
         rule(base);
         viewport = add(base, new FrameLayout(this), MATCH, 0, 1);
-        viewport.setBackgroundColor(FAINT);
+        viewport.setBackgroundColor(bg(FAINT));
         scroll = place(viewport, new ScrollView(this), MATCH, MATCH, Gravity.CENTER, 0, 0);
         scroll.setFillViewport(true);
         scroll.setSaveEnabled(false);
@@ -127,7 +126,6 @@ public final class AcademicActivity extends SignInHost {
     }
 
     private void protect() {
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         if (Build.VERSION.SDK_INT >= 29)
             shell.setImportantForContentCapture(
                     View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS);
@@ -263,7 +261,10 @@ public final class AcademicActivity extends SignInHost {
                                             && !result.records.groups.isEmpty()) showStatic(result);
                                     else {
                                         standby = result;
-                                        sync(url);
+                                        sync(
+                                                portfolio() && result != null && result.interactive
+                                                        ? result.address
+                                                        : url);
                                     }
                                 });
                     } catch (Exception | LinkageError e) {
@@ -333,8 +334,8 @@ public final class AcademicActivity extends SignInHost {
                         note(
                                 t(
                                         "No matching entry in this NTU report. Tap a course to"
-                                            + " check assignments or estimate a grade on this"
-                                            + " phone.",
+                                                + " check assignments or estimate a grade on this"
+                                                + " phone.",
                                         "此份校方報表中找不到對應紀錄。點選課程可查看作業或在手機上試算成績。")));
                 space(body, 10);
                 rows = add(body, card());
@@ -342,9 +343,8 @@ public final class AcademicActivity extends SignInHost {
             menu(
                     rows,
                     "BookOpen",
-                    name,
-                    t("Official grade unavailable", "無可用的校方成績")
-                            + (code.isEmpty() ? "" : " · " + code),
+                    Board.displayTitle(name, zh),
+                    t("Official grade unavailable", "無可用的校方成績"),
                     () -> {
                         setResult(
                                 RESULT_OK,
@@ -404,34 +404,47 @@ public final class AcademicActivity extends SignInHost {
         protect();
         hideForm();
         signIn = place(viewport, column(), MATCH, MATCH, Gravity.CENTER, 0, 0);
-        signIn.setBackgroundColor(WHITE);
+        signIn.setBackgroundColor(bg(WHITE));
         LinearLayout banner = add(signIn, pad(row(), 16, 10));
         add(banner, icon("LockKeyhole", GREEN), 16, 16);
         space(banner, 8);
         fill(banner, text(CampusUrls.host(url), 13, 650, INK));
         add(signIn, view, MATCH, 0, 1);
         scroll.setVisibility(View.GONE);
+        if (!manual)
+            checking(
+                    "myNTU",
+                    t("Checking your NTU session for academic records.", "正在確認教務紀錄所需的臺大登入狀態。"),
+                    this::back);
         view.setVisibility(View.VISIBLE);
         view.setFocusableInTouchMode(true);
         view.requestFocus();
-        if (slot.isEmpty() || !MyNtuSites.credentialPage(url)) return;
+        if (manual) return;
         if (automatic != null) {
             // Observe a rejected submission without opening a second channel.
             automatic.finished(view, url);
+            signInUnavailable();
             return;
         }
         int token = login.attach();
+        if (paused || !login.waiting(token, url, 0)) {
+            signInUnavailable();
+            return;
+        }
         long start = SystemClock.elapsedRealtime();
         view.post(() -> whenReady(view, url, token, start));
     }
 
     private void whenReady(WebView view, String url, int token, long start) {
-        if (!login.waiting(token, url, SystemClock.elapsedRealtime() - start)
-                || !active(view)
+        if (!active(view)
                 || signIn == null
                 || view.getParent() != signIn
                 || paused
                 || !url.equals(view.getUrl())) return;
+        if (!login.waiting(token, url, SystemClock.elapsedRealtime() - start)) {
+            if (SystemClock.elapsedRealtime() - start >= AcademicLogin.WAIT_MS) signInUnavailable();
+            return;
+        }
         Runnable retry = () -> whenReady(view, url, token, start);
         if (!view.hasFocus() && hasWindowFocus() && dialog == null && view.isShown()) {
             view.requestFocus();
@@ -444,9 +457,7 @@ public final class AcademicActivity extends SignInHost {
         // This probe reads no fields. The adapter separately verifies the exact credential form.
         try {
             view.evaluateJavascript(
-                    "window === window.top && window.isSecureContext && document.readyState ==="
-                        + " 'complete' && document.visibilityState === 'visible' &&"
-                        + " document.hasFocus()",
+                    DOCUMENT_READY,
                     ready -> {
                         if (!active(view)
                                 || signIn == null
@@ -459,11 +470,40 @@ public final class AcademicActivity extends SignInHost {
                             automatic.finished(view, url);
                         } else if (login.waiting(token, url, elapsed)) {
                             view.postDelayed(retry, 120);
-                        }
+                        } else if (elapsed >= AcademicLogin.WAIT_MS) signInUnavailable();
                     });
         } catch (RuntimeException unavailable) {
-            login.interrupt();
+            signInUnavailable();
         }
+    }
+
+    @Override
+    void signInUnavailable() {
+        if (!covered() || signIn == null || reader == null) return;
+        stopLogin();
+        WebView form = reader.view();
+        if (!active(form)) return;
+        String url = form.getUrl();
+        if (!AcademicReader.authentication(url) || form.getCertificate() == null) {
+            problem(false);
+            return;
+        }
+        offerManual(
+                CampusUrls.host(url),
+                () -> {
+                    if (!active(form)
+                            || !url.equals(form.getUrl())
+                            || form.getCertificate() == null
+                            || paused) return;
+                    manual = true;
+                    // A stalled submit may have populated the password box. Start clean in that
+                    // case.
+                    if (automatic != null && automatic.submittedHere()) load(entry());
+                    else {
+                        uncover();
+                        form.requestFocus();
+                    }
+                });
     }
 
     void hideForm() {
@@ -473,6 +513,7 @@ public final class AcademicActivity extends SignInHost {
         viewport.removeView(signIn);
         signIn = null;
         scroll.setVisibility(View.VISIBLE);
+        uncover();
     }
 
     void changing() {
@@ -518,13 +559,13 @@ public final class AcademicActivity extends SignInHost {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) stopLogin();
+        if (!covered() && e.getActionMasked() == MotionEvent.ACTION_DOWN) stopLogin();
         return super.dispatchTouchEvent(e);
     }
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
-        if (e.getAction() == KeyEvent.ACTION_DOWN) stopLogin();
+        if (!covered() && e.getAction() == KeyEvent.ACTION_DOWN) stopLogin();
         return super.dispatchKeyEvent(e);
     }
 
@@ -579,7 +620,8 @@ public final class AcademicActivity extends SignInHost {
     @Override
     protected void onPause() {
         paused = true;
-        stopLogin();
+        if (covered()) signInUnavailable();
+        else stopLogin();
         if (reader != null) reader.pause();
         super.onPause();
     }

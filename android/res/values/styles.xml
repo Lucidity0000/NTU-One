@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="book_blue">#205DE6</color>
-    <style name="PlannerBase" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <style name="PlannerLight" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowBackground">@android:color/white</item>
         <item name="android:colorAccent">@color/book_blue</item>
@@ -10,5 +10,25 @@
         <item name="android:statusBarColor">@android:color/white</item>
         <item name="android:navigationBarColor">@android:color/white</item>
     </style>
+    <color name="window_dark">#172236</color>
+    <style name="PlannerBase" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/window_dark</item>
+        <item name="android:colorAccent">#92BAFF</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:statusBarColor">@color/window_dark</item>
+        <item name="android:navigationBarColor">@color/window_dark</item>
+    </style>
     <style name="Theme.Planner" parent="PlannerBase" />
+    <style name="WidgetAction">
+        <item name="android:layout_width">32dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:gravity">center</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">#92BAFF</item>
+    </style>
 </resources>

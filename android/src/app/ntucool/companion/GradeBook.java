@@ -85,9 +85,7 @@ final class GradeBook {
                 t("Grades", "成績"),
                 a.plus(t("Add grade", "新增成績"), () -> a.edit.grade(null, a.courseFilter)));
         if (selected != null) {
-            a.add(a.main, a.text(str(selected, "code"), 13, 730, a.color(selected)));
-            a.space(a.main, 4);
-            a.add(a.main, a.title(a.label(selected), 20));
+            a.add(a.main, a.text(courseName(selected), 20, 730, a.color(selected)));
             a.space(a.main, 13);
             List<JSONObject> grades = a.board.rows(GRADES, a.courseFilter);
             course(selected, grades);
@@ -113,8 +111,14 @@ final class GradeBook {
                             c ->
                                     !byCourse.containsKey(str(c, "id"))
                                             && !Double.isFinite(GradeStats.current(c))));
-            a.add(a.main, a.text(t("By course", "各課程成績"), 15, 710, INK));
-            a.space(a.main, 5);
+            for (int i = 0; i < Math.min(courses.size(), a.limit); i++) {
+                JSONObject c = courses.get(i);
+                List<JSONObject> group =
+                        byCourse.getOrDefault(str(c, "id"), java.util.Collections.emptyList());
+                overview(c, GradeStats.of(group), new GradePlan(c, group));
+                a.space(a.main, 11);
+            }
+            a.loadMore(courses.size());
             a.add(
                     a.main,
                     a.text(
@@ -126,14 +130,6 @@ final class GradeBook {
                             510,
                             MUTED));
             a.space(a.main, 14);
-            for (int i = 0; i < Math.min(courses.size(), a.limit); i++) {
-                JSONObject c = courses.get(i);
-                List<JSONObject> group =
-                        byCourse.getOrDefault(str(c, "id"), java.util.Collections.emptyList());
-                overview(c, GradeStats.of(group), new GradePlan(c, group));
-                a.space(a.main, 11);
-            }
-            a.loadMore(courses.size());
         }
         official(null);
         MyNtuSites.Site records = MyNtuSites.find("grades");
@@ -144,6 +140,10 @@ final class GradeBook {
         }
     }
 
+    private String courseName(JSONObject course) {
+        return Board.courseTitle(course, a.zh);
+    }
+
     private void overview(JSONObject c, GradeStats stats, GradePlan plan) {
         int color = a.color(c);
         double current = GradeStats.current(c);
@@ -152,9 +152,7 @@ final class GradeBook {
         LinearLayout card = a.add(a.main, a.pad(a.card(), 16, 14));
         LinearLayout row = a.add(card, a.row());
         LinearLayout left = a.fill(row, a.column());
-        a.add(left, a.truncate(a.text(str(c, "code"), 12, 740, color), 1));
-        a.space(left, 4);
-        a.add(left, a.truncate(a.text(a.label(c), 16, 730, INK), 2));
+        a.add(left, a.truncate(a.text(courseName(c), 16, 730, color), 3));
         if (hasPoints || reported) {
             a.space(row, 8);
             a.fit(row, a.text(percent(reported ? current : estimate), 19, 760, INK));
@@ -538,7 +536,7 @@ final class GradeBook {
         a.add(
                 p,
                 a.text(
-                        a.label(course) + (date(g).isEmpty() ? "" : "  ·  " + date(g)),
+                        courseName(course) + (date(g).isEmpty() ? "" : "  ·  " + date(g)),
                         13,
                         570,
                         MUTED));
@@ -697,19 +695,19 @@ final class GradeBook {
         protected void onDraw(Canvas c) {
             float y = getHeight() / 2f;
             paint.setStrokeWidth(a.dp(5));
-            paint.setColor(0xffe8eef6);
+            paint.setColor(a.bg(0xffe8eef6));
             c.drawLine(x(0), y, x(axisMax), y, paint);
             paint.setColor(0xff9baeca);
             paint.setStrokeWidth(a.dp(8));
             c.drawLine(x(low), y, x(high), y, paint);
             if (Double.isFinite(middle)) {
-                paint.setColor(GREEN);
+                paint.setColor(a.bg(GREEN));
                 paint.setStrokeWidth(a.dp(3));
                 c.drawLine(x(middle), y - a.dp(10), x(middle), y + a.dp(10), paint);
             }
-            paint.setColor(WHITE);
+            paint.setColor(a.bg(WHITE));
             c.drawCircle(x(student), y, a.dp(8), paint);
-            paint.setColor(BLUE);
+            paint.setColor(a.bg(BLUE));
             c.drawCircle(x(student), y, a.dp(6), paint);
         }
     }

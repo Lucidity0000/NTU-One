@@ -15,7 +15,6 @@ import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -42,15 +41,15 @@ public final class StudentActivity extends Design {
             COURSES = "courses",
             TASKS = "tasks",
             CALENDAR = "calendar",
-            MORE = "more",
+            PROFILE = "profile",
             MAIL = "mail",
             MYNTU = "myntu",
             SINGLE = "course",
             NEWS = "announcements",
             GRADES = "grades",
-            SETTINGS = "settings",
             EVENTS = "events";
     Navigation navigation;
+    private final CourseDates courseDates = new CourseDates(this);
     static final int[] PALETTE = {
         0xff7045ce, 0xff087c67, 0xffb25720, 0xffba467c, 0xff477d31, 0xff376dc4
     };
@@ -64,14 +63,13 @@ public final class StudentActivity extends Design {
     private final java.util.Map<String, Integer> offsets = new java.util.HashMap<>();
     private String tasksTab = "open", subjectTab = "";
     private int taskLimit = 35;
-    private LocalDate calendarTab;
     private String lastScreen = "";
 
     void resetTabs() {
         offsets.clear();
         tasksTab = "open";
         subjectTab = "";
-        calendarTab = null;
+        if (sections != null) sections.resetCalendar(false);
         taskLimit = 35;
     }
 
@@ -85,21 +83,33 @@ public final class StudentActivity extends Design {
     Editors edit;
     Documents files;
     Sections sections;
+    private static final int RENEW_HOMEWORK = 7342;
+    private final java.util.Map<String, LinearLayout> submissionSlots = new java.util.HashMap<>();
+    private boolean redrawAfterHomework;
+    private JSONObject revealTask;
     Campus campus;
     MyNtu myNtu;
     GradeBook grades;
     Mailbox mailbox;
+    AcademicCalendar academicCalendar;
+    GoogleCalendar google;
+    final HomeSettings homeSettings = new HomeSettings(this);
     private final Runnable clockUpdate =
             new Runnable() {
                 @Override
                 public void run() {
                     LocalDateTime fresh = now();
-                    if (!fresh.equals(time) && dialog == null) {
+                    if (!fresh.equals(time) && dialog == null && homework == null) {
                         boolean refresh =
                                 time == null
                                         || !fresh.toLocalDate().equals(time.toLocalDate())
                                         || time.getHour() != fresh.getHour();
+                        if (time != null
+                                && !sections.daySelected
+                                && selected.equals(time.toLocalDate()))
+                            selected = fresh.toLocalDate();
                         time = fresh;
+                        if (refresh && academicCalendar != null) academicCalendar.check(false);
                         if (refresh || HOME.equals(page) || TASKS.equals(page)) render(true);
                     }
                     shell.postDelayed(this, 60000);
@@ -130,6 +140,8 @@ public final class StudentActivity extends Design {
         sync = new CoolSync(this);
         connected = !demo && sync.exists() && prefs.getBoolean("connected", false);
         edit = new Editors(this);
+        academicCalendar = new AcademicCalendar(this);
+        google = new GoogleCalendar(this);
         sections = new Sections(this);
         files = new Documents(this);
         campus = new Campus(this);
@@ -138,8 +150,8 @@ public final class StudentActivity extends Design {
         mailbox = new Mailbox(this);
         load();
         if (saved != null) {
-            page = saved.getString("page", HOME);
-            parentPage = saved.getString("parentPage", HOME);
+            page = NavLayout.canonical(saved.getString("page", HOME));
+            parentPage = NavLayout.canonical(saved.getString("parentPage", HOME));
             parentY = saved.getInt("parentY", 0);
             parentLimit = saved.getInt("parentLimit", 35);
             parentFilter = saved.getString("parentFilter", "open");
@@ -148,33 +160,81 @@ public final class StudentActivity extends Design {
             filter = saved.getString("filter", "open");
             courseFilter = saved.getString("subject", "");
             selected = LocalDate.parse(saved.getString("day", today().toString()));
+            sections.daySelected =
+                    saved.getBoolean("daySelected", CALENDAR.equals(saved.getString("page")));
+            sections.monthExpanded = saved.getBoolean("monthExpanded", sections.monthExpanded);
+            if (saved.containsKey("calendarAnchor"))
+                sections.weekAnchor = LocalDate.parse(saved.getString("calendarAnchor"));
             if (!courseFilter.isEmpty() && board.find(COURSES, courseFilter) == null)
                 courseFilter = "";
         }
         if (saved == null && !NextWidget.screen(getIntent()).isEmpty())
             page = NextWidget.screen(getIntent());
+        if (CALENDAR.equals(page)) {
+            page = TASKS;
+            sections.resetCalendar(true);
+            selected = CalendarWidget.day(getIntent(), selected);
+        }
+        WidgetRefresh.attach(this);
+        // Rebind existing launcher views after an upgrade or a force-stop.
+        NextWidget.changed(this);
         render(false);
-        if (saved == null && getIntent() != null && MyNtu.ACTION.equals(getIntent().getAction()))
-            go(MYNTU);
+        if (saved == null) {
+            if (getIntent() != null && MyNtu.ACTION.equals(getIntent().getAction())) go(MYNTU);
+            else NextWidget.openTask(this, getIntent());
+        }
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (MyNtu.ACTION.equals(intent.getAction()) && dialog == null) {
-            go(MYNTU);
-            return;
+        String target = MyNtu.ACTION.equals(intent.getAction()) ? MYNTU : NextWidget.screen(intent);
+        if (target.isEmpty() || homework != null) return;
+        if (dialog != null) {
+            // Pinning leaves the widget chooser above Profile. Skip both read-only menus,
+            // but never let a launcher tap discard a form or an unfinished draft.
+            if (!sections.inProfile() && dialog.findViewById(R.id.widget_menu) == null) return;
+            sections.forgetProfile();
+            closeSheet();
         }
-        String target = NextWidget.screen(intent);
-        if (!target.isEmpty() && !target.equals(page) && dialog == null) go(target);
+        if (CALENDAR.equals(target)) {
+            sections.forgetProfile();
+            page = TASKS;
+            filter = "open";
+            courseFilter = "";
+            limit = 35;
+            sections.resetCalendar(true);
+            selected = CalendarWidget.day(intent, selected);
+            render(false);
+        } else if (!target.equals(page) || MYNTU.equals(target)) go(target);
+        NextWidget.openTask(this, intent);
+    }
+
+    private boolean returningFromActivity;
+
+    @Override
+    public void startActivityForResult(Intent intent, int request, Bundle options) {
+        super.startActivityForResult(intent, request, options);
+        // Opening a course, sign-in or a file picker is still the same app visit.
+        if (request >= 0) returningFromActivity = true;
+    }
+
+    @Override
+    protected void onStop() {
+        if (!returningFromActivity && !isChangingConfigurations() && mailbox != null)
+            mailbox.leftApp();
+        super.onStop();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        returningFromActivity = false;
         if (shell != null) {
             if (mailbox != null) mailbox.resume();
             sync.resume();
+            google.resume();
+            academicCalendar.check(false);
             shell.removeCallbacks(clockUpdate);
             clockUpdate.run();
         }
@@ -187,9 +247,16 @@ public final class StudentActivity extends Design {
     }
 
     @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
+        super.onRequestPermissionsResult(code, permissions, grants);
+        if (code == GoogleCalendar.REQUEST) google.permissionResult();
+    }
+
+    @Override
     protected void onPause() {
         shell.removeCallbacks(clockUpdate);
         sync.pause();
+        google.pause();
         if (mailbox != null) mailbox.pause();
         super.onPause();
     }
@@ -206,6 +273,10 @@ public final class StudentActivity extends Design {
         out.putString("filter", filter);
         out.putString("subject", courseFilter);
         out.putString("day", selected.toString());
+        out.putBoolean("daySelected", sections.daySelected);
+        out.putBoolean("monthExpanded", sections.monthExpanded);
+        if (sections.weekAnchor != null)
+            out.putString("calendarAnchor", sections.weekAnchor.toString());
         super.onSaveInstanceState(out);
     }
 
@@ -213,21 +284,46 @@ public final class StudentActivity extends Design {
     public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
         render(true);
-        if (dialog != null && dialog.getWindow() != null
-                && dialog.getWindow().getAttributes().height != MATCH)
-            dialog.getWindow().setLayout(width() < 590 ? MATCH : dp(510), WRAP);
     }
 
     @Override
     protected void onActivityResult(int req, int result, Intent data) {
         super.onActivityResult(req, result, data);
+        if (req == HomeworkView.PICK) {
+            if (homework != null) homework.picked(result, data);
+            return;
+        }
+        if (req == RENEW_HOMEWORK) {
+            if (data != null && data.getBooleanExtra("savedFailed", false)) sync.setEnabled(false);
+            if (homework != null
+                    && result == RESULT_OK
+                    && data != null
+                    && data.getBooleanExtra("ready", false)) homework.start();
+            return;
+        }
         if (mailbox != null && mailbox.result(req, result, data)) return;
         if (!sync.result(req, result, data) && !campus.handleResult(req, result, data))
             files.result(req, result, data);
     }
 
     @Override
+    void beforeSheet() {
+        if (sections != null) sections.rememberProfile();
+    }
+
+    @Override
+    void afterSheet() {
+        if (!isFinishing() && !isDestroyed() && sections != null && dialog == null) {
+            sections.returnToProfile();
+            if (mailbox != null && dialog == null && HOME.equals(page)) mailbox.checkHome();
+        }
+    }
+
+    @Override
     protected void onDestroy() {
+        WidgetRefresh.detach(this);
+        if (google != null) google.pause();
+        if (homework != null) homework.close();
         closeSheet();
         if (sync != null) sync.close();
         if (mailbox != null) mailbox.close();
@@ -243,6 +339,9 @@ public final class StudentActivity extends Design {
 
     private void back() {
         if (dialog != null) closeSheet();
+        else if (homework != null) homework.back();
+        else if (TASKS.equals(page) && sections.daySelected) sections.allDates();
+        else if (TASKS.equals(page) && sections.monthExpanded) sections.toggleMonth();
         else if (MAIL.equals(page) && mailbox.back()) return;
         else if (GRADES.equals(page) && grades.back()) return;
         else if (detail(page) && !parentPage.equals(page)) {
@@ -275,8 +374,8 @@ public final class StudentActivity extends Design {
             board = new Board();
             toast(
                     t(
-                            "Could not open this planner. Restore a backup in Settings.",
-                            "無法開啟計畫，請從設定還原備份。"));
+                            "Could not open this planner. Restore a backup from Profile.",
+                            "無法開啟計畫，請從個人選單還原備份。"));
         }
     }
 
@@ -286,6 +385,7 @@ public final class StudentActivity extends Design {
             return;
         }
         prefs.edit().putString(boardKey(), board.json(false)).apply();
+        if (google != null) google.prepare();
         NextWidget.changed(this);
     }
 
@@ -328,12 +428,10 @@ public final class StudentActivity extends Design {
 
     boolean canPull() {
         return dialog == null
+                && homework == null
                 && (MAIL.equals(page)
                         ? mailbox.canRefresh()
-                        : sync.active()
-                                && !sync.busy()
-                                && !SETTINGS.equals(page)
-                                && !MORE.equals(page));
+                        : sync.active() && !sync.busy() && !PROFILE.equals(page));
     }
 
     void pull() {
@@ -344,7 +442,7 @@ public final class StudentActivity extends Design {
     private boolean detail(String target) {
         return SINGLE.equals(target)
                 || (!navigation.visible(target)
-                        && (SETTINGS.equals(target)
+                        && (PROFILE.equals(target)
                                 || NEWS.equals(target)
                                 || GRADES.equals(target)));
     }
@@ -371,23 +469,18 @@ public final class StudentActivity extends Design {
             subjectTab = courseFilter;
             taskLimit = limit;
         }
-        if (CALENDAR.equals(page)) calendarTab = selected;
         if (TASKS.equals(target)) {
             page = target;
             filter = tasksTab;
             courseFilter = board.find(COURSES, subjectTab) == null ? "" : subjectTab;
             limit = taskLimit;
             render(false);
-        } else if (CALENDAR.equals(target) && calendarTab != null) {
-            page = target;
-            selected = calendarTab;
-            limit = 35;
-            render(false);
         } else go(target);
         if (!MAIL.equals(target)) restoreY(offsets.getOrDefault(target, 0));
     }
 
     void go(String target) {
+        sections.forgetProfile();
         closeSheet();
         if (detail(target) && !detail(page)) {
             parentPage = page;
@@ -400,7 +493,10 @@ public final class StudentActivity extends Design {
         filter = "open";
         courseFilter = "";
         limit = 35;
-        if (CALENDAR.equals(page)) selected = today();
+        if (CALENDAR.equals(target) || TASKS.equals(target)) {
+            page = TASKS;
+            sections.resetCalendar(CALENDAR.equals(target));
+        }
         render(false);
     }
 
@@ -471,14 +567,20 @@ public final class StudentActivity extends Design {
     }
 
     void render(boolean keepScroll) {
+        if (homework != null) {
+            redrawAfterHomework = true;
+            return;
+        }
+        google.prepare();
+        submissionSlots.clear();
         int y = keepScroll && scroll != null ? scroll.getScrollY() : 0;
         if (SINGLE.equals(page) && board.find(COURSES, courseId) == null) page = COURSES;
         mailbox.privacy(MAIL.equals(page));
         shell.removeAllViews();
         LinearLayout base = place(shell, column(), MATCH, MATCH, Gravity.CENTER, 0, 0);
-        base.setBackgroundColor(FAINT);
+        base.setBackgroundColor(bg(FAINT));
         FrameLayout head = add(base, new FrameLayout(this), MATCH, WRAP);
-        head.setBackgroundColor(WHITE);
+        head.setBackgroundColor(bg(WHITE));
         int max = width() > 820 ? 820 : MATCH;
         place(head, header(), max, WRAP, Gravity.CENTER, 0, 0);
         rule(base);
@@ -504,9 +606,6 @@ public final class StudentActivity extends Design {
             case TASKS:
                 tasks();
                 break;
-            case CALENDAR:
-                sections.calendar();
-                break;
             case MAIL:
                 mailbox.draw();
                 break;
@@ -516,14 +615,12 @@ public final class StudentActivity extends Design {
                         tool("Settings", t("Customize", "自訂"), INK, 19, 40, myNtu::configure));
                 myNtu.content(main);
                 break;
-            case MORE:
-                sections.more();
+            case PROFILE:
+                pageTitle(navigation.name(PROFILE), null);
+                sections.profileContent(main);
                 break;
             case SINGLE:
                 singleCourse();
-                break;
-            case SETTINGS:
-                sections.settings();
                 break;
             case NEWS:
                 sections.news();
@@ -549,7 +646,7 @@ public final class StudentActivity extends Design {
         lastScreen = page;
         rule(base);
         FrameLayout bottom = add(base, new FrameLayout(this), MATCH, WRAP);
-        bottom.setBackgroundColor(WHITE);
+        bottom.setBackgroundColor(bg(WHITE));
         place(bottom, navigation.bar(), max, WRAP, Gravity.CENTER, 0, 0);
         sync.autoRefresh();
         if (y > 0) {
@@ -566,7 +663,11 @@ public final class StudentActivity extends Design {
         space(brand, 7);
         TextView word = text("", typeSize(19), 800, INK);
         SpannableString title = new SpannableString(getString(R.string.app_name));
-        title.setSpan(new ForegroundColorSpan(BLUE), 4, title.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        title.setSpan(
+                new ForegroundColorSpan(fg(BLUE)),
+                4,
+                title.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         word.setLetterSpacing(-0.04f);
         word.setText(title);
         fit(brand, word);
@@ -585,29 +686,6 @@ public final class StudentActivity extends Design {
                 });
         int n = width() < 350 ? 38 : 43;
         add(bar, tool("Search", t("Search", "搜尋"), 0xff374963, 20, n, sections::search), n, n);
-        int unread = 0;
-        for (JSONObject p : board.tables.get(NEWS).values()) if (!p.optBoolean("read")) unread++;
-        FrameLayout bell =
-                add(
-                        bar,
-                        tool(
-                                "Bell",
-                                t("Announcements", "公告") + " " + unread,
-                                0xff374963,
-                                21,
-                                n,
-                                () -> go(NEWS)),
-                        n,
-                        n);
-        if (unread > 0)
-            place(
-                    bell,
-                    round(new View(this), 0xfff76d5a, 5, WHITE),
-                    8,
-                    8,
-                    Gravity.TOP | Gravity.RIGHT,
-                    n / 2 - 13,
-                    n / 2 - 13);
         FrameLayout avatar = add(bar, new FrameLayout(this), 45, 45);
         if (demo)
             place(avatar, round(picture("alex"), 0xfffce2b7, 18, 0), 34, 34, Gravity.CENTER, 0, 0);
@@ -622,7 +700,7 @@ public final class StudentActivity extends Design {
             initial.setGravity(Gravity.CENTER);
             place(avatar, round(initial, LIGHT, 18, 0), 34, 34, Gravity.CENTER, 0, 0);
         }
-        hit(avatar, t("Profile and planner", "個人資料與計畫"), sections::profile);
+        hit(avatar, navigation.name(PROFILE), sections::profile);
         return bar;
     }
 
@@ -649,7 +727,43 @@ public final class StudentActivity extends Design {
                         && d.compareTo(today().toString()) >= 0
                         && d.compareTo(today().plusDays(7).toString()) < 0) week++;
             }
-        int w = contentWidth() - 2 * gutter();
+        HomeLayout layout = homeSettings.read();
+        for (HomeLayout.Section item : layout.order) {
+            if (layout.hidden.contains(item)) continue;
+            switch (item) {
+                case DATE:
+                    homeDate(todayEvents, week);
+                    break;
+                case ACCOUNT:
+                    campus.home();
+                    break;
+                case SHORTCUTS:
+                    homeSettings.shortcuts(layout);
+                    break;
+                case MAIL:
+                    mailbox.home(main, layout.mailRows);
+                    break;
+                case COURSES:
+                    homeCourses();
+                    break;
+                case TASKS:
+                    homeTasks(todo, layout.taskRows);
+                    break;
+                case SCHEDULE:
+                    homeSchedule(todayEvents);
+                    break;
+                case POSTS:
+                    homePosts();
+                    break;
+                case ACADEMIC:
+                    academicCalendar.home();
+                    break;
+            }
+        }
+        add(main, linkButton(t("Customize Home", "自訂首頁"), homeSettings::show));
+    }
+
+    private void homeDate(List<JSONObject> todayEvents, int week) {
         LinearLayout stripHeader = add(main, row());
         LinearLayout dateBlock = fill(stripHeader, column());
         add(
@@ -657,9 +771,10 @@ public final class StudentActivity extends Design {
                 title(
                         date(today(), width() < 360 ? "EEE, MMM d" : "EEEE, MMM d", "M月d日 EEEE"),
                         21));
-        if (connected || demo || board.size() > 0) {
-            int n = todayEvents.size();
-            boolean classes = n > 0;
+        int external = google.on(today()).size();
+        if (connected || demo || board.size() > 0 || external > 0) {
+            int n = todayEvents.size() + external;
+            boolean classes = n > 0 && external == 0;
             for (JSONObject event : todayEvents)
                 if (str(event, "courseId").isEmpty()) classes = false;
             String eventsToday =
@@ -686,12 +801,11 @@ public final class StudentActivity extends Design {
         dateBlock.setGravity(Gravity.CENTER_VERTICAL);
         hit(dateBlock, null, () -> go(CALENDAR));
         myNtu.home(stripHeader);
-        campus.home();
-        if (!demo && !connected && board.size() == 0) {
-            campus.startPlanner();
-            return;
-        }
-        campus.shortcuts();
+        space(main, 9);
+    }
+
+    private void homeCourses() {
+        int w = contentWidth() - 2 * gutter();
         LinearLayout viewAll = row();
         fit(viewAll, text(t("View all", "查看全部"), 13.5f, 650, BLUE));
         space(viewAll, 7);
@@ -710,6 +824,9 @@ public final class StudentActivity extends Design {
         if (count == 0) add(main, button(t("Add course", "新增課程"), false, () -> edit.course(null)));
         else add(main, strip(strip));
         space(main, 17);
+    }
+
+    private void homeTasks(List<JSONObject> todo, int maxRows) {
         LinearLayout label = row();
         fit(label, title(t("To-do list", "待辦清單"), 19));
         space(label, 9);
@@ -727,28 +844,37 @@ public final class StudentActivity extends Design {
                     null,
                     null);
         else {
-            taskList(main, todo, Math.min(5, todo.size()));
-            if (todo.size() > 5)
+            taskList(main, todo, Math.min(maxRows, todo.size()));
+            if (todo.size() > maxRows)
                 add(main, linkButton(t("View all tasks", "查看全部待辦"), () -> go(TASKS)));
         }
         space(main, 15);
+    }
+
+    private void homeSchedule(List<JSONObject> todayEvents) {
         section(
                 main,
                 t("Today’s schedule", "今日行程"),
                 linkButton(t("Calendar", "行事曆"), () -> go(CALENDAR)));
-        if (todayEvents.isEmpty()) add(main, note(t("No classes scheduled today.", "今天沒有安排課程。")));
+        if (todayEvents.isEmpty() && google.on(today()).isEmpty())
+            add(main, note(t("No events scheduled today.", "今天沒有安排行程。")));
         else eventList(main, todayEvents, today(), Math.min(todayEvents.size(), 7));
+        google.daily(today(), true);
+        space(main, 15);
+    }
+
+    private void homePosts() {
         if (board.size(NEWS) > 0) {
-            space(main, 16);
             section(
                     main,
                     t("Announcements", "公告"),
                     linkButton(t("View all", "查看全部"), () -> go(NEWS)));
             sections.posts(main, board.rows(NEWS, null), 3);
+            space(main, 15);
         }
     }
 
-    void courseCard(LinearLayout parent, JSONObject c, int width) {
+    View courseCard(LinearLayout parent, JSONObject c, int width) {
         LinearLayout card = card();
         int h = Math.round(width * .48f);
         FrameLayout scene = add(card, new FrameLayout(this), MATCH, h);
@@ -775,7 +901,11 @@ public final class StudentActivity extends Design {
         LinearLayout content = add(card, pad(column(), 13, 11, 12, 13));
         add(content, truncate(text(str(c, "code"), 11.3f, 750, color(c)), 1));
         space(content, 5);
-        add(content, truncate(text(label(c), 15.5f, 750, INK), 1));
+        // Give long names a second line while keeping the grid's drag targets aligned.
+        int lines = COURSES.equals(page) ? 2 : 1;
+        TextView name = add(content, truncate(text(label(c), 15.5f, 750, INK), lines));
+        name.setMinLines(lines);
+        name.setGravity(Gravity.CENTER_VERTICAL);
         space(content, 6);
         String teacher = item(c, "teacher");
         add(
@@ -788,7 +918,7 @@ public final class StudentActivity extends Design {
                                 MUTED),
                         1));
         hit(card, null, () -> course(str(c, "id")));
-        add(parent, card, width, WRAP);
+        return add(parent, card, width, WRAP);
     }
 
     void empty(
@@ -831,7 +961,7 @@ public final class StudentActivity extends Design {
                             sync::account));
             space(main, 15);
         }
-        List<JSONObject> all = board.rows(COURSES, null);
+        List<JSONObject> all = board.courseCards();
         if (all.isEmpty()) {
             empty(
                     main,
@@ -844,6 +974,22 @@ public final class StudentActivity extends Design {
             add(main, linkButton(t("Import calendar", "匯入行事曆"), campus::calendar));
             return;
         }
+        CourseGrid grid = new CourseGrid(this, all);
+        if (all.size() > 1) {
+            LinearLayout hint = add(main, row());
+            hint.setMinimumHeight(dp(40));
+            fill(hint, text(t("Hold and drag to reorder", "長按並拖曳以調整順序"), 13, 520, MUTED));
+            if (board.customCourseOrder())
+                fit(
+                        hint,
+                        linkButton(
+                                t("Reset order", "重設順序"),
+                                () -> {
+                                    board.resetCourseOrder();
+                                    changed();
+                                }));
+            space(main, 12);
+        }
         int cols = contentWidth() < 353 ? 1 : contentWidth() < 610 ? 2 : 3;
         int cell = (contentWidth() - gutter() * 2 - (cols - 1) * 12) / cols;
         LinearLayout row = null;
@@ -853,9 +999,15 @@ public final class StudentActivity extends Design {
                 row = add(main, row());
                 row.setGravity(Gravity.TOP);
             } else space(row, 12);
-            courseCard(row, all.get(i), cell);
+            grid.bind(row, courseCard(row, all.get(i), cell));
         }
         loadMore(all.size());
+    }
+
+    void courseTab(String group) {
+        filter = group;
+        limit = 35;
+        render(false);
     }
 
     void singleCourse() {
@@ -912,10 +1064,10 @@ public final class StudentActivity extends Design {
                         ? filter
                         : TASKS;
         LinearLayout picker = add(main, round(pad(row(), 3, 3), 0xffe7edf6, 13, 0));
-        String[] groups = {TASKS, NEWS, GRADES, EVENTS};
+        List<String> groups = Navigation.COURSE_TABS;
         String[] names = {t("Tasks", "待辦"), t("News", "公告"), t("Grades", "成績"), t("Dates", "行程")};
-        for (int i = 0; i < groups.length; i++) {
-            String group = groups[i];
+        for (int i = 0; i < groups.size(); i++) {
+            String group = groups.get(i);
             boolean active = selectedKey.equals(group);
             TextView button =
                     round(
@@ -929,16 +1081,7 @@ public final class StudentActivity extends Design {
             button.setGravity(Gravity.CENTER);
             button.setMinHeight(dp(40));
             button.setSelected(active);
-            fill(
-                    picker,
-                    hit(
-                            button,
-                            names[i],
-                            () -> {
-                                filter = group;
-                                limit = 35;
-                                render(false);
-                            }));
+            fill(picker, hit(button, names[i], () -> courseTab(group)));
         }
         space(main, 13);
         List<JSONObject> items = board.rows(selectedKey, courseId);
@@ -954,12 +1097,7 @@ public final class StudentActivity extends Design {
             if (n == 0) add(main, note(t("No announcements yet.", "目前沒有公告。")));
             else sections.posts(main, items, n);
         } else if (EVENTS.equals(selectedKey)) {
-            section(
-                    main,
-                    t("Schedule", "課程表"),
-                    plus(t("Add event", "新增行程"), () -> edit.event(null, courseId, today())));
-            if (n == 0) add(main, note(t("No scheduled classes.", "尚未安排行程。")));
-            else eventList(main, items, null, n);
+            courseDates.show(c, items, n);
         } else {
             int finished = 0;
             for (JSONObject task : items) if (task.optBoolean("done")) finished++;
@@ -984,7 +1122,7 @@ public final class StudentActivity extends Design {
                                 8);
                 track.setMax(items.size());
                 track.setProgress(finished);
-                track.setProgressTintList(android.content.res.ColorStateList.valueOf(color(c)));
+                track.setProgressTintList(android.content.res.ColorStateList.valueOf(fg(color(c))));
                 space(main, 12);
                 taskList(main, items, n);
             }
@@ -992,42 +1130,110 @@ public final class StudentActivity extends Design {
         loadMore(items.size());
     }
 
+    private boolean taskSort(LinearLayout controls) {
+        String preference = "taskLatestFirst." + (sections.daySelected ? "day" : filter);
+        boolean latest =
+                prefs.getBoolean(
+                        preference,
+                        !sections.daySelected
+                                && (filter.equals("past")
+                                        || filter.equals("late")
+                                        || filter.equals("done")));
+        String label = latest ? t("Latest first", "由晚到早") : t("Earliest first", "由早到晚");
+        LinearLayout sort = round(pad(row(), 11, 8), LIGHT, 12, 0);
+        sort.setMinimumHeight(dp(40));
+        sort.setGravity(Gravity.CENTER);
+        add(sort, icon(latest ? "ArrowDown" : "ArrowUp", BLUE), 16, 16);
+        space(sort, 5);
+        fit(sort, text(label, 13, 670, BLUE));
+        String description =
+                latest
+                        ? t("Due time, latest first. Show earliest first", "截止時間由晚到早，點選改為由早到晚")
+                        : t("Due time, earliest first. Show latest first", "截止時間由早到晚，點選改為由晚到早");
+        hit(
+                sort,
+                description,
+                () -> {
+                    prefs.edit().putBoolean(preference, !latest).apply();
+                    limit = 35;
+                    render(false);
+                });
+        fit(controls, sort);
+        return latest;
+    }
+
     void tasks() {
-        pageTitle(
-                t("Tasks", "待辦事項"),
-                plus(t("Add task", "新增待辦"), () -> edit.task(null, courseFilter, today())));
-        LinearLayout tabs = row();
-        String[] keys = {"open", "soon", "late", "done", "all"};
-        String[] names = {
-            t("To do", "待辦"),
-            t("Next 7 days", "7 天內"),
-            t("Overdue", "已逾期"),
-            t("Done", "已完成"),
-            t("All", "全部")
-        };
-        for (int i = 0; i < keys.length; i++) {
-            String value = keys[i];
-            boolean active = value.equals(filter);
-            TextView choice = pad(text(names[i], 13, 660, active ? WHITE : INK), 13, 10);
-            round(choice, active ? BLUE : WHITE, 18, active ? 0 : LINE);
-            choice.setSelected(active);
-            fit(
-                    tabs,
-                    hit(
-                            choice,
-                            null,
-                            () -> {
-                                filter = value;
-                                limit = 35;
-                                render(false);
-                            }));
-            space(tabs, 6);
+        LinearLayout actions = row();
+        LocalDate date = sections.daySelected ? selected : today();
+        fit(
+                actions,
+                tool(
+                        "Ellipsis",
+                        t("Calendar files", "行事曆檔案"),
+                        MUTED,
+                        19,
+                        40,
+                        sections::calendarFiles));
+        fit(
+                actions,
+                tool(
+                        "CalendarPlus",
+                        t("Add event", "新增行程"),
+                        BLUE,
+                        20,
+                        44,
+                        () -> edit.event(null, courseFilter, date)));
+        fit(actions, plus(t("Add task", "新增待辦"), () -> edit.task(null, courseFilter, date)));
+        pageTitle(t("Tasks", "待辦事項"), actions);
+        sections.taskCalendar();
+        if (sections.daySelected)
+            section(
+                    main,
+                    date(selected, "EEE, MMM d", "M月d日 EEEE"),
+                    linkButton(t("All dates", "全部日期"), sections::allDates));
+        else {
+            // Keep all six filters visible, including at larger system text sizes.
+            float available =
+                    (contentWidth() - 2 * gutter()) / getResources().getConfiguration().fontScale;
+            int columns = available >= 570 ? 6 : available >= 270 ? 3 : 2;
+            LinearLayout tabs = null;
+            String[] keys = {"open", "soon", "past", "late", "done", "all"};
+            String[] names = {
+                t("To do", "待辦"),
+                t("Next 7 days", "7 天內"),
+                t("Past", "已截止"),
+                t("Overdue", "已逾期"),
+                t("Done", "已完成"),
+                t("All", "全部")
+            };
+            for (int i = 0; i < keys.length; i++) {
+                if (i % columns == 0) {
+                    if (i > 0) space(main, 6);
+                    tabs = add(main, row());
+                } else space(tabs, 6);
+                String value = keys[i];
+                boolean active = value.equals(filter);
+                TextView choice = pad(text(names[i], 13, 660, active ? WHITE : INK), 4, 8);
+                choice.setGravity(Gravity.CENTER);
+                choice.setMinHeight(dp(40));
+                round(choice, active ? BLUE : WHITE, 19, active ? 0 : LINE);
+                choice.setSelected(active);
+                fill(
+                        tabs,
+                        hit(
+                                choice,
+                                null,
+                                () -> {
+                                    filter = value;
+                                    limit = 35;
+                                    render(false);
+                                }));
+            }
+            space(main, 10);
         }
-        HorizontalScrollView tabrow = add(main, strip(tabs));
-        if (filter.equals("all") || filter.equals("done"))
-            tabrow.post(() -> tabrow.fullScroll(View.FOCUS_RIGHT));
-        space(main, 10);
         JSONObject c = board.find(COURSES, courseFilter);
+        boolean narrow = width() < 330 || getResources().getConfiguration().fontScale > 1.3f;
+        LinearLayout controls = add(main, narrow ? column() : row());
         LinearLayout select = pad(row(), 10, 11);
         add(select, icon("BookOpen", MUTED), 16, 16);
         space(select, 8);
@@ -1037,48 +1243,28 @@ public final class StudentActivity extends Design {
                         text(c == null ? t("All courses", "所有課程") : label(c), 13.5f, 620, MUTED),
                         1));
         add(select, icon("ChevronDown", MUTED), 16, 16);
-        add(
-                main,
-                hit(
-                        select,
-                        null,
-                        () -> {
-                            LinearLayout choose = sheet(t("Filter by course", "依課程篩選"));
-                            menu(
-                                    choose,
-                                    "BookOpen",
-                                    t("All courses", "所有課程"),
-                                    () -> selectCourse(""));
-                            for (JSONObject o : board.rows(COURSES, null))
-                                menu(
-                                        choose,
-                                        "BookMarked",
-                                        label(o),
-                                        () -> selectCourse(str(o, "id")));
-                        }));
-        space(main, 7);
-        String now = minute(time), end = today().plusDays(7).toString();
-        List<JSONObject> list = board.rows(TASKS, courseFilter.isEmpty() ? null : courseFilter);
-        list.removeIf(
-                o -> {
-                    String due = str(o, "due");
-                    boolean done = o.optBoolean("done");
-                    switch (filter) {
-                        case "done":
-                            return !done;
-                        case "open":
-                            return done;
-                        case "soon":
-                            return done
-                                    || due.isEmpty()
-                                    || due.compareTo(now) < 0
-                                    || due.compareTo(end) >= 0;
-                        case "late":
-                            return done || due.isEmpty() || due.compareTo(now) >= 0;
-                        default:
-                            return false;
-                    }
+        hit(
+                select,
+                null,
+                () -> {
+                    LinearLayout choose = sheet(t("Filter by course", "依課程篩選"));
+                    menu(choose, "BookOpen", t("All courses", "所有課程"), () -> selectCourse(""));
+                    for (JSONObject o : board.rows(COURSES, null))
+                        menu(choose, "BookMarked", label(o), () -> selectCourse(str(o, "id")));
                 });
+        if (narrow) add(controls, select);
+        else fill(controls, select);
+        boolean latest = taskSort(controls);
+        space(main, 7);
+        if (sections.daySelected) {
+            sections.dayList(latest);
+            return;
+        }
+        List<JSONObject> list = board.tasks(filter, courseFilter, time, latest);
+        if (revealTask != null && list.indexOf(revealTask) >= limit) {
+            list.remove(revealTask);
+            list.add(0, revealTask);
+        }
         if (list.isEmpty())
             empty(
                     main,
@@ -1115,6 +1301,110 @@ public final class StudentActivity extends Design {
         }
     }
 
+    void expandTask(JSONObject task, Intent request) {
+        closeSheet();
+        String id = str(task, "id");
+        if (!submissionSlots.containsKey(id)) {
+            // Search and widget targets may be beyond the first page or hidden by a filter.
+            filter = task.optBoolean("done") ? "done" : "open";
+            courseFilter = "";
+            page = TASKS;
+            sections.resetCalendar(false);
+            limit = 35;
+            revealTask = task;
+            render(false);
+            revealTask = null;
+        }
+        LinearLayout slot = submissionSlots.get(id);
+        if (slot == null) return;
+        View anchor = (View) slot.getTag();
+        if (homework != null) {
+            if (homework.anchoredTo(anchor)) homework.back();
+            return;
+        }
+        CourseDemo example = null;
+        if (demo) {
+            example = new CourseDemo(zh, request.getStringExtra("title"), null, null, true);
+            example.task(request);
+        }
+        homework = new HomeworkView(this, request, example, slot, anchor, scroll);
+        homework.start();
+        // Search and the launcher can target a row outside the viewport. Never move a visible row.
+        if (!anchor.getLocalVisibleRect(new android.graphics.Rect())) {
+            ScrollView list = scroll;
+            list.post(
+                    () -> {
+                        if (list != scroll
+                                || homework == null
+                                || !homework.anchoredTo(anchor)
+                                || !anchor.isAttachedToWindow()) return;
+                        android.graphics.Rect bounds = new android.graphics.Rect();
+                        anchor.getDrawingRect(bounds);
+                        list.offsetDescendantRectToMyCoords(anchor, bounds);
+                        list.scrollTo(0, Math.max(0, bounds.centerY() - list.getHeight() / 2));
+                    });
+        }
+    }
+
+    void closeHomework() {
+        if (homework == null) return;
+        homework.close();
+        homework = null;
+        if (redrawAfterHomework) {
+            redrawAfterHomework = false;
+            render(true);
+        }
+    }
+
+    void submitted(Intent request) {
+        if (request.getBooleanExtra("demo", false)
+                || !sync.active()
+                || localReadError
+                || !prefs.getString("coolOwner", "").equals(request.getStringExtra("owner")))
+            return;
+        String course = request.getStringExtra("course"), id = request.getStringExtra("assignment");
+        for (JSONObject row : board.tables.get(TASKS).values()) {
+            if (!id.equals(Homework.taskId(row, course)) || row.optBoolean("done")) continue;
+            JSONObject c = board.course(row);
+            if (c != null && course.equals(CourseApi.courseId(c))) {
+                put(row, "done", true);
+                redrawAfterHomework = true;
+            }
+        }
+        if (redrawAfterHomework) save();
+    }
+
+    void renewHomework() {
+        Intent sign =
+                CampusActivity.intent(this, CampusUrls.SSO, zh, 0, false)
+                        .putExtra("loginOnly", true);
+        String slot = sync.saved.slot();
+        if (!slot.isEmpty()) sign.putExtra("coolSlot", slot);
+        startActivityForResult(sign, RENEW_HOMEWORK);
+    }
+
+    void homeworkFile(LinearLayout group, Intent task, CourseApi.Entry file) {
+        Runnable locked = () -> toast(t("This material is locked in COOL.", "此項目尚未在 COOL 開放。"));
+        if (file.locked) {
+            courseFileRow(group, file, locked, locked);
+            return;
+        }
+        Intent open = new Intent(task);
+        open.removeExtra("assignment");
+        open.removeExtra("plannerDue");
+        open.putExtra("workFile", file.id)
+                .putExtra("workName", file.name)
+                .putExtra("workMime", file.mime)
+                .putExtra("workSize", file.size)
+                .putExtra("workSource", file.assignment)
+                .putExtra("workAttempt", file.attempt);
+        courseFileRow(
+                group,
+                file,
+                () -> campus.course(open),
+                () -> campus.course(new Intent(open).putExtra("download", true)));
+    }
+
     void taskList(LinearLayout parent, List<JSONObject> items, int n) {
         if (n < 1) return;
         LinearLayout box = add(parent, pad(card(), 1, 1));
@@ -1122,7 +1412,9 @@ public final class StudentActivity extends Design {
             if (i > 0) rule(box);
             JSONObject task = items.get(i), course = board.course(task);
             boolean done = task.optBoolean("done");
-            LinearLayout r = add(box, pad(row(), 3, 3, 14, 3));
+            boolean assignment = CourseActivity.linked(this, task);
+            boolean dates = TASKS.equals(page);
+            LinearLayout r = add(box, pad(row(), 3, 3, assignment || dates ? 2 : 14, 3));
             r.setGravity(Gravity.TOP);
             FrameLayout toggle = new FrameLayout(this);
             FrameLayout circle =
@@ -1147,7 +1439,15 @@ public final class StudentActivity extends Design {
             LinearLayout info = fill(r, pad(column(), 1, 12, 0, 12));
             TextView text = truncate(text(label(task), 15, 690, done ? MUTED : INK), 3);
             if (done) text.setPaintFlags(text.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
-            add(info, text);
+            if (assignment) {
+                LinearLayout head = add(info, row());
+                fill(head, text);
+                space(head, 5);
+                add(head, icon("ChevronDown", BLUE), 16, 16).setId(R.id.submission_chevron);
+                LinearLayout slot = add(box, column());
+                slot.setTag(info);
+                submissionSlots.put(str(task, "id"), slot);
+            } else add(info, text);
             if (course != null) {
                 space(info, 5);
                 LinearLayout meta = add(info, row());
@@ -1156,15 +1456,70 @@ public final class StudentActivity extends Design {
                 fill(meta, truncate(text(label(course), 12.3f, 510, MUTED), 1));
             }
             String due = str(task, "due");
-            if (!due.isEmpty()) {
+            boolean personal = task.has("sourceDue");
+            if (!due.isEmpty() || dates || personal) {
                 space(info, 5);
                 LinearLayout bottom = add(info, row());
-                int ink = done ? GREEN : day(due).compareTo(today().toString()) <= 0 ? RED : MUTED;
-                add(bottom, icon(done ? "CheckCircle2" : "Clock", ink), 13, 13);
+                int ink =
+                        personal
+                                ? 0xff924400
+                                : done
+                                        ? GREEN
+                                        : !due.isEmpty()
+                                                        && day(due).compareTo(today().toString())
+                                                                <= 0
+                                                ? RED
+                                                : MUTED;
+                add(
+                        bottom,
+                        icon(personal ? "CircleAlert" : done ? "CheckCircle2" : "Clock", ink),
+                        13,
+                        13);
                 space(bottom, 5);
-                fill(bottom, text(due(due), 12.4f, 550, ink));
+                fill(
+                        bottom,
+                        text(
+                                (personal ? t("Personal · ", "自訂 · ") : "") + due(due),
+                                12.4f,
+                                550,
+                                ink));
+                if (personal) {
+                    space(info, 4);
+                    add(info, text(edit.originalDate(task), 12, 520, MUTED));
+                }
             }
-            hit(info, null, () -> edit.taskDetail(task));
+            hit(info, null, () -> edit.openTask(task));
+            if (!assignment && !dates) continue;
+            LinearLayout actions = fit(r, column());
+            if (assignment)
+                add(
+                        actions,
+                        tool(
+                                "Pencil",
+                                t("Notes and grades for ", "筆記與成績 · ") + label(task),
+                                MUTED,
+                                17,
+                                46,
+                                () -> edit.taskDetail(task)),
+                        46,
+                        44);
+            if (dates) {
+                String action =
+                        due.isEmpty()
+                                ? t("Set due date for ", "設定截止日期 · ")
+                                : t("Change due date for ", "變更截止日期 · ");
+                add(
+                        actions,
+                        tool(
+                                due.isEmpty() ? "CalendarPlus" : "CalendarDays",
+                                action + label(task),
+                                due.isEmpty() || personal ? BLUE : MUTED,
+                                17,
+                                44,
+                                () -> edit.deadline(task)),
+                        46,
+                        44);
+            }
         }
     }
 

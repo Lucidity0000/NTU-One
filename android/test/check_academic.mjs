@@ -219,6 +219,21 @@ try {
     },
   )
 
+  await expectPage(portfolio, `<main>
+      <div class="info"><span data-i18n="teacher-info-name">導師姓名：</span>徐老師</div>
+      <div><span data-i18n="club-position">職別</span><span data-i18n="club-title">職稱</span></div>
+      <h2>社團經歷</h2><table><tr><th>學年期</th><th>社團名稱</th><th>職稱</th></tr>
+      <tr><td rowspan="2">114-2</td><td>棋社</td><td>社長</td></tr><tr><td>電影社</td><td>社員</td></tr></table>
+      <h3>服務學習</h3><div class="activity-item"><a href="#">校園導覽</a></div>
+      <div class="overlay"><div class="activity-item">Private dialog</div></div></main>`, 'portfolio', {
+      kind: 'portfolio', actions: [], cut: false, groups: [
+          {name:'',keys:[],rows:[['導師姓名','徐老師']]},
+          {name:'社團經歷',keys:['學年期','社團名稱','職稱'],rows:[['114-2','棋社','社長'],['114-2','電影社','社員']]},
+          {name:'服務學習',keys:[],rows:[['校園導覽']]},
+      ]})
+  await expectPage(grades, `<title>Grades</title><table><tr><td data-label="Course name">Algebra</td><td data-label="Grade">B+</td></tr></table>`, 'grades', {
+    kind:'grades', actions: [], cut:false, groups:[{name:'',keys:['Course name','Grade'],rows:[['Algebra','B+']]}]})
+
   // Neither private form state nor hidden screen-reader or navigation
   // duplicates should appear in record data.
   await expectPage(

@@ -1,11 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import {
-  ArrowRight,
   ArrowUpRight,
-  Bell,
   BookOpen,
   CalendarDays,
-  CheckCheck,
   ClipboardList,
   CornerDownLeft,
   Megaphone,
@@ -15,7 +12,7 @@ import {
 import type { LucideIcon } from 'lucide-react'
 import { useApp } from '../state'
 import { formatDay, nextEvent, taskSort } from '../lib/time'
-import { DialogHeader, Empty, IconButton, NewsRow } from './Common'
+import { Empty, IconButton } from './Common'
 
 interface Result {
   key: string
@@ -166,45 +163,6 @@ export function SearchDialog() {
             </p>
           </Empty>
         )}
-      </div>
-    </>
-  )
-}
-export function Notifications() {
-  const { t, unread, readNews, update, navigate, board } = useApp()
-  return (
-    <>
-      <DialogHeader heading={t('Notifications', '通知')} />
-      <div className="dialog-body notifications">
-        {!!unread.length && (
-          <button
-            className="link"
-            onClick={() =>
-              update((b) => ({ ...b, announcements: b.announcements.map((a) => ({ ...a, read: true })) }))
-            }
-          >
-            <CheckCheck size={16} />
-            {t('Mark all read', '全部標為已讀')}
-          </button>
-        )}
-        {unread.map((post) => (
-          <NewsRow key={post.id} post={post} />
-        ))}
-        {!unread.length && (
-          <Empty icon={Bell} heading={t('No unread announcements', '沒有未讀公告')}>
-            {board.announcements.length > 0 && (
-              <button className="link" onClick={() => readNews(board.announcements[0].id)}>
-                {t('Read latest announcement', '閱讀最新公告')}
-              </button>
-            )}
-          </Empty>
-        )}
-      </div>
-      <div className="form-bottom">
-        <button className="link" onClick={() => navigate('announcements')}>
-          {t('All announcements', '所有公告')}
-          <ArrowRight size={16} />
-        </button>
       </div>
     </>
   )

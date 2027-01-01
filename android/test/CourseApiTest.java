@@ -72,7 +72,8 @@ public final class CourseApiTest {
                                 + "{id:13,type:'Discussion',content_id:90,title:'Project'},"
                                 + "{id:14,type:'ExternalTool',external_url:'https://other.invalid',title:'Player'},{id:15,type:'Page',page_url:'../evil',title:'Bad"
                                 + " path'},"
-                                + "{id:16,type:'File',content_id:82,title:'Upcoming',content_details:{locked_for_user:true}}]";
+                                + "{id:16,type:'File',content_id:82,title:'Upcoming',content_details:{locked_for_user:true}},"
+                                + "{id:17,type:'Assignment',title:'Homework',content_id:99}]";
                     break;
                 case "courses/42/pages/first-week":
                     reply =
@@ -81,7 +82,12 @@ public final class CourseApiTest {
                                 + " href=\"/courses/42/files/81/download?verifier=secret\">Slides.pdf</a><a"
                                 + " href=\"/courses/42/files/81\">Same file</a><a"
                                 + " href=\"/courses/43/files/84\">Other"
-                                + " course</a><form>invisible</form>'}";
+                                + " course</a><form>invisible</form><img alt=\"Map.png\""
+                                + " src=\"/courses/42/files/83/preview\"><video><source"
+                                + " src=\"/files/84/download\"></video><a"
+                                + " data-api-endpoint=\"/api/v1/courses/42/files/85\""
+                                + " title=\"Dataset.zip\"></a><img"
+                                + " src=\"https://external.invalid/files/888\"></p>'}";
                     break;
                 case "courses/42/files":
                     reply =
@@ -105,11 +111,14 @@ public final class CourseApiTest {
                 case "courses/42/discussion_topics/90":
                     reply =
                             "{id:90,title:'Project',message:'<p>Post"
-                                + " ideas!</p>',attachments:[{id:81,filename:'Slides.pdf'}]}";
+                                    + " ideas!</p>',attachments:[{id:81,filename:'Slides.pdf'}]}";
                     break;
                 case "courses/42/discussion_topics/90/entries":
                     reply =
-                            "[{id:1,message:'<p>Response</p>',user_name:'Alex',reply_count:3},{deleted:true,message:'Removed'}]";
+                            "[{id:1,message:'<p>Response</p>',user_name:'Alex',reply_count:3,attachment:{id:88,filename:'Examples.zip'}},"
+                                + "{id:2,attachments:[{id:89,filename:'Hidden.csv',download_disabled:true}]},"
+                                + "{id:3,deleted:true,message:'Removed',attachment:{id:21,filename:'Removed.pdf'}},"
+                                + "{id:4,hidden_for_user:true,attachment:{id:22,filename:'Hidden.pdf'}}]";
                     break;
                 case "courses/42/discussion_topics/91":
                     reply = "{id:91,require_initial_post:true}";
@@ -147,9 +156,17 @@ public final class CourseApiTest {
         check(items.get(2).kind == TOPIC && items.get(2).id.equals("90"));
         check(items.get(3).web.equals(COOL + "courses/42/modules/items/14"));
         check(items.get(4).kind == WEB && items.get(5).locked);
+        check(
+                items.get(6).kind == ASSIGNMENT
+                        && items.get(6).id.equals("99")
+                        && items.get(6).web.equals(COOL + "courses/42/assignments/99"));
         Result page = api.read(items.get(1), 1);
         check(page.embedded && page.text.contains("Monday") && !page.text.contains("invisible"));
-        check(page.items.size() == 1 && page.items.get(0).web.equals(COOL + "courses/42/files/81"));
+        check(page.items.size() == 4 && page.items.get(0).web.equals(COOL + "courses/42/files/81"));
+        check(
+                page.items.get(1).name.equals("Map.png")
+                        && page.items.get(2).id.equals("84")
+                        && page.items.get(3).name.equals("Dataset.zip"));
         List<Entry> files = api.read(api.home(FILES), 1).items;
         check(
                 files.get(0).pdf()
@@ -163,7 +180,11 @@ public final class CourseApiTest {
         List<Entry> topics = api.read(api.home(DISCUSS), 1).items;
         check(topics.size() == 2 && topics.get(0).pinned && topics.get(0).unread);
         Result topic = api.read(topics.get(0), 1);
-        check(topic.items.size() == 2 && topic.items.get(0).pdf());
+        check(topic.items.size() == 5 && topic.items.get(0).pdf());
+        check(
+                topic.items.get(2).kind == FILE
+                        && topic.items.get(2).name.equals("Examples.zip")
+                        && topic.items.get(4).locked);
         Entry reply = topic.items.get(1);
         check(reply.kind == REPLY && reply.text.equals("Response") && reply.count == 3);
         check(!api.read(topics.get(1), 1).note.isEmpty());

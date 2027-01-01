@@ -23,6 +23,31 @@ final class Navigation {
         return saved.items.contains(id);
     }
 
+    static final java.util.List<String> COURSE_TABS =
+            java.util.Collections.unmodifiableList(
+                    java.util.Arrays.asList(TASKS, NEWS, GRADES, EVENTS));
+
+    String adjacent(int delta) {
+        if (a.dialog != null || a.homework != null || a.isFinishing() || a.isDestroyed()) return "";
+        if (SINGLE.equals(a.page))
+            return NavLayout.adjacent(
+                    COURSE_TABS, COURSE_TABS.contains(a.filter) ? a.filter : TASKS, delta);
+        if (MAIL.equals(a.page) && !a.mailbox.canSwipe()
+                || GRADES.equals(a.page) && !a.courseFilter.isEmpty()) return "";
+        return NavLayout.adjacent(saved.items, a.page, delta);
+    }
+
+    void swipe(int delta) {
+        String next = adjacent(delta);
+        if (next.isEmpty()) return;
+        if (SINGLE.equals(a.page)) a.courseTab(next);
+        else a.tab(next);
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            a.scroll.setTranslationX(a.dp(32) * delta);
+            a.scroll.animate().translationX(0).setDuration(160).start();
+        }
+    }
+
     String start() {
         return saved.start();
     }
@@ -45,10 +70,10 @@ final class Navigation {
                 return a.t("Grades", "成績");
             case MYNTU:
                 return "myNTU";
-            case SETTINGS:
-                return a.t("Settings", "設定");
+            case PROFILE:
+                return a.t("Profile", "個人選單");
             default:
-                return a.t("More", "更多");
+                return "";
         }
     }
 
@@ -59,7 +84,6 @@ final class Navigation {
             case COURSES:
                 return "BookOpen";
             case TASKS:
-                return "ListChecks";
             case CALENDAR:
                 return "CalendarDays";
             case MAIL:
@@ -70,10 +94,47 @@ final class Navigation {
                 return "GraduationCap";
             case MYNTU:
                 return "University";
-            case SETTINGS:
-                return "Settings";
+            case PROFILE:
+                return "User";
             default:
                 return "Ellipsis";
+        }
+    }
+
+    // Keep core destinations reachable even when the student hides their tabs.
+    void shortcuts(LinearLayout root) {
+        java.util.List<String> missing = new java.util.ArrayList<>();
+        for (String id : NavLayout.DEFAULT.split(",")) if (!visible(id)) missing.add(id);
+        if (missing.isEmpty()) return;
+        a.space(root, 12);
+        LinearLayout list = a.add(root, a.card());
+        int remaining = missing.size();
+        int columns =
+                remaining == 4
+                                || a.width() < 350
+                                || a.getResources().getConfiguration().fontScale > 1.25f
+                        ? 2
+                        : 3;
+        LinearLayout row = null;
+        int count = 0;
+        for (String id : missing) {
+            if (count % columns == 0) {
+                if (row != null) a.rule(list);
+                row = a.add(list, a.row());
+            }
+            count++;
+            LinearLayout tile = a.fill(row, a.pad(a.column(), 4, 13));
+            tile.setGravity(Gravity.CENTER);
+            a.add(tile, a.icon(icon(id), BLUE), 21, 21);
+            a.space(tile, 6);
+            a.add(tile, a.text(name(id), 13, 660, INK)).setGravity(Gravity.CENTER);
+            a.hit(
+                    tile,
+                    name(id),
+                    () -> {
+                        a.closeSheet();
+                        if (!id.equals(a.page)) a.tab(id);
+                    });
         }
     }
 
@@ -96,9 +157,6 @@ final class Navigation {
     LinearLayout bar() {
         LinearLayout nav = a.pad(a.row(), 4, 0);
         String active = SINGLE.equals(a.page) ? COURSES : a.page;
-        if (!saved.items.contains(active)
-                && (NEWS.equals(active) || GRADES.equals(active) || SETTINGS.equals(active)))
-            active = MORE;
         int n = saved.items.size(), max = (a.width() - 10) / n;
         for (String id : saved.items) {
             boolean selected = id.equals(active);
@@ -140,7 +198,7 @@ final class Navigation {
                 a.note(
                         a.t(
                                 "Tap a page name to make it your starting page. Use the arrows to"
-                                    + " reorder the bar.",
+                                        + " reorder the bar.",
                                 "點選頁面名稱即可設為啟動頁面。使用箭頭變更順序。")));
         a.space(p, 12);
         LinearLayout controls = a.add(p, a.column());
@@ -238,7 +296,7 @@ final class Navigation {
                     a.note(
                             a.t(
                                     "Hide a page above to add another. All pages stay available"
-                                        + " from Profile.",
+                                            + " from Profile.",
                                     "請先移除上方一個頁面再新增。仍可從個人資料開啟所有頁面。")));
             a.space(controls, 8);
         }

@@ -7,7 +7,6 @@ import android.app.Dialog;
 import android.content.SharedPreferences;
 import android.text.InputType;
 import android.view.View;
-import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -426,7 +425,6 @@ final class SavedCool {
         boolean signIn = !a.sync.exists() || a.sync.needsLogin();
         LinearLayout p = a.sheet(t("One NTU login", "共用臺大帳密"));
         Dialog sheet = secureSheet = a.dialog;
-        sheet.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         a.add(
                 p,
                 a.note(
@@ -612,7 +610,6 @@ final class SavedCool {
         int job = saving = ++generation;
         LinearLayout panel = a.sheet(t("Saving securely…", "正在安全儲存…"));
         Dialog progress = secureSheet = a.dialog;
-        progress.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         a.add(panel, new ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal), MATCH, 5)
                 .setIndeterminate(true);
         progress.setOnDismissListener(

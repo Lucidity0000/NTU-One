@@ -22,8 +22,26 @@ request => {
     document.querySelector(
       'input[type=password],form#login-form,form#imp_login,[autocomplete=one-time-code],[id*=captcha i]',
     )
-  )
+  ) {
+    // A login hint is enough to stop a detached read. Only a sign-in document
+    // can be offered to the user. Never reveal a message containing form fields.
+    if (request.signIn) {
+      const login = student
+        ? (!context.search || context.search === '?_task=login') &&
+          (!window.rcmail?.env?.task || window.rcmail.env.task === 'login') &&
+          document.querySelector('form#login-form')
+        : /^\/imp\/(?:login|index)\.php$/.test(context.pathname) &&
+          document.querySelector('form#imp_login')
+      if (
+        !login ||
+        document.querySelector(
+          '#mailboxlist,#messagelist,#messagebody,#messagecontent,#messageBody,.message-part,#folderTree',
+        )
+      )
+        return { status: 'unsupported' }
+    }
     return { status: 'login' }
+  }
   const wait = { status: 'wait' }
   const norm = (s, max) =>
     String(s || '')

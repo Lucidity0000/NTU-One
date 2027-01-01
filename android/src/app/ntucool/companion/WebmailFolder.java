@@ -38,6 +38,10 @@ final class WebmailFolder {
         return "signin".equals(box);
     }
 
+    void navigating() {
+        if (sync != null) sync.navigating();
+    }
+
     boolean cancel() {
         return signingIn() && sync.cancel();
     }

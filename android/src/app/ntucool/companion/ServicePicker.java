@@ -29,21 +29,13 @@ final class ServicePicker {
         this.a = a;
         this.choices = choices;
         LinearLayout p = a.sheet(a.t("Add or remove services", "新增或移除服務"));
-        LinearLayout header = a.add(p, a.row());
+        LinearLayout fixed = a.pinnedHeader(p);
+        LinearLayout header = a.add(fixed, a.row());
         count = a.fill(header, a.text("", 14, 660, INK));
         a.fit(header, a.linkButton(a.t("Done", "完成"), a.myNtu::show));
-        search =
-                a.field(
-                        p,
-                        a.t("Find a service", "尋找服務"),
-                        "",
-                        a.t("Name, category or site", "名稱、類別或網站"),
-                        false,
-                        90);
-        search.setSaveEnabled(false);
-        search.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        search = a.directorySearch(fixed, a.t("Search services", "搜尋服務"));
         chips = a.row();
-        a.add(p, a.strip(chips));
+        a.add(fixed, a.strip(chips));
         chip(a.t("All", "全部"), "", false);
         chip(a.t("Added", "已加入"), "", true);
         Set<String> labels = new LinkedHashSet<>();
@@ -85,7 +77,16 @@ final class ServicePicker {
         button.setTag(selected ? "*" : group);
     }
 
-    private void total() {
+    private void total(int matches) {
+        if (search.length() > 0) {
+            String label = matches == 1 ? "1 match" : matches + " matches";
+            count.setText(
+                    a.t(label, "符合 " + matches + " 項")
+                            + "  ·  "
+                            + choices.services.size()
+                            + a.t(" added", " 項已加入"));
+            return;
+        }
         count.setText(
                 choices.services.size()
                         + a.t(" added  ·  ", " 項已加入  ·  ")
@@ -94,19 +95,21 @@ final class ServicePicker {
     }
 
     private void draw() {
-        total();
         for (int i = 0; i < chips.getChildCount(); i++) {
             View item = chips.getChildAt(i);
             if (!(item instanceof TextView)) continue;
             boolean selected = (included ? "*" : category).equals(item.getTag());
             a.round(item, selected ? BLUE : FAINT, 12, selected ? 0 : LINE);
-            ((TextView) item).setTextColor(selected ? WHITE : INK);
+            ((TextView) item).setTextColor(a.fg(selected ? WHITE : INK));
             item.setSelected(selected);
         }
         results.removeAllViews();
         List<MyNtuSites.Site> matches =
                 MyNtuOptions.matches(search.getText().toString(), category, a.zh);
         if (included) matches.retainAll(choices.services);
+        total(matches.size());
+        if (limit == 25)
+            ((android.widget.ScrollView) results.getParent().getParent()).scrollTo(0, 0);
         if (matches.isEmpty()) {
             a.add(
                     results,
@@ -140,7 +143,7 @@ final class ServicePicker {
                         choices.include(item, on);
                         a.myNtu.saveMembership(choices);
                         if (included) draw();
-                        else total();
+                        else total(matches.size());
                     });
         }
         if (matches.size() > limit) {
@@ -154,6 +157,5 @@ final class ServicePicker {
                                 draw();
                             }));
         }
-        a.add(results, a.linkButton(a.t("Done", "完成"), a.myNtu::show));
     }
 }

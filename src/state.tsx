@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { emptyBoard, itemName, mergeLive } from './lib/model'
 import type {
@@ -25,17 +25,15 @@ const pages: Page[] = [
   'calendar',
   'announcements',
   'grades',
-  'settings',
 ]
 const titles: Record<Page, [string, string]> = {
   dashboard: ['Dashboard', '首頁'],
   courses: ['My courses', '我的課程'],
   course: ['My courses', '我的課程'],
-  assignments: ['Assignments', '作業'],
-  calendar: ['Calendar', '行事曆'],
+  assignments: ['Tasks', '待辦事項'],
+  calendar: ['Tasks', '待辦事項'],
   announcements: ['Announcements', '公告'],
   grades: ['Grades', '成績'],
-  settings: ['Settings', '設定'],
 }
 type Msg = { text: string; undo?: () => void }
 interface Route {
@@ -121,7 +119,6 @@ export function useStudentApp() {
         : profile.name || t('Student', '同學')
   const courseById = useCallback((id: string) => board.courses.find((c) => c.id === id), [board.courses])
   const pageTitle = useCallback((page: Page) => t(...titles[page]), [t])
-  const unread = useMemo(() => board.announcements.filter((a) => !a.read), [board.announcements])
   const notify = useCallback((text: string, undo?: () => void) => showMessage({ text, undo }), [])
   const open = useCallback((dialog: ModalState) => setDialogs((current) => [...current, dialog]), [])
   const close = useCallback(() => setDialogs((current) => current.slice(0, -1)), [])
@@ -131,7 +128,11 @@ export function useStudentApp() {
     (page: Page, param?: string) => {
       dismiss()
       const url = '#/' + page + (param ? '/' + param : '')
-      if (page === 'calendar' && param && parseRoute().page === 'calendar') {
+      const prior = parseRoute().page
+      if (
+        (page === 'calendar' || page === 'assignments') &&
+        (prior === 'calendar' || prior === 'assignments')
+      ) {
         history.replaceState(null, '', url)
         setRoute(parseRoute())
       } else if (url === location.hash) window.scrollTo(0, 0)
@@ -139,12 +140,22 @@ export function useStudentApp() {
     },
     [dismiss],
   )
+  // Bookmarks and university sign-in callbacks may still use the old Settings URL.
+  const openProfile = useCallback(() => {
+    history.replaceState(null, '', '#/dashboard')
+    setRoute(parseRoute())
+    setDialogs([{ kind: 'profile' }])
+  }, [])
   useEffect(() => {
     const change = () => {
-      setRoute(parseRoute())
-      dismiss()
+      if (location.hash === '#/settings') openProfile()
+      else {
+        setRoute(parseRoute())
+        dismiss()
+      }
       window.scrollTo(0, 0)
     }
+    if (location.hash === '#/settings') openProfile()
     const update = () => {
       setNow(taipeiTime())
       setOnline(navigator.onLine)
@@ -184,7 +195,7 @@ export function useStudentApp() {
       window.removeEventListener('beforeinstallprompt', keepPrompt)
       window.removeEventListener('appinstalled', onInstall)
     }
-  }, [dismiss])
+  }, [dismiss, openProfile])
   useEffect(() => {
     document.documentElement.lang = lang === 'zh' ? 'zh-Hant' : 'en'
     document.title = pageTitle(route.page) + ' · NTU COOL'
@@ -286,8 +297,7 @@ export function useStudentApp() {
           setSyncIssue('')
           setBoard(loadData('personal'))
           setProfile((p) => ({ ...p, workspace: 'personal' }))
-          dismiss()
-          navigate('settings')
+          openProfile()
           notify(t('Your session expired. Sign in to NTU COOL again.', '連線已逾時，請重新登入 NTU COOL。'))
           return
         }
@@ -320,7 +330,7 @@ export function useStudentApp() {
         if (generation === syncGeneration.current) setSyncing(false)
       }
     },
-    [notify, t, dismiss, navigate],
+    [notify, t, openProfile],
   )
   const startup = useRef({ sync, t })
   useEffect(() => {
@@ -388,7 +398,6 @@ export function useStudentApp() {
     readNews,
     saveNews,
     pin,
-    unread,
     notify,
     message,
     showMessage,

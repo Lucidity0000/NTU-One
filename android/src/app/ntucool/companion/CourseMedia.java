@@ -21,7 +21,6 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -45,6 +44,7 @@ final class CourseMedia {
     private volatile CourseTransfer transfer;
     private ParcelFileDescriptor descriptor;
     private boolean video;
+    private String name, type;
     private Player player;
 
     CourseMedia(
@@ -59,7 +59,7 @@ final class CourseMedia {
         this.item = item;
         this.demo = demo;
         panel = a.place(a.shell, a.column(), MATCH, MATCH, Gravity.CENTER, 0, 0);
-        panel.setBackgroundColor(WHITE);
+        panel.setBackgroundColor(a.bg(WHITE));
         header = a.add(panel, a.pad(a.row(), 5, 4));
         a.add(header, a.tool("ArrowLeft", a.t("Back", "返回"), INK, 21, 46, a::closeMedia), 46, 46);
         a.fill(header, a.truncate(a.title(item.name, 16), 2));
@@ -79,7 +79,7 @@ final class CourseMedia {
                             46);
         a.rule(panel);
         viewport = a.add(panel, new FrameLayout(a), MATCH, 0, 1);
-        viewport.setBackgroundColor(FAINT);
+        viewport.setBackgroundColor(a.bg(FAINT));
     }
 
     private void post(Runnable r) {
@@ -110,8 +110,28 @@ final class CourseMedia {
                 () -> {
                     try {
                         if (stopped) return;
-                        open();
+                        try {
+                            open();
+                        } catch (Exception failure) {
+                            CourseCache.Saved copy =
+                                    stopped || a.cache == null
+                                            ? null
+                                            : a.cache.fallback(item, failure);
+                            if (copy == null
+                                    || !CourseTransfer.pdf(copy.name, copy.mime)
+                                            && !CourseTransfer.video(copy.name, copy.mime))
+                                throw failure;
+                            if (descriptor != null) descriptor.close();
+                            descriptor =
+                                    ParcelFileDescriptor.open(
+                                            copy.file, ParcelFileDescriptor.MODE_READ_ONLY);
+                            name = copy.name;
+                            type = copy.mime;
+                            video = CourseTransfer.video(name, type);
+                            post(() -> a.toast(a.t("Opened saved copy", "已開啟儲存的副本")));
+                        }
                         if (stopped) return;
+                        post(this::downloadButton);
                         if (video) {
                             post(
                                     () -> {
@@ -131,29 +151,47 @@ final class CourseMedia {
                 });
     }
 
+    private void downloadButton() {
+        a.add(
+                header,
+                a.tool(
+                        "Download",
+                        a.t("Download", "下載"),
+                        BLUE,
+                        20,
+                        46,
+                        () -> a.savePreview(descriptor, name, type)),
+                46,
+                46);
+    }
+
     private void open() throws Exception {
         CourseTransfer request = null;
-        JSONObject info = null;
         if (demo == null) {
             request = new CourseTransfer(CookieManager.getInstance()::getCookie);
             transfer = request;
             if (stopped) return;
-            info = new CourseApi(course, owner, a.zh, request).metadata(item.id);
         }
+        JSONObject info =
+                demo == null
+                        ? CourseApi.resolve(course, owner, a.zh, request, item)
+                        : demo.file(course, owner, item);
+        name = Board.str(info, "display_name");
+        if (name.isEmpty()) name = Board.str(info, "filename");
+        if (name.isEmpty()) name = item.name;
+        type = Board.str(info, "content-type");
         if (stopped) return;
-        File cache = File.createTempFile("course-", ".tmp", a.getCacheDir());
+        long expected = info.optLong("size", -1);
+        File cached = a.cache == null ? null : a.cache.temporary(item, expected);
+        File cache =
+                cached != null ? cached : File.createTempFile("course-", ".tmp", a.getCacheDir());
         try (FileOutputStream out = new FileOutputStream(cache)) {
             descriptor = ParcelFileDescriptor.open(cache, ParcelFileDescriptor.MODE_READ_ONLY);
-            if (!cache.delete()) throw new IOException();
-            if (demo != null && "52".equals(item.id)) {
-                video = true;
-                try (InputStream clip = a.getAssets().open("grade-example.mp4")) {
-                    byte[] buffer = new byte[16384];
-                    int read;
-                    while (!stopped && (read = clip.read(buffer)) != -1) out.write(buffer, 0, read);
-                }
-            } else if (demo != null) demo.pdf(out);
-            else
+            if (cached == null && !cache.delete()) throw new IOException();
+            if (demo != null) {
+                demo.write(a, item.id, out);
+                video = "52".equals(item.id);
+            } else
                 video =
                         request.copy(
                                 course,
@@ -172,6 +210,10 @@ final class CourseMedia {
                                                                                                     total)
                                                                             : ""));
                                                 }));
+            if (cached != null && !stopped) {
+                out.flush();
+                a.cache.store(item, cached, name, type, expected);
+            }
         } finally {
             transfer = null;
             if (cache.exists()) cache.delete();
@@ -188,7 +230,7 @@ final class CourseMedia {
             player = null;
         }
         viewport.removeAllViews();
-        viewport.setBackgroundColor(FAINT);
+        viewport.setBackgroundColor(a.bg(FAINT));
         LinearLayout host =
                 a.place(viewport, a.pad(a.column(), 20, 15), MATCH, WRAP, Gravity.CENTER, 0, 0);
         LinearLayout card = a.add(host, a.pad(a.card(), 17, 16));
@@ -225,8 +267,14 @@ final class CourseMedia {
                                                                 "請確認網路連線，或使用課程原有的檢視器。");
         a.add(card, a.note(text));
         a.space(card, 12);
+        if (!changed
+                && !(failure instanceof CoolApi.Denied)
+                && !(failure instanceof CoolApi.SignIn)) {
+            a.add(card, a.button(a.t("Download file", "下載檔案"), true, () -> a.download(item)));
+            a.space(card, 8);
+        }
         if (visit != null && !changed)
-            a.add(card, a.button(a.t("Open in COOL", "在 COOL 開啟"), true, () -> a.official(item)));
+            a.add(card, a.button(a.t("Open in COOL", "在 COOL 開啟"), false, () -> a.official(item)));
         a.add(
                 card,
                 a.linkButton(

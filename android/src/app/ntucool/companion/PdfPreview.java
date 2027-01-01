@@ -78,12 +78,12 @@ final class PdfPreview extends FrameLayout {
         super(activity);
         a = activity;
         this.label = label;
-        setBackgroundColor(FAINT);
+        setBackgroundColor(a.bg(FAINT));
         LinearLayout panel = a.place(this, a.column(), MATCH, MATCH, Gravity.CENTER, 0, 0);
         panel.setVisibility(INVISIBLE);
         ProgressBar loading = a.place(this, new ProgressBar(a), 32, 32, Gravity.CENTER, 0, 0);
         LinearLayout bar = a.add(panel, a.pad(a.row(), 15, 0, 10, 0));
-        bar.setBackgroundColor(WHITE);
+        bar.setBackgroundColor(a.bg(WHITE));
         counter = a.fit(bar, a.text("", 14, 670, INK));
         seek = a.fill(bar, new SeekBar(a));
         seek.setContentDescription(a.t("Go to page", "跳至頁面"));
@@ -137,7 +137,7 @@ final class PdfPreview extends FrameLayout {
         pan.addView(frame, new LayoutParams(WRAP, MATCH));
         list = new ListView(a);
         frame.addView(list, new LayoutParams(1, MATCH));
-        list.setDivider(new ColorDrawable(LINE));
+        list.setDivider(new ColorDrawable(a.bg(LINE)));
         list.setDividerHeight(a.dp(8));
         list.setSaveEnabled(false);
         list.setSelector(new ColorDrawable(CLEAR));
