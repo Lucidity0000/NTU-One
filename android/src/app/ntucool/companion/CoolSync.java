@@ -235,9 +235,10 @@ final class CoolSync {
                 p,
                 a.note(
                         t(
-                                "Your courses are available offline. Changes here stay on this"
-                                        + " phone. Submit work on NTU COOL.",
-                                "課程可以離線查看。在這裡的變更僅保存在本機，作業請至 NTU COOL 繳交。")));
+                                "Your courses are available offline. Planner edits stay on this"
+                                    + " phone. Open an assignment to review and submit your work"
+                                    + " online.",
+                                "課程可以離線查看。計畫變更僅保存在本機，開啟作業即可在線上查看及繳交。")));
     }
 
     private void switchToSchool() {
@@ -270,7 +271,7 @@ final class CoolSync {
         LinearLayout row = a.add(panel, a.row());
         a.add(row, a.icon("CloudDownload", BLUE), 21, 21);
         a.space(row, 8);
-        a.fill(row, a.text(t("Read-only access", "唯讀存取"), 15, 700, NAVY));
+        a.fill(row, a.text(t("Read-only sync", "唯讀同步"), 15, 700, NAVY));
         a.space(panel, 8);
         a.add(
                 panel,
@@ -278,8 +279,9 @@ final class CoolSync {
                         t(
                                 "Load your name, courses, assignments, scores, calendar and"
                                     + " announcements on this device. Your personal planner stays"
-                                    + " separate. Clear sign-ins to remove this copy.",
-                                "將姓名、課程、作業、分數、行事曆與公告載入本機，與個人計畫分開。清除登入紀錄即可移除這份資料。")));
+                                    + " separate. Homework is sent only when you confirm a"
+                                    + " submission. Clear sign-ins to remove this copy.",
+                                "將姓名、課程、作業、分數、行事曆與公告載入本機，與個人計畫分開。僅在確認繳交時才會傳送作業。清除登入紀錄即可移除這份資料。")));
         a.space(p, 16);
         saved.intro(p);
         a.space(p, 14);

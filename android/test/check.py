@@ -47,6 +47,7 @@ with TemporaryDirectory() as temp:
         JAVA / "GradeRefresh.java", ROOT / "android/test/GradeRefreshTest.java",
         JAVA / "CoolGradePage.java", ROOT / "android/test/CoolGradePageTest.java",
         JAVA / "GradePlan.java", ROOT / "android/test/GradePlanTest.java",
+        JAVA / "Homework.java", JAVA / "WorkFile.java", JAVA / "HomeworkHttp.java", ROOT / "android/test/HomeworkTest.java",
         JAVA / "CourseApi.java", JAVA / "CourseTransfer.java", ROOT / "android/test/CourseApiTest.java",
         JAVA / "NativeOffice.java", ROOT / "android/test/NativeOfficeTest.java",
         JAVA / "AcademicHttp.java", JAVA / "AcademicHtml.java", ROOT / "android/test/AcademicHtmlTest.java",
@@ -61,7 +62,7 @@ with TemporaryDirectory() as temp:
         JAVA / "CoolApi.java", ROOT / "android/test/CoolApiTest.java",
         JAVA / "CoolRecords.java", ROOT / "android/test/CoolRecordsTest.java",
         ROOT / "android/test/PlannerTest.java", ROOT / "android/test/CampusTest.java")
-    for suite in ["AcademicLoginTest", "GradeRefreshTest", "WebmailSnapshotTest", "NavLayoutTest", "CoolGradePageTest", "GradePlanTest", "CourseApiTest", "NativeOfficeTest"]:
+    for suite in ["AcademicLoginTest", "GradeRefreshTest", "WebmailSnapshotTest", "NavLayoutTest", "CoolGradePageTest", "GradePlanTest", "CourseApiTest", "HomeworkTest", "NativeOfficeTest"]:
         run("java", "-classpath", os.pathsep.join(map(str, [dest, parser])), "app.ntucool.companion." + suite)
     run("java", "-classpath", os.pathsep.join(map(str, [dest, parser])), "app.ntucool.companion.AcademicHtmlTest")
     run("java", "-classpath", os.pathsep.join(map(str, [dest, parser])), "app.ntucool.companion.AcademicHttpTest")

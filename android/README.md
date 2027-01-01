@@ -1,6 +1,6 @@
 # NTU One for Android
 
-This guide covers the current source. Continuous PDF scrolling, PDF search and mail previews are available in source builds made after version 2.0.2.
+This guide covers the current source. Continuous PDF scrolling, PDF search, mail previews, homework submission and course downloads are available in source builds made after version 2.0.2.
 
 NTU One is the new name of NTU COOL Companion on Android. Install over the previous version to keep your data.
 
@@ -75,16 +75,30 @@ The app checks your assignments, categories, submissions and the course’s Grad
 ## Your connected courses
 
 - Connecting COOL using either sign-in option authorizes a read-only request to NTU COOL from this device. A verified session is required. If the server permits it, the app reads your display name and account ID, active and recent completed student courses, assignments, numeric scores, announcements and calendar entries. The data stays in a separate offline workspace. Use **Profile → Use personal planner** to switch back and **Return to NTU COOL** to reopen the saved courses.
-- Pull down to refresh at any time. There is no periodic background sync. Refresh keeps personal edits. An untouched synced grade can disappear if COOL withdraws the score. Deleted or withdrawn assignments can remain locally. Deleted local items may reappear when you refresh. Check the official page for current grades and deadlines. Changes and task checkmarks are local. Submit work on the university page.
+- Pull down to refresh at any time. There is no periodic background sync. Refresh keeps personal edits. An untouched synced grade can disappear if COOL withdraws the score. Deleted or withdrawn assignments can remain locally. Deleted local items may reappear when you refresh. Check the official page for current grades and deadlines. Planner edits and manual checkmarks stay on this device. Sync never uploads or submits homework.
 - To reduce waiting, the app displays saved courses right away, reads up to three classes in parallel and reuses a complete update for 90 seconds on startup. Pull down to request a fresh update.
 - Reads are limited to 40 courses in total and five pages per assignment list, announcements list or calendar list. The app requests announcements from the last 120 days and calendar events from 30 days ago to 120 days ahead. Only published, accessible content can be displayed. A partial update means some information may be missing.
 - The server may require a different authorization method or decline access. Choose **Open website only** for the regular university pages in the app. You can also import a COOL calendar into the personal planner. The native data flow was tested using synthetic Canvas responses. Live account authentication and access are unverified.
 
+### Homework
+
+1. Open a synced assignment in **Tasks → Submit or review work**, or select an assignment under **Course → Content → Modules**. Check the deadline, instructions and any existing submission. Times use Taipei time.
+2. Choose an option the instructor accepts. For **Files**, select one or more documents in Android’s picker. Check names, sizes and extensions. The app accepts up to 10 nonempty files with distinct names, at most 100 MiB each and 200 MiB combined. COOL can impose smaller limits. **Text** accepts plain text and **Link** accepts an HTTP or HTTPS address.
+3. Tap **Review submission**. Check the course, assignment, account, attempt and entire selection. Only the selected method is sent. A new attempt does not carry over earlier files. For group assignments, this submission may apply to your whole group.
+4. Tap **Submit to COOL** once. Wait for the receipt with the attempt number and time. The app checks the recorded attempt before marking a task complete. If a connection breaks and the result is uncertain, use **Check submission** and inspect the latest attempt before trying again. The app never automatically resends your work.
+5. Tap a submitted filename to preview it or use its download icon. **Earlier attempts** shows history when COOL returns it. Use **Open assignment in COOL** for quizzes, external tools, required pledges or providers that need their own submission process.
+
+Choosing files and reviewing the form keep your work on this device. Unsaved drafts are cleared on exit or process loss. Uploads begin only after confirmation. If you cancel or lose connectivity, COOL may retain files that already uploaded. The app uses HTTPS on `cool.ntu.edu.tw` and blocks transfers to other hosts. The planner backup excludes these drafts, files and receipts. Keep your originals until you have checked the receipt.
+
+For offline practice, choose **Try demo**. Open a sample task and select **Try a sample submission** to try a first attempt. For a resubmission, open a sample course and select **Content → Project workshop → Project proposal → Try another attempt → Use sample PDF**. Review the example and choose **Practice submission**. Expand **Earlier attempts** to compare the two PDFs. Practice results last for that visit and never reach NTU.
+
 ### Course materials
 
-Open **Course info** for the syllabus, **Content** for modules or files and **Discussions** to read topics and replies. Open the course’s official page inside the app to submit work, post replies or use interactive tools. Availability depends on instructor settings.
+Open **Course info** for the syllabus, **Content** for modules or files and **Discussions** to read topics and replies. Use the course’s official page inside the app to post replies or use interactive tools. Availability depends on instructor settings.
 
-For a quick offline test, choose **Try demo**, open a sample course and select **Content → Files**. Open **Course outline.pdf** and swipe up to move straight into page two. Tap the magnifying glass and search for **Final exam** to try a direct jump. The sample video shows how grade weights work.
+Tap the download icon beside a file to save its original contents, up to 256 MiB. This works from the file list, modules, supported links and attachments, assignment instructions and your submission history. Choose a destination in Android’s file picker. The app checks access and finishes the transfer in private storage before it asks where to save. A PDF or video already open in the viewer can be saved without downloading it again. Smaller documents and images use the same preview tools as mail attachments, up to 6 MiB. Files you save remain at the chosen destination after sign-out.
+
+For a quick offline test, choose **Try demo**, open a sample course and select **Content → Files**. Open **Course outline.pdf** and swipe up to move straight into page two. Tap the magnifying glass and search for **Final exam** to try a direct jump. The sample video shows how grade weights work. Open **Proposal checklist.txt** and tap **Save a copy** to try a document download.
 
 Course PDFs and PDF mail attachments share a continuous viewer. Scroll vertically, tap **Enlarge** to zoom and pan sideways, or tap **Fit to width** to return to the original scale. The page number follows your position, and the viewer keeps your place when you rotate the phone. For documents with three or more pages, drag the slider to jump to another page.
 
@@ -110,7 +124,7 @@ The app can preview supported COOL PDFs up to 40 MiB and play direct MP4 or WebM
 - **Scope of sync** is one-way from Webmail, up to 48 folders and 48 messages per folder on the first page. Results stay in memory during the session. A preview comes from text already visible in the folder or a message you chose to open. Folder sync never opens a message just to fetch its preview. Opening a message may mark it read in Webmail. Use the official in-app view for older items and unrecognized folders or accounts.
 - **Preview from Webmail** appears for recognized attachments on a message you open. Tap a file to recheck the account, folder, message and attachment before downloading it over HTTPS in the Webmail session. The app accepts a single file up to 6 MiB without following redirects. If it cannot verify or preview the file, use **Open original in Webmail**. POP only exposes the Inbox, so the encrypted on-device folders stay separate. The app does not upload drafts, move messages or delete server copies through sync.
 - **Mail → … → Sign out of native mail** disconnects Mail and turns off its saved sign-in. After ten minutes in the background, the in-memory mailbox and unsaved edits expire. **Clear web sign-ins** removes website sessions and disables COOL, myNTU and Student Webmail auto-login. It leaves native Mail and saved courses intact. **Profile → Settings → Clear sign-ins** removes saved logins, deletes all local mail folders, clears website sessions and the connected COOL workspace, including offline edits. Back up those edits first. The personal planner is retained. Use each site’s own logout to end its server-side session.
-- Choosing a file uses Android’s document picker. A supported same-origin attachment download uses your session for that single HTTPS request. Files over 100 MB, redirected downloads, third-party sites and browser-specific flows may be unavailable. No web sign-in data goes into planner backups.
+- **University web pages** use Android’s document picker. A supported same-origin attachment download in this web viewer uses your session for that single HTTPS request. Files over 100 MB, redirected downloads, third-party sites and browser-specific flows may be unavailable. No web sign-in data goes into planner backups.
 
 NTU’s account guide is at https://ntumail.cc.ntu.edu.tw/ntumailfaq/ and the Android mail instructions are at https://ntumail.cc.ntu.edu.tw/ntumailfaq/pdf/WMAG1200EP-20220804.pdf
 
@@ -125,11 +139,11 @@ On a new installation the planner starts empty. If you see sample classes, tap t
 
 ## 安裝與登入
 
-本說明適用於目前的原始碼。已發布的 2.0.2 版尚未包含 PDF 連續捲動、文件搜尋和郵件預覽功能。
+本說明適用於目前的原始碼。已發布的 2.0.2 版尚未包含 PDF 連續捲動、文件搜尋、郵件預覽、作業繳交與教材下載功能。
 
 1. 在 Android 8.0 以上的裝置開啟 **NTU-One.apk**，點選「安裝」或「更新」。請直接更新以保留原有資料。
 2. 在首頁點選「登入 NTU COOL → 使用同一組臺大帳密」，輸入不含 @ntu.edu.tw 的臺大帳號及密碼，勾選「原生信箱」、「同步學號網頁信箱資料夾」和「myNTU」，再點「儲存並登入」。也可以選擇「使用臺大帳號繼續」，直接在校方頁面登入，不在 App 儲存密碼。若校方允許，App 會唯讀載入姓名、帳號識別碼、課程、作業、分數、公告及行事曆。尚未使用真實帳號驗證 App 內的登入流程。
-3. 開啟課程後，點選「待辦、公告、成績、行程」即可切換。下拉或點選首頁的更新圖示重新取得資料。課程封面右上角的箭頭可開啟校方網頁。修改與勾選完成僅保存在本機，作業仍需前往校方網頁繳交。校方撤回分數時，未經本機修改的同步成績也會移除。最新資訊請以校方為準。
+3. 開啟課程後，點選「待辦、公告、成績、行程」即可切換。下拉或點選首頁的更新圖示重新取得資料。課程封面右上角的箭頭可開啟校方網頁。修改與勾選完成僅保存在本機。同步時不會上傳或繳交作業。校方撤回分數時，未經本機修改的同步成績也會移除。最新資訊請以校方為準。
 4. 開啟「信箱」時會以共用帳密連線至原生收件匣。也可選擇其他信箱類型並個別登入。點選「收件匣」切換資料夾。開啟郵件後點選附件即可預覽或儲存副本。Exchange 需另行登入。此為非官方 App，請核對網域，勿向他人提供密碼或驗證碼。
 5. 長按 App 圖示可快速開啟信箱、待辦、行事曆或 myNTU。可在「頭像 → 設定 → 主畫面小工具」加入下一個待辦。主畫面會顯示待辦標題及期限。
 
@@ -137,9 +151,23 @@ On a new installation the planner starts empty. If you see sample classes, tap t
 
 長按任一底部按鈕或開啟「頭像 → 設定 → 底部導覽列與啟動頁面」。點選名稱設定啟動頁面，使用箭頭調整順序，按 × 移除後可加入其他頁面。可保留一至五項。儲存後，點選 NTU 標誌返回啟動頁面，長按標誌或選擇「頭像 → 所有頁面」可前往隱藏的頁面。
 
+### 繳交作業與查看紀錄
+
+1. 從「待辦」開啟已同步的作業，點選「繳交或查看作業」，或從「課程內容」的單元開啟作業。先確認作業說明、台北時間的截止期限及既有繳交紀錄。
+2. 依教師開放的方式選擇「檔案」、「文字」或「網址」。檔案須符合副檔名限制，不可空白或同名。一次最多 10 個，每個上限 100 MiB，總計上限 200 MiB。校方可能另有限制。網址須使用 HTTP 或 HTTPS。
+3. 點選「檢查繳交內容」，確認課程、作業、帳號、次數與內容。只會送出目前選擇的方式。再次繳交時，請重新附上這一次要交的所有檔案。小組作業可能代表全組繳交。
+4. 點選「確認繳交至 COOL」後，等候校方確認並核對繳交時間及次數。若結果不明，請先點選「查看繳交狀態」核對最新紀錄，避免重複繳交。App 不會自動重送。
+5. 點選檔名可預覽，點選右側下載圖示可儲存副本。展開「歷次繳交紀錄」可查看 COOL 提供的舊版本。測驗、外部工具、需同意聲明或使用外部儲存服務的作業，請點選「在 COOL 開啟作業」。
+
+選取檔案和檢查內容時不會上傳。草稿會在離開或程序結束後清除。確認繳交後才會開始上傳，若中途取消或斷線，校方可能保留已上傳的檔案。App 僅透過 HTTPS 與 cool.ntu.edu.tw 傳輸作業，草稿、檔案及繳交紀錄不會存入計畫備份。請保留原始檔，直到確認繳交成功。
+
+若要離線練習，可從範例待辦試交作業，或開啟範例課程的「課程內容 → 專題工作坊 → 專題提案 → 再練習一次 → 使用範例 PDF」。檢查內容後點選「模擬繳交」，再展開「歷次繳交紀錄」比較兩份 PDF。練習紀錄僅保留至離開課程，不會傳送至臺大。
+
 ### 課程資訊與教材
 
-在「課程資訊」查看授課大綱，從「課程內容」瀏覽單元與檔案，或到「討論區」閱讀主題與回覆。支援在 App 內預覽同站 PDF（最多 40 MiB）與播放 MP4、WebM（最多 160 MiB）。影片格式須為裝置支援。範例課程的「課程內容 → 檔案」提供兩頁的 PDF 和無聲試算短片，可離線體驗。互動內容、回覆與繳交作業可使用 App 內的 COOL 頁面。部分外部播放器或受保護的檔案可能無法開啟。
+在「課程資訊」查看授課大綱，從「課程內容」瀏覽單元與檔案，或到「討論區」閱讀主題與回覆。支援在 App 內預覽同站 PDF（最多 40 MiB）與播放 MP4、WebM（最多 160 MiB）。影片格式須為裝置支援。範例課程的「課程內容 → 檔案」提供兩頁的 PDF 和無聲試算短片，可離線體驗。互動內容與回覆可使用 App 內的 COOL 頁面。部分外部播放器或受保護的檔案可能無法開啟。
+
+點選檔名旁的下載圖示可儲存原始檔案，單檔上限 256 MiB。支援課程檔案、單元、作業說明、可辨識的附件連結及已繳交檔案。傳輸完成後，再從 Android 的文件選擇器指定儲存位置。已開啟的 PDF 或影片可以直接儲存，無須重複下載。支援的圖片和文件可在 App 內預覽，單檔上限 6 MiB。登出後，已另存的檔案仍會保留。
 
 課程與郵件附件的 PDF 都可以上下連續捲動，目前頁碼會隨閱讀位置更新，旋轉手機時也會保留閱讀位置。點選「放大」後可左右移動，點選「符合寬度」即可恢復原本的大小。三頁以上的文件可拖曳滑桿跳頁。
 
@@ -205,7 +233,7 @@ On a new installation the planner starts empty. If you see sample classes, tap t
 
 ## Build and verify
 
-The app ID is `app.ntucool.companion`. Version 2.0.2 (code 18) targets Android 16 (API 36) with a minimum of API 26. The launcher is StudentActivity. It uses standard Android views and the Android document picker, with no ABI-specific libraries, storage permissions or companion server. The non-exported CampusActivity hosts NTU pages in a separate process. The non-exported AcademicActivity, WebmailService and private CoolProvider share this process. WebmailService is bound only while Mail is visible. It uses a detached renderer with network images disabled and no saved login adapter. The inbox checks a per-request account binding and receives validated display data or one requested attachment through a private pipe. AcademicActivity uses direct HTTPS with the NTU session, parses records locally with jsoup and uses a detached WebView when dynamic content requires it. Only a verified NTU authentication page can attach to its window. CoolProvider handles the COOL data connection. It uses the existing app session for same-origin, read-only HTTPS GET requests to fixed COOL endpoints. It blocks redirects and passes selected fields over an internal pipe. The optional sign-in helper uses an origin-restricted one-use WebMessagePort for a dedicated COOL, myNTU or explicitly opted-in Student Webmail login. The packaged sign-in scripts and academic reader contain no user data. The reader is restricted to the grade and ePortfolio routes at if190.aca.ntu.edu.tw and portal.aca.ntu.edu.tw. No Java object is exposed to JavaScript. The planner stores no passwords or sign-in tokens. On Android 9 and newer it uses a dedicated WebView data directory. The non-exported PlannerActivity is retained for upgrades from 1.0 so students can retrieve a backup from the original WebView storage.
+The app ID is `app.ntucool.companion`. Version 2.0.2 (code 18) targets Android 16 (API 36) with a minimum of API 26. The launcher is StudentActivity. It uses standard Android views and the Android document picker, with no ABI-specific libraries, storage permissions or companion server. The non-exported CampusActivity hosts NTU pages in a separate process. The non-exported AcademicActivity, CourseActivity, WebmailService and private CoolProvider share this process. CourseActivity checks the current account and uses the Canvas submission API only after explicit review and confirmation. Course downloads use the system document picker. No session data passes to the destination provider. WebmailService is bound only while Mail is visible. It uses a detached renderer with network images disabled and no saved login adapter. The inbox checks a per-request account binding and receives validated display data or one requested attachment through a private pipe. AcademicActivity uses direct HTTPS with the NTU session, parses records locally with jsoup and uses a detached WebView when dynamic content requires it. Only a verified NTU authentication page can attach to its window. CoolProvider handles the COOL data connection. It uses the existing app session for same-origin, read-only HTTPS GET requests to fixed COOL endpoints. It blocks redirects and passes selected fields over an internal pipe. The optional sign-in helper uses an origin-restricted one-use WebMessagePort for a dedicated COOL, myNTU or explicitly opted-in Student Webmail login. The packaged sign-in scripts and academic reader contain no user data. The reader is restricted to the grade and ePortfolio routes at if190.aca.ntu.edu.tw and portal.aca.ntu.edu.tw. No Java object is exposed to JavaScript. The planner stores no passwords or sign-in tokens. On Android 9 and newer it uses a dedicated WebView data directory. The non-exported PlannerActivity is retained for upgrades from 1.0 so students can retrieve a backup from the original WebView storage.
 
 Calendar imports support up to 2 MB and 2,000 items. Weekly, daily and common monthly and annual repeats are expanded across the past year and next two years. Unsupported entries are reported at preview. The JSON backup limit is 16 MB. Time-zone identifiers use the device IANA database. The native UI shares the web edition’s sample courses, icons and covers. Only the legacy 1.0 recovery screen retains the old campus artwork. The included DM Sans TTF is the Latin variable-weight file from @fontsource-variable/dm-sans, decompressed with fontTools. Its license accompanies the font.
 
@@ -227,6 +255,15 @@ Run the bottom bar, course content, Webmail folder, myNTU, grade weights, grade 
 node android/check-assets.mjs
 adb install -r release/NTU-One.apk
 adb shell am start -W -n app.ntucool.companion/.StudentActivity
+```
+
+The host tests include synthetic submission history, account and assignment checks, multipart uploads, rejected requests, lost responses and download limits. To test the homework screens on a disposable emulator, run the commands below. The test APK has no Internet permission. It supplies synthetic COOL responses and intercepts Android’s document picker for sample files. A passing run reports `first=PASS`, `attempts=PASS`, `history=PASS`, `link=PASS`, `picker=PASS`, `preview=PASS`, `downloads=PASS`, `document=PASS` and `form=PASS`.
+
+```sh
+python3 android/test/build_sync_test.py /tmp/homework-test.apk
+adb install --no-incremental /tmp/homework-test.apk
+adb shell am instrument -w app.ntucool.synccheck/app.ntucool.companion.HomeworkUiTest
+adb uninstall app.ntucool.synccheck
 ```
 
 On a disposable emulator, run the Android Keystore, PDF viewer and mail attachment tests below. The test package uses fictional credentials, generated PDFs, a temporary signing identity and no network permissions. A successful run reports `vault=PASS`, `savedMail=PASS`, `coolVault=PASS`, `pdf=PASS` and `attachments=PASS`.

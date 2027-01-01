@@ -32,6 +32,7 @@ final class CourseApi {
         FILES,
         DISCUSS,
         MODULE,
+        ASSIGNMENT,
         PAGE,
         TOPIC,
         FILE,
@@ -59,6 +60,9 @@ final class CourseApi {
         final Kind kind;
         final String id, name, web;
         String sub = "", text = "", mime = "";
+        // A submitted file is resolved against this student's attempt, not the course directory.
+        String assignment = "";
+        int attempt;
         int count = -1;
         long size = -1;
         boolean locked, pinned, unread;
@@ -210,11 +214,11 @@ final class CourseApi {
     static String bytes(long n) {
         if (n < 0) return "";
         if (n < 1024) return n + " B";
-        if (n < 1048576) return ((n + 1023) / 1024) + " KB";
-        return String.format(Locale.US, "%.1f MB", n / 1048576.0);
+        if (n < 1048576) return String.format(Locale.US, "%.1f KiB", n / 1024.0);
+        return String.format(Locale.US, "%.1f MiB", n / 1048576.0);
     }
 
-    private String request(String path) throws IOException {
+    String request(String path) throws IOException {
         CoolApi.Response response = transport.get(CoolApi.ROOT + path);
         String s = response.body;
         if (s == null || (budget -= s.length()) < 0) throw new CoolApi.TooLarge();
@@ -387,7 +391,7 @@ final class CourseApi {
         return records;
     }
 
-    private static boolean locked(JSONObject o) {
+    static boolean locked(JSONObject o) {
         if (o == null) return false;
         return o.optBoolean("locked_for_user")
                 || o.optBoolean("hidden_for_user")
@@ -423,6 +427,9 @@ final class CourseApi {
         if (type.equals("File") && !ref.isEmpty()) {
             item = new Entry(Kind.FILE, ref, title, web);
             item.sub = t("File", "檔案");
+        } else if (type.equals("Assignment") && !ref.isEmpty()) {
+            item = new Entry(Kind.ASSIGNMENT, ref, title, root + "/assignments/" + ref);
+            item.sub = t("Assignment", "作業");
         } else if (type.equals("Discussion") && !ref.isEmpty()) {
             item = new Entry(Kind.TOPIC, ref, title, root + "/discussion_topics/" + ref);
             item.sub = t("Discussion", "討論");
@@ -456,18 +463,40 @@ final class CourseApi {
         return item;
     }
 
-    private Entry file(JSONObject o, String id) {
+    Result instructions(JSONObject assignment) {
+        Result result = new Result();
+        result.text = rich(result, str(assignment, "description"));
+        attach(result, assignment.optJSONArray("attachments"));
+        return result;
+    }
+
+    static boolean fileLocked(JSONObject data) {
+        return locked(data)
+                || data.optBoolean("download_disabled")
+                || !data.optBoolean("can_download", true);
+    }
+
+    Entry file(JSONObject o, String id) {
         String name = name(o, "display_name");
         if (name.isEmpty()) name = name(o, "filename");
         Entry f = new Entry(Kind.FILE, id, name, root + "/files/" + id);
         f.size = o.optLong("size", -1);
         f.mime = clean(str(o, "content-type"), 96).toLowerCase(Locale.ROOT);
-        f.locked = locked(o);
+        f.locked = fileLocked(o);
         f.sub =
                 join(
                         f.pdf() ? "PDF" : f.video() ? t("Video", "影片") : t("File", "檔案"),
                         bytes(f.size));
         return f;
+    }
+
+    static JSONObject resolve(
+            String course, String owner, boolean zh, CoolApi.Transport session, Entry item)
+            throws IOException, JSONException {
+        if (item.kind != Kind.FILE || item.locked) throw new CoolApi.Denied();
+        return item.assignment.isEmpty()
+                ? new CourseApi(course, owner, zh, session).metadata(item.id)
+                : new Homework(course, owner, item.assignment, zh, session).file(item);
     }
 
     /**
@@ -478,7 +507,8 @@ final class CourseApi {
         authorize();
         JSONObject data = new JSONObject(request("courses/" + course + "/files/" + id));
         sameId(data, id);
-        if (locked(data)) throw new CoolApi.Denied();
+        if (fileLocked(data) || data.has("course_id") && !course.equals(str(data, "course_id")))
+            throw new CoolApi.Denied();
         return data;
     }
 
@@ -487,17 +517,26 @@ final class CourseApi {
         for (int i = 0; i < Math.min(files.length(), 12); i++) {
             JSONObject o = files.optJSONObject(i);
             String id = id(o, "id");
-            if (!id.isEmpty()) addFile(result, file(o, id));
+            if (!id.isEmpty() && (!o.has("course_id") || course.equals(str(o, "course_id"))))
+                addFile(result, file(o, id));
         }
     }
 
     private void addFile(Result result, Entry next) {
-        for (Entry old : result.items) if (old.kind == Kind.FILE && old.id.equals(next.id)) return;
+        for (Entry old : result.items) {
+            if (old.kind != Kind.FILE || !old.id.equals(next.id)) continue;
+            old.locked |= next.locked;
+            return;
+        }
         if (!next.name.isEmpty()) result.items.add(next);
     }
 
     // Convert the visible prose to inert native text. No HTML is loaded in an application WebView.
     private String rich(Result result, String source) {
+        return rich(result, source, 48000, 60);
+    }
+
+    private String rich(Result result, String source, int cap, int maxLinks) {
         if (source.isEmpty()) return "";
         if (source.length() > 320000) {
             source = source.substring(0, 320000);
@@ -506,23 +545,28 @@ final class CourseApi {
         Document doc = Jsoup.parseBodyFragment(source);
         doc.select("script,style,noscript,template,form,button,textarea,[hidden]").remove();
         if (!doc.select("video,iframe,object,embed").isEmpty()) result.embedded = true;
-        doc.select("iframe,object,embed,video,audio").remove();
+        doc.select("iframe,object,embed").remove();
         int n = 0;
-        for (Element a : doc.select("a[href]")) {
-            if (n++ >= 60) break;
-            String fid = fileId(course, a.attr("href"));
-            if (fid.isEmpty()) fid = fileId(course, a.attr("data-api-endpoint"));
-            String title = clean(a.text(), 180);
-            if (!fid.isEmpty() && !title.isEmpty()) {
-                Entry f = new Entry(Kind.FILE, fid, title, root + "/files/" + fid);
-                f.sub = t("Course file", "課程檔案");
-                addFile(result, f);
-            }
+        for (Element link :
+                doc.select("a[href],a[data-api-endpoint],img,video,audio,source[src]")) {
+            if (n++ >= maxLinks) break;
+            // Extract an ID only. Recheck the course's file metadata on each open.
+            String fid = fileId(course, link.attr(link.normalName().equals("a") ? "href" : "src"));
+            if (fid.isEmpty()) fid = fileId(course, link.attr("data-api-endpoint"));
+            if (fid.isEmpty()) continue;
+            String title = clean(link.text(), 180);
+            if (title.isEmpty()) title = clean(link.attr("title"), 180);
+            if (title.isEmpty()) title = clean(link.attr("alt"), 180);
+            if (title.isEmpty()) title = t("File ", "檔案 ") + fid;
+            Entry f = new Entry(Kind.FILE, fid, title, root + "/files/" + fid);
+            f.sub = t("Course file", "課程檔案");
+            addFile(result, f);
         }
-        return visible(doc, 48000);
+        doc.select("video,audio").remove();
+        return visible(doc, cap);
     }
 
-    private static String visible(Document doc, int cap) {
+    static String visible(Document doc, int cap) {
         // Walk once. Inserting a separator node after each paragraph is quadratic on
         // long syllabuses and tables of readings.
         StringBuilder out = new StringBuilder();
@@ -570,12 +614,15 @@ final class CourseApi {
     }
 
     private void reply(Result result, JSONObject post) {
-        if (post.optBoolean("deleted") || "deleted".equals(post.optString("workflow_state")))
-            return;
+        if (locked(post)
+                || post.optBoolean("deleted")
+                || "deleted".equals(post.optString("workflow_state"))) return;
         String author = author(post), msg = str(post, "message");
         if (msg.length() > 24000) msg = msg.substring(0, 24000) + "…";
-        Document doc = Jsoup.parseBodyFragment(msg);
-        doc.select("script,style,iframe,object,form,[hidden]").remove();
+        Result content = new Result();
+        JSONObject single = post.optJSONObject("attachment");
+        if (single != null) attach(content, new JSONArray().put(single));
+        attach(content, post.optJSONArray("attachments"));
         Entry e =
                 new Entry(
                         Kind.REPLY,
@@ -583,10 +630,13 @@ final class CourseApi {
                         author.isEmpty() ? t("Reply", "回覆") : author,
                         "");
         e.sub = date(post, "created_at");
-        e.text = visible(doc, 2400);
+        e.text = rich(content, msg, 2400, 12);
         e.count = post.optInt("reply_count", 0);
-        if (e.text.isEmpty() && post.has("attachment"))
+        if (e.text.isEmpty() && content.items.isEmpty() && post.has("attachment"))
             e.text = t("Attachment in COOL", "附件請至 COOL 查看");
-        if (!e.text.isEmpty()) result.items.add(e);
+        if (!e.text.isEmpty() || !content.items.isEmpty()) {
+            result.items.add(e);
+            result.items.addAll(content.items);
+        }
     }
 }

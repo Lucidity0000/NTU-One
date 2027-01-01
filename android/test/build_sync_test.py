@@ -3,6 +3,7 @@
 python3 android/test/build_sync_test.py /tmp/sync-test.apk
 adb install /tmp/sync-test.apk
 adb shell am instrument -w app.ntucool.synccheck/app.ntucool.companion.WebmailSyncTest
+adb shell am instrument -w app.ntucool.synccheck/app.ntucool.companion.HomeworkUiTest
 adb uninstall app.ntucool.synccheck
 """
 import os
@@ -46,9 +47,15 @@ with TemporaryDirectory(dir=out.parent) as tmp:
             android:theme="@style/Theme.Planner" android:label="Offline sync fixture">
             <activity android:name="app.ntucool.companion.StudentActivity" android:exported="false"
                 android:screenOrientation="portrait" />
+            <activity android:name="app.ntucool.companion.CourseActivity" android:exported="false"
+                android:screenOrientation="portrait" />
+            <provider android:name="app.ntucool.companion.HomeworkUiTest$Documents"
+                android:authorities="app.ntucool.testdocs" android:exported="false" />
             <service android:name="app.ntucool.companion.WebmailService" android:exported="false"
                 android:process=":campus" />
         </application>
+        <instrumentation android:name="app.ntucool.companion.HomeworkUiTest"
+            android:targetPackage="app.ntucool.synccheck" />
         <instrumentation android:name="app.ntucool.companion.WebmailSyncTest"
             android:targetPackage="app.ntucool.synccheck" />
         </manifest>""")
@@ -65,14 +72,26 @@ with TemporaryDirectory(dir=out.parent) as tmp:
         assert source.count(old) == 1
         source = source.replace(old, new)
     (work / service.name).write_text(source)
+    # Keep the production submission form and request builder. Replace only
+    # Android's cookie provider and physical network in the disposable test APK.
+    replacements = {
+        "HomeworkView.java": ("CookieManager.getInstance()::getCookie", "url -> HomeworkTest.USER"),
+        "CourseTransfer.java": ("new URL(url).openConnection()", "HomeworkTest.connection(new URL(url))"),
+    }
+    for name, (old, new) in replacements.items():
+        source = (JAVA / name).read_text()
+        assert source.count(old) == 1
+        (work / name).write_text(source.replace(old, new))
     classes, dex = work / "classes", work / "dex"
     classes.mkdir()
     dex.mkdir()
     run("java", "-m", "jdk.compiler/com.sun.tools.javac.Main", "-encoding", "UTF-8",
         "-source", "8", "-target", "8", "-Xlint:-options", "-classpath",
         os.pathsep.join(map(str, [PLATFORM, *DEPS])), "-d", classes,
-        *(p for p in JAVA.glob("*.java") if p != service), work / service.name,
-        *list((latest / "generated").rglob("*.java")), Path(__file__).with_name("WebmailSyncTest.java"))
+        *(p for p in JAVA.glob("*.java") if p != service and p.name not in replacements),
+        *work.glob("*.java"), Path(__file__).with_name("HomeworkTest.java"),
+        *list((latest / "generated").rglob("*.java")), Path(__file__).with_name("WebmailSyncTest.java"),
+        Path(__file__).with_name("HomeworkUiTest.java"))
     run(TOOLS / "d8", "--release", "--min-api", "26", "--lib", PLATFORM,
         "--output", dex, *DEPS, *classes.rglob("*.class"))
     with zipfile.ZipFile(apk, "a") as z:

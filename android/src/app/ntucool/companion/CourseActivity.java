@@ -7,6 +7,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
@@ -25,12 +26,34 @@ import app.ntucool.companion.CourseApi.Result;
 import org.json.JSONObject;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Private, session-bound course reader. Only stable course identifiers enter this activity. */
 public final class CourseActivity extends Design {
     private static final Kind[] TABS = {INFO, MODULES, FILES, DISCUSS};
+
+    static Intent assignment(StudentActivity a, JSONObject task) {
+        if (!a.demo && !a.sync.active()) return null;
+        JSONObject c = a.board.course(task);
+        if (c == null) return null;
+        String course = a.demo ? "1" : CourseApi.courseId(c);
+        String id = a.demo ? "71" : Homework.taskId(task, course);
+        String owner = a.demo ? "1" : a.prefs.getString("coolOwner", "");
+        if (!CoolApi.validId(course) || !CoolApi.validId(id) || !CoolApi.validId(owner))
+            return null;
+        Intent open =
+                new Intent(a, CourseActivity.class)
+                        .putExtra("course", course)
+                        .putExtra("owner", owner)
+                        .putExtra("title", a.label(c))
+                        .putExtra("assignment", id)
+                        .putExtra("zh", a.zh)
+                        .putExtra("demo", a.demo);
+        if (a.demo) open.putExtra("exampleTitle", a.label(task));
+        return open;
+    }
 
     static void links(StudentActivity a, JSONObject c) {
         String id = a.demo ? "1" : CourseApi.courseId(c);
@@ -93,6 +116,10 @@ public final class CourseActivity extends Design {
     private volatile CourseTransfer transfer;
     private volatile int generation;
     private CourseMedia media;
+    private CourseDownload downloading;
+    private MailAttachments documents;
+    private HomeworkView homework;
+    private final ArrayList<String> confirmed = new ArrayList<>();
 
     @Override
     protected void onCreate(Bundle state) {
@@ -125,6 +152,17 @@ public final class CourseActivity extends Design {
             getOnBackInvokedDispatcher()
                     .registerOnBackInvokedCallback(
                             OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
+        String assignment = intent.getStringExtra("assignment");
+        if (assignment != null) {
+            if (!CoolApi.validId(assignment) || !CoolApi.validId(owner)) {
+                finish();
+                return;
+            }
+            if (demo && intent.hasExtra("exampleTitle"))
+                sample.assignment(intent.getStringExtra("exampleTitle"));
+            showHomework(assignment);
+            return;
+        }
         String file = intent.getStringExtra("previewFile");
         if (!demo && CoolApi.validId(file)) {
             // An in-app browser download. Fetch by validated IDs, never the originating URL.
@@ -269,17 +307,17 @@ public final class CourseActivity extends Design {
                 different
                         ? t(
                                 "This session belongs to another account. Reconnect the original"
-                                    + " account from Settings.",
+                                        + " account from Settings.",
                                 "此工作階段屬於其他帳號，請至設定重新連結原帳號。")
                         : error instanceof CoolApi.SignIn
                                 ? t(
                                         "Your COOL session expired. Sign in again to view this"
-                                            + " course.",
+                                                + " course.",
                                         "COOL 登入已過期，請重新登入以查看課程。")
                                 : denied
                                         ? t(
                                                 "COOL hasn’t granted access to this material. It"
-                                                    + " may be hidden or not yet released.",
+                                                        + " may be hidden or not yet released.",
                                                 "COOL 尚未授權查看此項目，可能已隱藏或尚未開放。")
                                         : error instanceof CoolApi.Busy
                                                 ? t(
@@ -288,11 +326,11 @@ public final class CourseActivity extends Design {
                                                 : error instanceof CoolApi.TooLarge
                                                         ? t(
                                                                 "This page is too large for the"
-                                                                    + " native reader.",
+                                                                        + " native reader.",
                                                                 "此頁面太大，請在 COOL 開啟。")
                                                         : t(
                                                                 "Check your connection and try"
-                                                                    + " again.",
+                                                                        + " again.",
                                                                 "請確認網路連線後再試一次。");
         LinearLayout panel = add(body, pad(card(), 18, 18));
         add(panel, title(t("Course unavailable", "暫時無法顯示課程"), 18));
@@ -305,18 +343,54 @@ public final class CourseActivity extends Design {
     }
 
     boolean expired() {
-        if (layout == null || sample != null || getIntent().getBooleanExtra("retried", false))
-            return false;
-        setResult(Activity.RESULT_OK, new Intent().putExtra("courseExpired", true));
+        if (layout == null && homework == null
+                || homework != null && media != null
+                || sample != null
+                || getIntent().getBooleanExtra("retried", false)) return false;
+        if (homework != null && homework.confirmExit(this::expired)) return true;
+        Intent expired = result().putExtra("courseExpired", true);
+        if (homework != null) expired.putExtra("assignment", homework.id);
+        setResult(Activity.RESULT_OK, expired);
         finish();
         return true;
     }
 
+    private Intent result() {
+        return new Intent()
+                .putStringArrayListExtra("submittedAssignments", new ArrayList<>(confirmed));
+    }
+
+    void submitted(String id) {
+        if (sample != null || confirmed.contains(id)) return;
+        confirmed.add(id);
+        setResult(Activity.RESULT_OK, result());
+    }
+
+    private void showHomework(String id) {
+        if (layout != null) layout.setVisibility(View.GONE);
+        homework = new HomeworkView(this, course, owner, title, id, sample);
+        homework.start();
+    }
+
+    void closeHomework() {
+        homework.close();
+        homework = null;
+        if (layout == null) finish();
+        else layout.setVisibility(View.VISIBLE);
+    }
+
     void official(Entry target) {
+        if (homework != null && !target.assignment.isEmpty()) target = homework.original();
+        Entry selected = target;
+        if (homework != null && homework.confirmExit(() -> visit(selected))) return;
+        visit(selected);
+    }
+
+    private void visit(Entry target) {
         if (sample != null
                 || !target.web.startsWith(CampusUrls.COOL + "courses/" + course + "/")
                 || !"cool.ntu.edu.tw".equals(CampusUrls.host(target.web))) return;
-        setResult(Activity.RESULT_OK, new Intent().putExtra("courseUrl", target.web));
+        setResult(Activity.RESULT_OK, result().putExtra("courseUrl", target.web));
         finish();
     }
 
@@ -329,14 +403,17 @@ public final class CourseActivity extends Design {
             official(item);
             return;
         }
+        if (item.kind == ASSIGNMENT) {
+            showHomework(item.id);
+            return;
+        }
         if (item.kind == FILE) {
-            if (!item.mime.isEmpty() && !item.pdf() && !item.video()) {
-                official(item);
+            if (!item.pdf() && !item.video()) {
+                if (item.size > MailClient.MAX_MESSAGE) offerDownload(item);
+                else transfer(item, true);
                 return;
             }
-            layout.setVisibility(View.GONE);
-            media = new CourseMedia(this, course, owner, sample, item);
-            media.start();
+            previewMedia(item);
             return;
         }
         current.offset = scroll.getScrollY();
@@ -345,7 +422,103 @@ public final class CourseActivity extends Design {
         load();
     }
 
+    void previewMedia(Entry item) {
+        if (homework != null) homework.visible(false);
+        else layout.setVisibility(View.GONE);
+        media = new CourseMedia(this, course, owner, sample, item);
+        media.start();
+    }
+
+    void offerDownload(Entry item) {
+        LinearLayout sheet = sheet(t("Course file", "課程檔案"));
+        add(sheet, title(item.name, 17));
+        space(sheet, 7);
+        add(sheet, note(CourseApi.join(item.sub, t("Download to view this file.", "請下載後開啟此檔案。"))));
+        space(sheet, 15);
+        add(
+                sheet,
+                button(
+                        t("Download file", "下載檔案"),
+                        true,
+                        () -> {
+                            closeSheet();
+                            download(item);
+                        }));
+        if (sample == null)
+            add(
+                    sheet,
+                    linkButton(
+                            t("Open in COOL", "在 COOL 開啟"),
+                            () -> {
+                                closeSheet();
+                                official(item);
+                            }));
+    }
+
+    void documentPreview(MailClient.Attachment file) {
+        if (documents == null) documents = new MailAttachments(this);
+        documents.show(file);
+    }
+
+    void download(Entry item) {
+        transfer(item, false);
+    }
+
+    private void transfer(Entry item, boolean preview) {
+        if (downloading != null || item.locked || item.kind != FILE) return;
+        downloading = new CourseDownload(this, item.name);
+        downloading.start(item, course, owner, sample, preview);
+    }
+
+    void savePreview(ParcelFileDescriptor source, String name, String mime) {
+        if (downloading != null || source == null) return;
+        downloading = new CourseDownload(this, name);
+        downloading.preview(source, name, mime);
+    }
+
+    void downloadFinished(CourseDownload item) {
+        if (downloading == item) downloading = null;
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code == CourseDownload.SAVE && downloading != null) downloading.result(result, data);
+        else if (code == HomeworkView.PICK && homework != null) homework.picked(result, data);
+        else if (documents != null) documents.result(code, result, data);
+    }
+
+    void fileRow(LinearLayout group, Entry file) {
+        if (file.locked) {
+            menu(group, "LockKeyhole", file.name, t("Locked", "尚未開放"), () -> open(file));
+            return;
+        }
+        if (group.getChildCount() > 0) rule(group);
+        LinearLayout line = add(group, pad(row(), 0, 0, 4, 0));
+        LinearLayout left = fill(line, pad(row(), 14, 13, 3, 13));
+        left.setMinimumHeight(dp(58));
+        add(left, icon(file.video() ? "PanelsTopLeft" : "FileText", BLUE), 20, 20);
+        space(left, 11);
+        LinearLayout info = fill(left, column());
+        String label = file.name.isEmpty() ? t("Attachment", "附件") : file.name;
+        add(info, text(label, 15, 660, INK));
+        if (!file.sub.isEmpty()) {
+            space(info, 3);
+            add(info, text(file.sub, 12, 510, MUTED));
+        }
+        hit(left, null, () -> open(file));
+        add(
+                line,
+                tool("Download", t("Download ", "下載 ") + label, BLUE, 20, 48, () -> download(file)),
+                48,
+                48);
+    }
+
     private void back() {
+        if (downloading != null) {
+            downloading.back();
+            return;
+        }
         if (dialog != null) {
             closeSheet();
             return;
@@ -354,8 +527,13 @@ public final class CourseActivity extends Design {
             if (media.exitFullscreen()) return;
             media.close();
             media = null;
-            if (layout == null) finish();
+            if (homework != null) homework.visible(true);
+            else if (layout == null) finish();
             else layout.setVisibility(View.VISIBLE);
+            return;
+        }
+        if (homework != null) {
+            homework.back();
             return;
         }
         if (history.isEmpty()) {
@@ -386,6 +564,9 @@ public final class CourseActivity extends Design {
     protected void onDestroy() {
         abort();
         worker.shutdownNow();
+        if (downloading != null) downloading.close();
+        if (homework != null) homework.close();
+        if (documents != null) documents.close();
         if (media != null) {
             media.close();
             media = null;
@@ -548,8 +729,10 @@ public final class CourseActivity extends Design {
                     space(card, 3);
                     add(card, text(item.sub, 12, 500, MUTED));
                 }
-                space(card, 9);
-                prose(card, item.text);
+                if (!item.text.isEmpty()) {
+                    space(card, 9);
+                    prose(card, item.text);
+                }
                 if (item.count > 0 && sample == null) {
                     space(card, 8);
                     add(
@@ -570,6 +753,10 @@ public final class CourseActivity extends Design {
                 space(body, 12);
                 group = add(body, card());
             }
+            if (item.kind == FILE) {
+                fileRow(group, item);
+                continue;
+            }
             String detail = item.sub;
             String glyph;
             switch (item.kind) {
@@ -582,8 +769,8 @@ public final class CourseActivity extends Design {
                 case PAGE:
                     glyph = "BookOpen";
                     break;
-                case FILE:
-                    glyph = item.video() ? "PanelsTopLeft" : "FileText";
+                case ASSIGNMENT:
+                    glyph = "ClipboardList";
                     break;
                 default:
                     glyph = "ArrowUpRight";

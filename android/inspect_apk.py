@@ -70,6 +70,7 @@ with ZipFile(apk) as archive:
                       b"PdfSearchService", b"PdfSearch", b"PdfLinks", b"LegacyPdfText",
                       b"WebmailService", b"WebmailConnection", b"WebmailDownload", b"WebmailPipe",
                       b"WebmailSync", b"WebmailSnapshot", b"WebmailInbox", b"WebmailMessage", b"GradePlan",
+                      b"CourseDownload", b"Homework", b"HomeworkView", b"HomeworkHttp", b"WorkPicker", b"WorkFile",
                       b"GradeControls", b"CourseActivity", b"CourseTransfer", b"CourseMedia", b"PdfPreview",
                       b"AcademicLogin", b"GradeRefresh", b"CoolRenderedGrades", b"CourseApi", b"CoolGradePage", b"NavLayout", b"Navigation"):
         assert b"Lapp/ntucool/companion/" + component + b";" in dex, component
@@ -78,6 +79,7 @@ with ZipFile(apk) as archive:
     assert "assets/com/tom_roush/fontbox/resources/cmap/Adobe-CNS1-UCS2" in files
     if "android.permission.INTERNET" in info("permissions"):
         for fragment in (b"SyntheticData", b"native13qa", b"FixtureRunner", b"MailVaultTest", b"PdfPreviewTest", b"MailPreviewTest", b"WebmailSyncTest",
+                         b"HomeworkTest", b"HomeworkUiTest",
                          b"localdevice150", b"localdevice190", b"FixtureReader", b"AcademicHtmlTest", b"NativeOfficeTest", b"Offline NTU QA", b"Mina Lin"):
             assert fragment not in dex, fragment
     for fragment in (b"Total points earned", b"Good morning", b"Good afternoon", b"Good evening"):

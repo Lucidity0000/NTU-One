@@ -21,7 +21,6 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -45,6 +44,7 @@ final class CourseMedia {
     private volatile CourseTransfer transfer;
     private ParcelFileDescriptor descriptor;
     private boolean video;
+    private String name, type;
     private Player player;
 
     CourseMedia(
@@ -112,6 +112,7 @@ final class CourseMedia {
                         if (stopped) return;
                         open();
                         if (stopped) return;
+                        post(this::downloadButton);
                         if (video) {
                             post(
                                     () -> {
@@ -131,29 +132,42 @@ final class CourseMedia {
                 });
     }
 
+    private void downloadButton() {
+        a.add(
+                header,
+                a.tool(
+                        "Download",
+                        a.t("Download", "下載"),
+                        BLUE,
+                        20,
+                        46,
+                        () -> a.savePreview(descriptor, name, type)),
+                46,
+                46);
+    }
+
     private void open() throws Exception {
         CourseTransfer request = null;
-        JSONObject info = null;
         if (demo == null) {
             request = new CourseTransfer(CookieManager.getInstance()::getCookie);
             transfer = request;
             if (stopped) return;
-            info = new CourseApi(course, owner, a.zh, request).metadata(item.id);
         }
+        JSONObject info =
+                CourseApi.resolve(course, owner, a.zh, demo == null ? request : demo, item);
+        name = Board.str(info, "display_name");
+        if (name.isEmpty()) name = Board.str(info, "filename");
+        if (name.isEmpty()) name = item.name;
+        type = Board.str(info, "content-type");
         if (stopped) return;
         File cache = File.createTempFile("course-", ".tmp", a.getCacheDir());
         try (FileOutputStream out = new FileOutputStream(cache)) {
             descriptor = ParcelFileDescriptor.open(cache, ParcelFileDescriptor.MODE_READ_ONLY);
             if (!cache.delete()) throw new IOException();
-            if (demo != null && "52".equals(item.id)) {
-                video = true;
-                try (InputStream clip = a.getAssets().open("grade-example.mp4")) {
-                    byte[] buffer = new byte[16384];
-                    int read;
-                    while (!stopped && (read = clip.read(buffer)) != -1) out.write(buffer, 0, read);
-                }
-            } else if (demo != null) demo.pdf(out);
-            else
+            if (demo != null) {
+                demo.write(a, item.id, out);
+                video = "52".equals(item.id);
+            } else
                 video =
                         request.copy(
                                 course,
@@ -225,8 +239,14 @@ final class CourseMedia {
                                                                 "請確認網路連線，或使用課程原有的檢視器。");
         a.add(card, a.note(text));
         a.space(card, 12);
+        if (!changed
+                && !(failure instanceof CoolApi.Denied)
+                && !(failure instanceof CoolApi.SignIn)) {
+            a.add(card, a.button(a.t("Download file", "下載檔案"), true, () -> a.download(item)));
+            a.space(card, 8);
+        }
         if (visit != null && !changed)
-            a.add(card, a.button(a.t("Open in COOL", "在 COOL 開啟"), true, () -> a.official(item)));
+            a.add(card, a.button(a.t("Open in COOL", "在 COOL 開啟"), false, () -> a.official(item)));
         a.add(
                 card,
                 a.linkButton(

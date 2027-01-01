@@ -30,10 +30,35 @@ final class Campus {
         a.startActivityForResult(request, OPEN_COURSE);
     }
 
+    // Only confirmed attempts from this course and the active owner can check off tasks.
+    // The receipt, filenames, submission text and temporary links never enter planner storage.
+    private void completed(Intent initial, Intent data) {
+        if (initial == null
+                || initial.getBooleanExtra("demo", false)
+                || !a.sync.active()
+                || a.localReadError
+                || !a.prefs.getString("coolOwner", "").equals(initial.getStringExtra("owner")))
+            return;
+        String course = initial.getStringExtra("course");
+        java.util.List<String> sent = data.getStringArrayListExtra("submittedAssignments");
+        if (sent == null || sent.isEmpty() || !CoolApi.validId(course)) return;
+        boolean changed = false;
+        for (JSONObject row : a.board.tables.get(TASKS).values()) {
+            String id = Homework.taskId(row, course);
+            if (id.isEmpty() || !sent.contains(id) || row.optBoolean("done")) continue;
+            JSONObject c = a.board.course(row);
+            if (c == null || !course.equals(CourseApi.courseId(c))) continue;
+            put(row, "done", true);
+            changed = true;
+        }
+        if (changed) a.changed();
+    }
+
     private void courseResult(int request, int code, Intent data) {
         Intent initial = pendingCourse;
         pendingCourse = null;
         if (code != Activity.RESULT_OK || data == null) return;
+        if (request == OPEN_COURSE) completed(initial, data);
         if (request == RENEW_COURSE) {
             if (data.getBooleanExtra("savedFailed", false)) a.sync.setEnabled(false);
             if (initial != null && data.getBooleanExtra("ready", false))
@@ -50,6 +75,9 @@ final class Campus {
                     false,
                     () -> {
                         pendingCourse = initial;
+                        String id = data.getStringExtra("assignment");
+                        if (CoolApi.validId(id) && CoolApi.validId(initial.getStringExtra("owner")))
+                            initial.putExtra("assignment", id);
                         Intent sign =
                                 CampusActivity.intent(a, CampusUrls.SSO, a.zh, 0, false)
                                         .putExtra("loginOnly", true);

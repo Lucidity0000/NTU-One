@@ -302,12 +302,12 @@ final class Sections {
                 p,
                 a.note(
                         t(
-                                "Use Mail to read and reply. Official pages inside the app handle"
-                                    + " submissions, Exchange and attachments. Clear sign-ins in"
-                                    + " Settings removes the COOL workspace and signs you out of"
-                                    + " mail.",
-                                "在「信箱」閱讀與回覆。請在內建校方網頁繳交作業、使用 Exchange 或管理附件。「設定」內的「清除登入紀錄」會移除 COOL"
-                                        + " 空間並登出信箱。")));
+                                "Open a COOL task to submit work or check your files. Download"
+                                    + " materials from Course content. Use Mail to read and reply."
+                                    + " Clear sign-ins in Settings removes the COOL workspace and"
+                                    + " signs you out of mail.",
+                                "開啟 COOL 待辦即可繳交作業或查看已交的檔案。可從課程內容下載教材，並在「信箱」閱讀與回覆。「設定」內的「清除登入紀錄」會移除"
+                                    + " COOL 空間並登出信箱。")));
         a.space(p, 20);
         LinearLayout links = a.add(p, a.card());
         a.menu(

@@ -12,9 +12,11 @@ The [downloads branch](https://github.com/Lucidity0000/NTU-One/tree/downloads/v2
 2. Select **Try demo** to explore with fictional data, or sign in to connect your NTU account. Saving your login is optional.
 3. Open a course to read materials, check deadlines, or plan grades. Use **Profile → Settings** to customize tabs and the starting page.
 
+In Android builds from the current source, open a connected task and choose **Submit or review work**. Review files, text or a link before submitting, then check the receipt and earlier attempts. Tap the download icon beside a course file or a submitted file to save a copy. See [Homework](android/README.md#homework) for supported assignments and a practice exercise. These features came after the 2.0.2 download above.
+
 Read the [Android guide](android/README.md) for mail setup, account privacy, grade calculations, backups, and [build instructions](android/README.md#build-and-verify). The Android source, assets and tests are in [android/](android/).
 
-**繁體中文**　NTU One 是非官方臺大校園應用程式，整合 NTU COOL、臺大信箱與 myNTU。請使用 Android 8.0 以上版本。已安裝本專案舊版的使用者，請直接更新以保留資料。詳見 [Android 使用說明](android/README.md)。
+**繁體中文**　NTU One 是非官方臺大校園應用程式，整合 NTU COOL、臺大信箱與 myNTU。請使用 Android 8.0 以上版本。已安裝本專案舊版的使用者，請直接更新以保留資料。目前的原始碼版本可在待辦中繳交作業、查看歷次繳交紀錄及下載檔案。詳見 [Android 使用說明](android/README.md)。
 
 ## Web planner · NTU COOL Companion
 
