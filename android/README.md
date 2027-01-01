@@ -10,7 +10,7 @@ NTU One is the new name of NTU COOL Companion on Android. Install over the previ
 2. On **Home**, tap **Sign in to NTU COOL → Use one NTU login**. Enter your NTU ID without @ntu.edu.tw and your password. Select **Native Mail**, **Sync Student Webmail folders** and **myNTU**, then tap **Save and sign in**. If you prefer to enter your details on NTU’s page for this session, choose **Continue with NTU ID** instead. For fictional data, tap **Try demo** on an empty planner or **Profile → View demo**.
 3. Tap any **course** for its tasks, news, grades and dates. Tap a synced assignment to open the submission and files directly. Tap its pencil for notes and grades. Pull down on a connected screen to refresh, or use the circular arrow on Home. Choose **Course info**, **Content** or **Discussions** for class materials and conversations. The arrow on the course cover opens the official class page inside the app.
 4. Open **Mail** to connect your inbox using the shared login. For another mailbox, select its type and sign in separately. Tap **Inbox ▾** for folders and **Sync all** for a fresh server list. Open a message and tap a filename to preview it or **Save a copy**. Use **Save to Drafts** in the composer to keep your message.
-5. Long-press the launcher icon for **Mail**, **Tasks**, **Calendar** or **myNTU**. To show the next task on your home screen, choose **Profile → Home screen widget**, or use the Android widget picker. Anyone who can see that home screen can see the task title and deadline. The widget shows the current planner, with demo items labeled.
+5. Long-press the launcher icon for **Mail**, **Tasks**, **Calendar** or **myNTU**. To show the next task on your home screen, choose **Profile → Home screen widget**, or use the Android widget picker. Anyone who can see that home screen can see the task title and deadline. The widget shows the current planner, with demo items labeled. Tap the task to open it directly. If the task is complete, was removed or belongs to another account, you land in Tasks.
 
 This independent app requests Internet access only. The planner, dashboard, course details, calendar, inbox, composer, myNTU directory and academic record views use native Android controls. The app uses Android System WebView for university authentication, other myNTU websites, server Webmail and Exchange. A background renderer can also read interactive academic records. Keep WebView updated. NTU controls authentication, extra verification, session duration and access to course data. No external browser is launched for sign-in.
 
@@ -155,7 +155,7 @@ On a new installation the planner starts empty. If you see sample classes, tap t
 2. 在首頁點選「登入 NTU COOL → 使用同一組臺大帳密」，輸入不含 @ntu.edu.tw 的臺大帳號及密碼，勾選「原生信箱」、「同步學號網頁信箱資料夾」和「myNTU」，再點「儲存並登入」。也可以選擇「使用臺大帳號繼續」，直接在校方頁面登入，不在 App 儲存密碼。若校方允許，App 會唯讀載入姓名、帳號識別碼、課程、作業、分數、公告及行事曆。尚未使用真實帳號驗證 App 內的登入流程。
 3. 開啟課程後，點選「待辦、公告、成績、行程」即可切換。點選已同步的作業可直接繳交或檢視已繳檔案，點選鉛筆可編輯筆記及成績。下拉或點選首頁的更新圖示重新取得資料。課程封面右上角的箭頭可開啟校方網頁。修改與勾選完成僅保存在本機。同步時不會上傳或繳交作業。校方撤回分數時，未經本機修改的同步成績也會移除。最新資訊請以校方為準。
 4. 開啟「信箱」時會以共用帳密連線至原生收件匣。也可選擇其他信箱類型並個別登入。點選「收件匣」切換資料夾。開啟郵件後點選附件即可預覽或儲存副本。Exchange 需另行登入。此為非官方 App，請核對網域，勿向他人提供密碼或驗證碼。
-5. 長按 App 圖示可快速開啟信箱、待辦、行事曆或 myNTU。可在「頭像 → 主畫面小工具」加入下一個待辦。主畫面會顯示待辦標題及期限。
+5. 長按 App 圖示可快速開啟信箱、待辦、行事曆或 myNTU。可在「頭像 → 主畫面小工具」加入下一個待辦。主畫面會顯示待辦標題及期限。點一下小工具上的待辦即可直接開啟。若待辦已完成、已刪除或屬於其他帳號，則開啟待辦清單。
 
 ### 自訂啟動頁面
 
@@ -277,7 +277,7 @@ adb install -r release/NTU-One.apk
 adb shell am start -W -n app.ntucool.companion/.StudentActivity
 ```
 
-The host tests include synthetic submission history, account and assignment checks, multipart uploads, rejected requests, lost responses and download limits. To test the homework screens on a disposable emulator, run the commands below. The test APK has no Internet permission. It supplies synthetic COOL responses and intercepts Android’s document picker for sample files. A passing run reports `first=PASS`, `attempts=PASS`, `history=PASS`, `link=PASS`, `picker=PASS`, `preview=PASS`, `downloads=PASS`, `document=PASS` and `form=PASS`.
+The host tests include synthetic submission history, account and assignment checks, multipart uploads, rejected requests, lost responses and download limits. To test the homework, planner and sign-in screens on a disposable emulator, run the commands below. The test APK has no Internet permission. It supplies synthetic COOL responses and intercepts Android’s document picker for sample files. The homework suite reports `first=PASS`, `attempts=PASS`, `history=PASS`, `link=PASS`, `picker=PASS`, `preview=PASS`, `downloads=PASS`, `document=PASS` and `form=PASS`. The planner suite also exercises a widget tap before and after closing the planner, stale account handling, one-tap homework, date changes, course order and navigation. Sign-in tests use fictional pages and require a working Android System WebView (version 96 or newer).
 
 ```sh
 python3 android/test/build_sync_test.py /tmp/homework-test.apk

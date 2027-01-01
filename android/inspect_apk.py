@@ -39,6 +39,9 @@ assert re.search(r"android:exported\(.*?\)=\(type 0x12\)0x0\b", mail_service)
 widget = manifest.split("E: receiver (")[1].split("E: provider (")[0]
 assert ".NextWidget" in widget and "android.appwidget.provider" in widget
 assert re.search(r"android:exported\(.*?\)=\(type 0x12\)0x0\b", widget)
+widget_task, = manifest.split("E: activity-alias (")[1:]
+assert ".NextWidgetTask" in widget_task and ".StudentActivity" in widget_task
+assert re.search(r"android:exported\(.*?\)=\(type 0x12\)0x0\b", widget_task)
 shortcuts = subprocess.check_output([aapt, "dump", "xmltree", apk, "res/xml/shortcuts.xml"], text=True)
 assert shortcuts.count("E: shortcut (") == 4
 assert shortcuts.count('="app.ntucool.companion.StudentActivity"') == 4

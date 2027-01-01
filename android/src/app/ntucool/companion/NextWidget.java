@@ -14,6 +14,7 @@ import org.json.JSONObject;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -40,8 +41,8 @@ public final class NextWidget extends AppWidgetProvider {
                 a.note(
                         a.t(
                                 "Touch and hold a blank part of your home screen. Choose Widgets,"
-                                    + " then look for NTU One and drag Next up to your"
-                                    + " home screen.",
+                                        + " then look for NTU One and drag Next up to your"
+                                        + " home screen.",
                                 "長按主畫面空白處，選擇「小工具」，找到「NTU One」，將「下一個待辦」拖曳到主畫面。")));
     }
 
@@ -54,16 +55,49 @@ public final class NextWidget extends AppWidgetProvider {
         return "";
     }
 
-    private static PendingIntent open(Context c, String action) {
-        Intent i =
-                new Intent(c, StudentActivity.class)
-                        .setAction(action)
-                        .addFlags(
-                                Intent.FLAG_ACTIVITY_NEW_TASK
-                                        | Intent.FLAG_ACTIVITY_SINGLE_TOP
-                                        | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+    private static PendingIntent open(Context c, Intent i, int requestCode) {
+        i.addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         return PendingIntent.getActivity(
-                c, 0, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                c,
+                requestCode,
+                i,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    private static ComponentName taskEntry(Context c) {
+        return new ComponentName(c, NextWidget.class.getName() + "Task");
+    }
+
+    static PendingIntent summary(Context c, String key, String owner, String id) {
+        if (id.isEmpty()) return open(c, new Intent(c, StudentActivity.class).setAction(TASKS), 0);
+        Intent i =
+                new Intent(TASKS)
+                        .setComponent(taskEntry(c))
+                        .putExtra("board", key)
+                        .putExtra("owner", owner)
+                        .putExtra("task", id);
+        // A previous widget may still be on screen while its replacement is delivered.
+        return open(c, i, Objects.hash(key, owner, id));
+    }
+
+    // Resolve from the active board at tap time. A public shortcut, stale account or
+    // deleted/completed task should leave the user in Tasks without opening anything.
+    static void openTask(StudentActivity a, Intent i) {
+        if (i == null
+                || !taskEntry(a).equals(i.getComponent())
+                || !TASKS.equals(i.getAction())
+                || !a.boardKey().equals(i.getStringExtra("board"))) return;
+        String owner = i.getStringExtra("owner");
+        if (a.connected
+                && (!CoolApi.validId(owner) || !owner.equals(a.prefs.getString("coolOwner", ""))))
+            return;
+        String id = i.getStringExtra("task");
+        if (id == null || id.isEmpty()) return;
+        JSONObject task = a.board.find(StudentActivity.TASKS, id);
+        if (task != null && !task.optBoolean("done")) a.edit.openTask(task);
     }
 
     @Override
@@ -107,7 +141,8 @@ public final class NextWidget extends AppWidgetProvider {
                         ? "sample"
                         : prefs.getBoolean("connected", false) ? CoolSync.SCHOOL : "personal";
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.next_up);
-        String course = "";
+        String course = "", id = "";
+        String owner = CoolSync.SCHOOL.equals(key) ? prefs.getString("coolOwner", "") : "";
         String title = zh ? "沒有待辦事項" : "All caught up";
         String label = zh ? "查看待辦事項" : "View tasks";
         try {
@@ -141,6 +176,7 @@ public final class NextWidget extends AppWidgetProvider {
                                                     zh ? Locale.TAIWAN : Locale.US));
                 }
                 if (chosen.has("sourceDue")) label = (zh ? "自訂 · " : "Personal · ") + label;
+                id = Board.str(chosen, "id");
             }
         } catch (Exception invalid) {
             title = zh ? "開啟計畫" : "Open planner";
@@ -148,8 +184,9 @@ public final class NextWidget extends AppWidgetProvider {
         v.setTextViewText(R.id.widget_title, title.substring(0, Math.min(160, title.length())));
         v.setTextViewText(R.id.widget_info, (demo ? (zh ? "範例 · " : "Demo · ") : "") + label);
         v.setTextViewText(R.id.widget_mail, zh ? "信箱" : "Mail");
-        v.setOnClickPendingIntent(R.id.summary, open(c, TASKS));
-        v.setOnClickPendingIntent(R.id.widget_mail, open(c, MAIL));
+        v.setOnClickPendingIntent(R.id.summary, summary(c, key, owner, id));
+        v.setOnClickPendingIntent(
+                R.id.widget_mail, open(c, new Intent(c, StudentActivity.class).setAction(MAIL), 0));
         // Modern launchers choose a layout for the actual widget size and orientation.
         if (android.os.Build.VERSION.SDK_INT >= 31) {
             RemoteViews tall = new RemoteViews(v);

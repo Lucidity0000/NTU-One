@@ -152,8 +152,10 @@ public final class StudentActivity extends Design {
         if (saved == null && !NextWidget.screen(getIntent()).isEmpty())
             page = NextWidget.screen(getIntent());
         render(false);
-        if (saved == null && getIntent() != null && MyNtu.ACTION.equals(getIntent().getAction()))
-            go(MYNTU);
+        if (saved == null) {
+            if (getIntent() != null && MyNtu.ACTION.equals(getIntent().getAction())) go(MYNTU);
+            else NextWidget.openTask(this, getIntent());
+        }
     }
 
     @Override
@@ -164,7 +166,10 @@ public final class StudentActivity extends Design {
             return;
         }
         String target = NextWidget.screen(intent);
-        if (!target.isEmpty() && !target.equals(page) && dialog == null) go(target);
+        if (!target.isEmpty() && dialog == null) {
+            if (!target.equals(page)) go(target);
+            NextWidget.openTask(this, intent);
+        }
     }
 
     @Override

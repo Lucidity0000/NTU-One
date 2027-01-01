@@ -48,7 +48,9 @@ with TemporaryDirectory(dir=out.parent) as tmp:
         <application android:allowBackup="false" android:name="app.ntucool.companion.CompanionApp"
             android:theme="@style/Theme.Planner" android:label="Offline sync fixture">
             <activity android:name="app.ntucool.companion.StudentActivity" android:exported="false"
-                android:screenOrientation="portrait" />
+                android:screenOrientation="portrait" android:launchMode="singleTop" />
+            <activity-alias android:name="app.ntucool.companion.NextWidgetTask"
+                android:targetActivity="app.ntucool.companion.StudentActivity" android:exported="false" />
             <activity android:name="app.ntucool.companion.CourseActivity" android:exported="false"
                 android:screenOrientation="portrait" />
             <activity android:name="app.ntucool.companion.CampusActivity" android:exported="false" />

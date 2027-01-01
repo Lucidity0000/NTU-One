@@ -2,6 +2,7 @@ package app.ntucool.companion;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.PendingIntent;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
@@ -17,11 +18,44 @@ public final class PlannerUiTest extends NativeUiTest<Design> {
     private void assignment(String label, String action) throws Exception {
         ActivityMonitor opened = addMonitor(CourseActivity.class.getName(), null, false);
         click(label);
+        checkAssignment(opened, label, action);
+    }
+
+    private void checkAssignment(ActivityMonitor opened, String label, String action)
+            throws Exception {
         a = (CourseActivity) opened.waitForActivityWithTimeout(30000);
         removeMonitor(opened);
         require(a != null && ui(() -> student.dialog == null));
         await(() -> find(label) != null && find(action) != null);
         require(ui(() -> find("Submit or review work") == null && find("My notes") == null));
+    }
+
+    private void widget() throws Exception {
+        stage("widget opens the displayed task");
+        PendingIntent next = NextWidget.summary(student, student.boardKey(), "", "hw3");
+        ActivityMonitor opened = addMonitor(CourseActivity.class.getName(), null, false);
+        next.send();
+        checkAssignment(opened, TREES, "Use sample ZIP");
+        back();
+        require(StudentActivity.TASKS.equals(student.page));
+
+        stage("widget starts a new planner");
+        ui(
+                () -> {
+                    student.finish();
+                    return null;
+                });
+        await(() -> student.isDestroyed());
+        ActivityMonitor started = addMonitor(StudentActivity.class.getName(), null, false);
+        opened = addMonitor(CourseActivity.class.getName(), null, false);
+        next.send();
+        student = (StudentActivity) started.waitForActivityWithTimeout(30000);
+        removeMonitor(started);
+        require(student != null);
+        checkAssignment(opened, TREES, "Use sample ZIP");
+        back();
+        require(StudentActivity.TASKS.equals(student.page));
+        click("Home");
     }
 
     private void back() throws Exception {
@@ -205,7 +239,23 @@ public final class PlannerUiTest extends NativeUiTest<Design> {
                     student.go(StudentActivity.TASKS);
                     return null;
                 });
-        click("Personal task");
+        stage("a stale widget and public shortcut only open Tasks");
+        click("Home");
+        NextWidget.summary(student, CoolSync.SCHOOL, "10", "linked").send();
+        await(() -> StudentActivity.TASKS.equals(student.page) && student.hasWindowFocus());
+        require(student.dialog == null);
+        click("Home");
+        student.startActivity(
+                new Intent(student, StudentActivity.class)
+                        .setAction(NextWidget.TASKS)
+                        .putExtra("board", CoolSync.SCHOOL)
+                        .putExtra("owner", "9")
+                        .putExtra("task", "local"));
+        await(() -> StudentActivity.TASKS.equals(student.page) && student.hasWindowFocus());
+        require(student.dialog == null);
+        stage("widget opens an unlinked task locally");
+        NextWidget.summary(student, CoolSync.SCHOOL, "9", "local").send();
+        await(() -> student.dialog != null && find("My notes") != null);
         require(ui(() -> find("My notes") != null));
         ui(
                 () -> {
@@ -255,6 +305,8 @@ public final class PlannerUiTest extends NativeUiTest<Design> {
             result.putString("profile", "PASS");
             courses();
             result.putString("courses", "PASS");
+            widget();
+            result.putString("widget", "PASS");
             assignment(TREES, "Use sample ZIP");
             click("Use sample ZIP");
             await(() -> find(TREES + ".zip") != null);
