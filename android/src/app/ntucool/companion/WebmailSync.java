@@ -32,6 +32,7 @@ final class WebmailSync {
     private final CampusActivity a;
     private final int provider;
     private final String challenge, expected, uid;
+    private final String part, filename;
     private final boolean official;
     private final ResultReceiver receiver;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -40,7 +41,7 @@ final class WebmailSync {
     private final Set<String> followed = new HashSet<>();
     private final Runnable timeout = () -> finish(PARTIAL);
     private String source, folder;
-    private boolean stopped, partial;
+    private boolean stopped, partial, previewing;
     private int epoch, navigations, verifiedPage;
     private LinearLayout curtain;
     private TextView progress;
@@ -56,6 +57,8 @@ final class WebmailSync {
         receiver = intent.getParcelableExtra("mailReceiver");
         folder = intent.getStringExtra("mailFolder");
         uid = intent.getStringExtra("mailUid");
+        part = intent.getStringExtra("mailPart");
+        filename = intent.getStringExtra("mailName");
     }
 
     boolean cancel() {
@@ -93,9 +96,11 @@ final class WebmailSync {
             a.fit(
                     curtain,
                     a.title(
-                            uid.isEmpty()
-                                    ? a.t("Syncing NTU folders", "正在同步臺大信件匣")
-                                    : a.t("Opening message", "正在開啟郵件"),
+                            part != null
+                                    ? a.t("Opening attachment", "正在開啟附件")
+                                    : uid.isEmpty()
+                                            ? a.t("Syncing NTU folders", "正在同步臺大信件匣")
+                                            : a.t("Opening message", "正在開啟郵件"),
                             20));
             a.space(curtain, 10);
             progress = a.fit(curtain, a.note(""));
@@ -109,12 +114,19 @@ final class WebmailSync {
     }
 
     void open(WebView view, String url) {
-        if (stopped) return;
+        if (stopped || previewing) return;
         if ((!official && receiver == null)
                 || expected == null
                 || expected.length() != 64
                 || uid == null
                 || folder == null
+                || part != null
+                        && (official
+                                || uid.isEmpty()
+                                || !WebmailMessage.validPart(part)
+                                || filename == null
+                                || filename.isEmpty()
+                                || filename.length() > 140)
                 || (official && !validFolder(folder))
                 || (!uid.isEmpty() && (!validFolder(folder) || !validUid(uid)))) {
             finish(DENIED);
@@ -158,6 +170,7 @@ final class WebmailSync {
                             .put("identify", identify)
                             .put("folder", identify ? "" : folder)
                             .put("uid", identify ? "" : uid)
+                            .put("part", identify || part == null ? "" : part)
                             .toString()
                             .replace("\u2028", "\\u2028")
                             .replace("\u2029", "\\u2029");
@@ -208,9 +221,26 @@ final class WebmailSync {
                                     finish(COMPLETE);
                                     return;
                                 }
-                                String text = response.optString("body");
-                                if (text.length() > 45000) throw new IllegalArgumentException();
-                                send(MESSAGE, new JSONObject().put("body", text));
+                                WebmailMessage message = new WebmailMessage(response);
+                                if (part != null) {
+                                    WebmailMessage.File file = message.get(part);
+                                    String source = response.optString("download");
+                                    if (file == null
+                                            || !filename.equals(file.name)
+                                            || !WebmailMessage.download(
+                                                    provider, source, folder, uid, part))
+                                        throw new IllegalArgumentException();
+                                    progress();
+                                    previewing = true;
+                                    ui.removeCallbacks(timeout);
+                                    a.previewMailPart(
+                                            v,
+                                            source,
+                                            file.name,
+                                            ok -> finish(ok ? COMPLETE : DENIED));
+                                    return;
+                                }
+                                send(MESSAGE, message.snapshot());
                                 finish(COMPLETE);
                                 return;
                             }

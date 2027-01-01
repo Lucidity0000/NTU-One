@@ -42,7 +42,9 @@ final class WebmailInbox {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Map<String, WebmailSnapshot> folders = new LinkedHashMap<>();
     private final Map<String, WebmailSnapshot> incoming = new LinkedHashMap<>();
-    private String selected = "", query = "", stamp = "", warning = "", body = "";
+    private String selected = "", query = "", stamp = "", warning = "";
+    private WebmailMessage message;
+    private WebmailMessage.File attachment;
     private Row request, opened;
     private boolean running, stayLocal;
     private int generation;
@@ -82,7 +84,9 @@ final class WebmailInbox {
     }
 
     void leave() {
-        selected = body = query = "";
+        selected = query = "";
+        message = null;
+        attachment = null;
         opened = null;
         scroll = 0;
     }
@@ -112,8 +116,15 @@ final class WebmailInbox {
     }
 
     private void start(Row row, boolean stay) {
+        start(row, stay, null);
+    }
+
+    private void start(Row row, boolean stay, WebmailMessage.File file) {
         if (!mail.serverReady() || a.campus.provider() == 2) return;
+        if (file != null && (row != opened || message == null || message.get(file.part) != file))
+            return;
         a.closeSheet();
+        attachment = file;
         request = row;
         stayLocal = stay;
         a.campus.serverFolder("sync");
@@ -136,6 +147,8 @@ final class WebmailInbox {
         running = true;
         warning = "";
         incoming.clear();
+        if (attachment != null)
+            intent.putExtra("mailPart", attachment.part).putExtra("mailName", attachment.name);
         intent.putExtra("mailFolder", request == null ? "" : selected)
                 .putExtra("mailUid", request == null ? "" : request.id)
                 .putExtra(
@@ -164,11 +177,11 @@ final class WebmailInbox {
                                             if (incoming.put(folder.id, folder) != null)
                                                 throw new IllegalArgumentException();
                                         } else {
-                                            if (request == null || !selected())
+                                            if (request == null
+                                                    || !selected()
+                                                    || attachment != null)
                                                 throw new IllegalArgumentException();
-                                            body = data.getString("body");
-                                            if (body.length() > 45000)
-                                                throw new IllegalArgumentException();
+                                            message = new WebmailMessage(data);
                                             opened = request;
                                         }
                                     } else complete(code);
@@ -193,7 +206,15 @@ final class WebmailInbox {
     private void complete(int code) {
         running = false;
         boolean valid = code == COMPLETE || code == PARTIAL;
-        if (request == null && valid && !incoming.isEmpty()) {
+        boolean file = attachment != null;
+        if (file && code != ACCOUNT && opened == request) {
+            // Keep the message readable if the file changed, is too large, or was cancelled.
+            if (code != COMPLETE && code != CANCELLED)
+                warning =
+                        t(
+                                "Couldn’t preview this file. Open Webmail to check the attachment.",
+                                "無法預覽此檔案，請至網頁信箱查看附件。");
+        } else if (request == null && valid && !incoming.isEmpty()) {
             folders.clear();
             folders.putAll(incoming);
             if (!selected() && !stayLocal) {
@@ -205,7 +226,8 @@ final class WebmailInbox {
                     }
             }
             opened = null;
-            query = body = "";
+            query = "";
+            message = null;
             stamp =
                     LocalTime.now(ZoneId.systemDefault())
                             .format(DateTimeFormatter.ofPattern("HH:mm"));
@@ -216,7 +238,7 @@ final class WebmailInbox {
                                 "部分伺服器資料夾未載入。請開啟網頁信箱查看完整清單。");
         } else if (request == null || !valid || opened != request) {
             opened = null;
-            body = "";
+            message = null;
             if (code == ACCOUNT) {
                 folders.clear();
                 leave();
@@ -240,10 +262,15 @@ final class WebmailInbox {
                                         + " again.",
                                 "無法確認此網頁信箱畫面。請開啟網頁信箱或重新同步。");
         }
+        // Reuse the text of a message the user already chose to open. Never follow
+        // a message link during folder sync just to obtain a preview.
+        if (opened != null && message != null && !message.body.isEmpty())
+            opened.preview = MailClient.snippet(message.body);
         incoming.clear();
         request = null;
+        attachment = null;
         if (StudentActivity.MAIL.equals(a.page) && !a.isFinishing() && !a.isDestroyed())
-            a.render(false);
+            a.render(file && opened != null);
     }
 
     private String label(WebmailSnapshot box) {
@@ -355,7 +382,8 @@ final class WebmailInbox {
         if (!selected()) return false;
         if (opened != null) {
             opened = null;
-            body = "";
+            message = null;
+            attachment = null;
             a.render(false);
             android.widget.ScrollView root = a.scroll;
             int y = scroll;
@@ -432,23 +460,34 @@ final class WebmailInbox {
             a.space(panel, 12);
             a.rule(panel);
             a.space(panel, 12);
-            TextView text =
+            notice(panel);
+            if (message != null) {
+                if (!message.files.isEmpty()) {
                     a.add(
                             panel,
-                            a.text(
-                                    body.isEmpty() ? t("No text preview.", "沒有文字預覽。") : body,
-                                    15,
-                                    470,
-                                    INK));
-            text.setSaveEnabled(false);
-            text.setTextIsSelectable(true);
-            text.setLineSpacing(a.dp(4), 1.1f);
+                            a.title(t("Attachments", "附件") + "  ·  " + message.files.size(), 16));
+                    a.space(panel, 8);
+                    LinearLayout files = a.add(panel, a.card());
+                    for (WebmailMessage.File file : message.files) {
+                        a.menu(
+                                files,
+                                "Paperclip",
+                                file.name,
+                                t("Preview from Webmail", "從網頁信箱預覽"),
+                                () -> start(opened, false, file));
+                    }
+                    a.space(panel, 16);
+                }
+                mail.links.display(
+                        panel,
+                        message.body.isEmpty() ? t("No text preview.", "沒有文字預覽。") : message.body,
+                        message.links);
+            }
             a.space(a.main, 12);
             a.add(
                     a.main,
                     a.linkButton(
-                            t("Open Webmail for attachments and full message", "在網頁信箱查看附件與完整信件"),
-                            () -> original(folder)));
+                            t("Open original in Webmail", "在網頁信箱開啟原信"), () -> original(folder)));
             return;
         }
         LinearLayout title = a.fill(bar, a.row());
@@ -492,6 +531,7 @@ final class WebmailInbox {
         LinearLayout list = a.add(a.main, a.card());
         List<View> rows = new ArrayList<>(), lines = new ArrayList<>();
         List<String> matches = new ArrayList<>();
+        boolean previews = mail.previewsEnabled();
         for (Row row : folder.rows) {
             a.rule(list);
             lines.add(list.getChildAt(list.getChildCount() - 1));
@@ -528,7 +568,9 @@ final class WebmailInbox {
                                     row.unread ? 640 : 500,
                                     row.unread ? INK : MUTED),
                             2));
-            matches.add((row.from + "\n" + row.subject).toLowerCase(Locale.ROOT));
+            String snippet = previews ? row.preview : "";
+            mail.addPreview(words, snippet);
+            matches.add((row.from + "\n" + row.subject + "\n" + snippet).toLowerCase(Locale.ROOT));
             a.hit(entry, null, () -> select(folder, row));
         }
         TextView empty =

@@ -10,7 +10,6 @@ import android.app.Dialog;
 import android.content.Intent;
 import android.os.SystemClock;
 import android.text.Editable;
-import android.text.Html;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -34,10 +33,10 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
@@ -56,10 +55,12 @@ final class Mailbox {
     private String sharedSlot = "", rejectedSlot = "", draftOwner = "";
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final List<MailClient.Letter> letters = new ArrayList<>();
-    private final Set<String> opened = new HashSet<>();
+    private final Map<String, String> opened = new HashMap<>();
     private MailClient connection;
     private MailClient.Letter current, draftSource;
     private final MailAttachments preview;
+    final MailLinks links;
+    private List<MailLink> destinations = Collections.emptyList();
     private final WebmailInbox server;
     private List<MailClient.Attachment> files = Collections.emptyList();
     private Box box = Box.INBOX;
@@ -70,6 +71,8 @@ final class Mailbox {
     private boolean signInZh;
     private String body = "", filter = "", message = "", operation = "";
     private String readParent = "";
+    private CharSequence formatted = "";
+    private boolean showFormatted;
     private String draftTo = "", draftSubject = "", draftBody = "", parent = "", replyKey = "";
     private boolean uncertain;
     private long pausedAt;
@@ -80,7 +83,8 @@ final class Mailbox {
     Mailbox(StudentActivity student) {
         a = student;
         saved = new SavedMail(student);
-        preview = new MailAttachments(student);
+        links = new MailLinks(student, this::composeAddress);
+        preview = new MailAttachments(student, links);
         server = new WebmailInbox(a, this);
     }
 
@@ -298,6 +302,9 @@ final class Mailbox {
         current = null;
         body = "";
         readParent = "";
+        formatted = "";
+        destinations = Collections.emptyList();
+        showFormatted = false;
         attached = clipped = loaded = false;
         files = Collections.emptyList();
     }
@@ -661,6 +668,29 @@ final class Mailbox {
                                     + " for changes. Reading a message may mark it read at NTU.",
                                 "同步會讀取網頁信箱各資料夾的近期郵件，結果只保留在此次登入的記憶體中。請重新整理以查看變更。開啟郵件可能在臺大伺服器標記為已讀。")));
         a.space(p, 15);
+        a.add(p, a.title(t("Message previews", "郵件預覽"), 17));
+        a.space(p, 8);
+        a.add(
+                p,
+                a.note(
+                        t(
+                                "Search includes the text shown below each subject. Some messages"
+                                        + " have no preview. Choose Hide message previews in the"
+                                        + " Mail menu to fetch only inbox headers.",
+                                "搜尋範圍包含主旨下方的預覽文字。部分郵件無法預覽。若只想讀取收件匣的郵件標頭，請在信箱選單點選「隱藏郵件預覽」。")));
+        a.space(p, 15);
+        a.add(p, a.title(t("Attachments and links", "附件與連結"), 17));
+        a.space(p, 8);
+        a.add(
+                p,
+                a.note(
+                        t(
+                                "Tap an attachment to preview it or save a copy. Larger messages"
+                                    + " and some file types need Webmail. Tap a link to check its"
+                                    + " address before opening it. HTTP links can only be copied.",
+                                "輕觸附件即可預覽或儲存副本。大型郵件與部分檔案需至網頁信箱查看。輕觸連結可先檢查網址，再決定是否開啟。未加密的 HTTP"
+                                    + " 連結僅供複製。")));
+        a.space(p, 15);
         a.add(p, a.title(t("Native mail", "原生信箱"), 17));
         a.space(p, 8);
         a.add(
@@ -1020,13 +1050,14 @@ final class Mailbox {
         boolean first = !signedIn;
         int before = more ? nextBefore : 0;
         Box folder = box;
+        boolean previews = previewsEnabled();
         perform(
                 !signedIn ? t("Connecting to NTU…", "正在連線至臺大…") : t("Checking mail…", "正在收信…"),
                 more,
                 null,
                 false,
                 c -> {
-                    MailClient.Batch batch = c.recent(folder, before);
+                    MailClient.Batch batch = c.recent(folder, before, previews);
                     return () -> {
                         // A draft protected after POP rejection is accessible only once the same
                         // address signs back in on this tab. Never reveal it to another mailbox.
@@ -1141,7 +1172,7 @@ final class Mailbox {
                 a.note(
                         t(
                                 "Folders saved on this phone stay separate from the server. Open"
-                                    + " Webmail to manage the originals.",
+                                        + " Webmail to manage the originals.",
                                 "此手機儲存的資料夾與伺服器分開。請開啟網頁信箱管理原始郵件。")));
         a.space(p, 10);
         LinearLayout server = a.add(p, a.card());
@@ -1158,6 +1189,26 @@ final class Mailbox {
     private void serverFolder() {
         if (box == Box.INBOX) web();
         else a.campus.serverFolder(box.name().toLowerCase(Locale.ROOT));
+    }
+
+    boolean previewsEnabled() {
+        return a.prefs.getBoolean("mailPreviews", true);
+    }
+
+    private void togglePreviews() {
+        if (!serverReady()) return;
+        a.closeSheet();
+        boolean show = !previewsEnabled();
+        a.prefs.edit().putBoolean("mailPreviews", show).apply();
+        if (show && !server.selected()) refresh(false);
+        else a.render(true);
+    }
+
+    void addPreview(LinearLayout words, String snippet) {
+        if (snippet.isEmpty()) return;
+        a.space(words, 4);
+        TextView text = a.add(words, a.truncate(a.text(snippet, 13, 450, MUTED), 2));
+        text.setSaveEnabled(false);
     }
 
     private void inbox() {
@@ -1224,10 +1275,13 @@ final class Mailbox {
         query.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         query.setFilters(new InputFilter[] {new InputFilter.LengthFilter(150)});
         secure(query);
+        boolean previews = previewsEnabled();
         query.setHint(
-                box == Box.SENT || box == Box.DRAFTS
-                        ? t("Recipient or subject", "搜尋收件人或主旨")
-                        : t("Sender or subject", "搜尋寄件人或主旨"));
+                previews
+                        ? t("Search loaded mail", "搜尋已載入的郵件")
+                        : box == Box.SENT || box == Box.DRAFTS
+                                ? t("Recipient or subject", "搜尋收件人或主旨")
+                                : t("Sender or subject", "搜尋寄件人或主旨"));
         query.setText(filter);
         query.setSelection(query.length());
         query.setOnEditorActionListener(
@@ -1254,18 +1308,19 @@ final class Mailbox {
         if (busy) loading(a.main);
         a.space(a.main, 13);
         LinearLayout list = a.add(a.main, a.card());
-        List<String> headers = new ArrayList<>();
+        List<String> matches = new ArrayList<>();
         List<View> rows = new ArrayList<>();
         List<View> dividers = new ArrayList<>();
         for (MailClient.Letter item : letters) {
-            headers.add(
-                    (item.subject + "\n" + item.from + "\n" + item.address + "\n" + item.to)
+            String snippet = previews ? opened.getOrDefault(item.key, item.preview) : "";
+            matches.add(
+                    String.join("\n", item.subject, item.from, item.address, item.to, snippet)
                             .toLowerCase(Locale.ROOT));
             a.rule(list);
             dividers.add(list.getChildAt(list.getChildCount() - 1));
             LinearLayout row = a.add(list, a.pad(a.row(), 12, 14));
             rows.add(row);
-            boolean read = item.original != Box.INBOX || opened.contains(item.key);
+            boolean read = item.original != Box.INBOX || opened.containsKey(item.key);
             FrameLayout badge =
                     a.add(row, a.round(new FrameLayout(a), read ? FAINT : MINT, 20, 0), 39, 39);
             String name = from(item);
@@ -1287,19 +1342,24 @@ final class Mailbox {
             a.add(
                     text,
                     a.truncate(a.text(subject(item), 14, read ? 470 : 610, read ? MUTED : INK), 2));
-            a.hit(row, name + ", " + subject(item) + ", " + stamp(item, true), () -> read(item));
+            addPreview(text, snippet);
+            String description = name + ", " + subject(item) + ", " + stamp(item, true);
+            a.hit(
+                    row,
+                    snippet.isEmpty() ? description : description + ", " + snippet,
+                    () -> read(item));
             row.setEnabled(!busy);
         }
         TextView empty = a.add(list, a.pad(a.note(""), 16, 18));
         empty.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        // Filtering the already loaded headers never touches the network or replaces the editor.
+        // Filtering the already loaded text never touches the network or replaces the editor.
         Runnable apply =
                 () -> {
                     String needle = filter.trim().toLowerCase(Locale.ROOT);
                     clear.setVisibility(filter.isEmpty() ? View.GONE : View.VISIBLE);
                     int count = 0;
-                    for (int i = 0; i < headers.size(); i++) {
-                        boolean show = headers.get(i).contains(needle);
+                    for (int i = 0; i < matches.size(); i++) {
+                        boolean show = matches.get(i).contains(needle);
                         dividers.get(i).setVisibility(show && count > 0 ? View.VISIBLE : View.GONE);
                         rows.get(i).setVisibility(show ? View.VISIBLE : View.GONE);
                         if (show) count++;
@@ -1370,6 +1430,17 @@ final class Mailbox {
         if (!busy) a.menu(list, "FolderOpen", t("Mail folders", "郵件資料夾"), this::folders);
         if (!busy)
             a.menu(list, "CloudDownload", t("Sync all server folders", "同步所有伺服器資料夾"), server::sync);
+        if (!busy)
+            a.menu(
+                    list,
+                    "MailOpen",
+                    previewsEnabled()
+                            ? t("Hide message previews", "隱藏郵件預覽")
+                            : t("Show message previews", "顯示郵件預覽"),
+                    previewsEnabled()
+                            ? t("Fetch only headers on the next inbox refresh", "下次收信時只讀取郵件標頭")
+                            : t("Include up to two lines below each subject", "在主旨下方顯示最多兩行內文"),
+                    this::togglePreviews);
         a.menu(list, "Globe", t("Official Webmail", "校方網頁信箱"), this::web);
         a.menu(list, "CircleHelp", t("About mail", "關於信箱"), this::help);
         autoLoginRow(list);
@@ -1429,25 +1500,22 @@ final class Mailbox {
                 false,
                 c -> {
                     MailClient.Body content = c.read(item);
-                    String plain = content.plain;
-                    if (plain.isEmpty() && !content.html.isEmpty()) {
-                        // Flatten HTML to plain text. No scripts, remote images, URLs or
-                        // interactive spans.
-                        plain =
-                                Html.fromHtml(content.html, Html.FROM_HTML_MODE_COMPACT)
-                                        .toString()
-                                        .replace("\ufffc", "")
-                                        .trim();
-                    }
-                    final String display = plain;
+                    List<MailLink> targets = new ArrayList<>();
+                    CharSequence styled = links.html(content.html, targets);
+                    String plain =
+                            content.plain.isEmpty() ? styled.toString().trim() : content.plain;
+                    String snippet = MailClient.snippet(plain);
                     return () -> {
-                        body = display;
+                        body = plain;
+                        formatted = styled;
+                        destinations = targets;
+                        showFormatted = content.plain.isEmpty();
                         attached = content.attachments;
                         files = content.files;
                         readParent = content.parent;
                         clipped = content.clipped;
                         loaded = true;
-                        opened.add(item.key);
+                        opened.put(item.key, snippet);
                     };
                 });
     }
@@ -1600,17 +1668,25 @@ final class Mailbox {
                 for (MailClient.Attachment file : files) preview.add(entries, file, this::web);
             }
             a.space(panel, 16);
-            TextView text =
-                    a.add(
-                            panel,
-                            a.text(
-                                    body.isEmpty() ? t("No message text.", "此郵件沒有文字內容。") : body,
-                                    15,
-                                    470,
-                                    INK));
-            text.setLineSpacing(a.dp(4), 1.1f);
-            text.setSaveEnabled(false);
-            text.setTextIsSelectable(true);
+            if (formatted.length() > 0) {
+                a.fit(
+                        panel,
+                        a.linkButton(
+                                showFormatted
+                                        ? t("Show plain text", "顯示純文字")
+                                        : t("Formatted preview", "預覽排版"),
+                                () -> {
+                                    showFormatted = !showFormatted;
+                                    a.render(true);
+                                }));
+                a.space(panel, 6);
+            }
+            links.display(
+                    panel,
+                    showFormatted && formatted.length() > 0
+                            ? formatted
+                            : body.isEmpty() ? t("No message text.", "此郵件沒有文字內容。") : body,
+                    destinations);
             if ((attached && files.isEmpty()) || clipped) {
                 a.space(panel, 15);
                 a.add(
@@ -1660,6 +1736,16 @@ final class Mailbox {
                         t("Delete from this phone", "從此手機刪除"),
                         () -> change(item, null));
         }
+    }
+
+    private void composeAddress(String address) {
+        if (!serverReady() || !MailClient.recipient(address)) return;
+        if (draft()) {
+            a.toast(t("Finish your current draft first.", "請先完成目前的草稿。"));
+            return;
+        }
+        draftTo = address;
+        compose(null);
     }
 
     void suggestion() {

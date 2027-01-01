@@ -394,13 +394,140 @@ abstract class Design extends Activity {
         }
     }
 
+    /**
+     * Keep nested reviews in the same secure window as their source. Back pops the top review.
+     * Closing the whole window still detaches the underlying viewer once.
+     */
+    private final class SheetDialog extends Dialog {
+        Overlay top;
+        final LinearLayout body = column();
+
+        SheetDialog() {
+            super(Design.this, android.R.style.Theme_Material_Light_Dialog_NoActionBar);
+        }
+
+        @Override
+        public void cancel() {
+            if (top != null) top.dismiss();
+            else super.cancel();
+        }
+    }
+
+    final class Overlay implements View.OnAttachStateChangeListener {
+        final LinearLayout body, content;
+        private final SheetDialog owner;
+        private final Overlay parent;
+        private final View source;
+        private final FrameLayout shade;
+        private final LinearLayout below;
+        private int accessibility, focusability;
+        private boolean closed;
+        Runnable onDismiss;
+
+        Overlay(View source, String heading) {
+            this.source = source;
+            if (dialog instanceof SheetDialog
+                    && dialog.isShowing()
+                    && source.getWindowToken()
+                            == dialog.getWindow().getDecorView().getWindowToken()) {
+                owner = (SheetDialog) dialog;
+                parent = owner.top;
+                owner.top = this;
+                below = parent == null ? owner.body : parent.body;
+                accessibility = below.getImportantForAccessibility();
+                focusability = below.getDescendantFocusability();
+                below.setImportantForAccessibility(
+                        View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                below.setDescendantFocusability(LinearLayout.FOCUS_BLOCK_DESCENDANTS);
+                below.clearFocus();
+                body = column();
+                content = sheetBody(body, heading, null, this::dismiss);
+                shade = previewLayer(body, this::dismiss);
+                shade.setBackgroundColor(0x59000000);
+                owner.addContentView(shade, new FrameLayout.LayoutParams(MATCH, MATCH));
+            } else {
+                parent = null;
+                below = null;
+                shade = null;
+                content = previewSheet(heading, null);
+                owner = (SheetDialog) dialog;
+                body = owner.body;
+            }
+            body.addOnAttachStateChangeListener(this);
+            source.addOnAttachStateChangeListener(this);
+        }
+
+        boolean isShowing() {
+            return !closed && owner.isShowing();
+        }
+
+        void dismiss() {
+            if (!isShowing()) return;
+            if (shade == null) owner.dismiss();
+            else if (owner.top == this && shade.getParent() instanceof android.view.ViewGroup)
+                ((android.view.ViewGroup) shade.getParent()).removeView(shade);
+        }
+
+        @Override
+        public void onViewAttachedToWindow(View view) {}
+
+        @Override
+        public void onViewDetachedFromWindow(View view) {
+            if (closed) return;
+            if (view == source) {
+                // Finish the current layout traversal before removing a standalone review.
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(this::dismiss);
+                return;
+            }
+            closed = true;
+            source.removeOnAttachStateChangeListener(this);
+            body.removeOnAttachStateChangeListener(this);
+            if (below != null) {
+                owner.top = parent;
+                below.setImportantForAccessibility(accessibility);
+                below.setDescendantFocusability(focusability);
+            }
+            if (onDismiss != null) onDismiss.run();
+        }
+    }
+
     LinearLayout sheet(String heading) {
-        closeSheet();
-        Dialog d = new Dialog(this, android.R.style.Theme_Material_Light_Dialog_NoActionBar);
-        dialog = d;
-        LinearLayout body = column();
-        GradientDrawable bg = shape(WHITE, 22, 0);
-        boolean narrow = width() < 590;
+        return sheet(heading, null, false);
+    }
+
+    // Documents supply their own scrolling surface and a persistent toolbar action.
+    LinearLayout previewSheet(String heading, View documentAction) {
+        return sheet(heading, documentAction, true);
+    }
+
+    // Keep the window surface stable while a preview loads, changes size or opens a link.
+    // Only the card inside this frame wraps its contents. Taps outside close the top card.
+    private FrameLayout previewLayer(LinearLayout body, Runnable close) {
+        FrameLayout layer =
+                new FrameLayout(this) {
+                    @Override
+                    protected void onMeasure(int w, int h) {
+                        boolean narrow = MeasureSpec.getSize(w) < dp(590);
+                        FrameLayout.LayoutParams p =
+                                (FrameLayout.LayoutParams) body.getLayoutParams();
+                        p.width = narrow ? MATCH : dp(510);
+                        p.gravity = narrow ? Gravity.BOTTOM : Gravity.CENTER;
+                        super.onMeasure(w, h);
+                    }
+                };
+        layer.setOnClickListener(v -> close.run());
+        layer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        body.setClickable(true);
+        body.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        layer.addView(body, new FrameLayout.LayoutParams(MATCH, WRAP));
+        return layer;
+    }
+
+    private LinearLayout sheetBody(
+            LinearLayout body, String heading, View documentAction, Runnable close) {
+        boolean document = documentAction != null;
+        GradientDrawable bg = shape(WHITE, document ? 0 : 22, 0);
+        boolean narrow = !document && width() < 590;
         if (narrow) {
             float a = dp(22);
             bg.setCornerRadii(new float[] {a, a, a, a, 0, 0, 0, 0});
@@ -408,9 +535,44 @@ abstract class Design extends Activity {
         body.setBackground(bg);
         body.setClipToOutline(true);
         LinearLayout r = add(body, pad(row(), 20, 9, 10, 9));
-        fill(r, title(heading, 19));
-        fit(r, tool("X", t("Close", "關閉"), MUTED, 20, 42, d::dismiss));
+        if (document) {
+            fill(r, truncate(title(heading, 16), 2));
+            space(r, 8);
+            fit(r, documentAction);
+        } else fill(r, title(heading, 19));
+        fit(r, tool("X", t("Close", "關閉"), MUTED, 20, 42, close));
         rule(body);
+        return document ? add(body, column(), MATCH, 0, 1) : sheetContent(body);
+    }
+
+    private LinearLayout sheet(String heading, View documentAction, boolean preview) {
+        closeSheet();
+        SheetDialog d = new SheetDialog();
+        dialog = d;
+        boolean document = documentAction != null;
+        boolean narrow = !document && width() < 590;
+        LinearLayout inner = sheetBody(d.body, heading, documentAction, d::dismiss);
+        d.setContentView(preview && !document ? previewLayer(d.body, d::cancel) : d.body);
+        d.setOnDismissListener(
+                di -> {
+                    if (dialog == d) dialog = null;
+                });
+        Window w = d.getWindow();
+        if (preview
+                || (getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)
+                        != 0) w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        w.setDimAmount(0.35f);
+        w.setGravity(narrow ? Gravity.BOTTOM : Gravity.CENTER);
+        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        d.setCanceledOnTouchOutside(true);
+        d.show();
+        if (preview) w.setLayout(MATCH, MATCH);
+        else w.setLayout(narrow ? MATCH : dp(510), WRAP);
+        return inner;
+    }
+
+    private LinearLayout sheetContent(LinearLayout body) {
         ScrollView scroll =
                 new ScrollView(this) {
                     @Override
@@ -431,21 +593,6 @@ abstract class Design extends Activity {
         add(body, scroll);
         LinearLayout inner = pad(column(), 19, 17, 19, 24);
         scroll.addView(inner, new FrameLayout.LayoutParams(MATCH, WRAP));
-        d.setContentView(body);
-        d.setOnDismissListener(
-                di -> {
-                    if (dialog == d) dialog = null;
-                });
-        Window w = d.getWindow();
-        if ((getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0)
-            w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        w.setDimAmount(0.35f);
-        w.setGravity(narrow ? Gravity.BOTTOM : Gravity.CENTER);
-        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        d.setCanceledOnTouchOutside(true);
-        d.show();
-        w.setLayout(narrow ? MATCH : dp(510), WRAP);
         return inner;
     }
 

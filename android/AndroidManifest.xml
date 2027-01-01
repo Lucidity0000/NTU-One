@@ -19,6 +19,9 @@
         android:roundIcon="@drawable/ic_launcher"
         android:theme="@style/Theme.Planner"
         android:usesCleartextTraffic="false">
+        <!-- The isolated PDF reader receives a read-only descriptor and returns matches or link addresses. -->
+        <service android:name=".PdfSearchService" android:process=":pdfsearch"
+            android:exported="false" android:isolatedProcess="true" />
         <receiver android:name=".NextWidget" android:label="@string/widget_name"
             android:exported="false">
             <intent-filter>

@@ -39,10 +39,101 @@ final class MailClientTest {
                 new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8)));
     }
 
+    private static void previews() throws Exception {
+        String plain = "Content-Type: text/plain; charset=UTF-8\r\n\r\n";
+        String html = "Content-Type: text/html; charset=UTF-8\r\n\r\n";
+        String mixed = "Content-Type: multipart/mixed; boundary=parts\r\n\r\n--parts\r\n";
+        String boundary = "\r\n--parts\r\n";
+        String file = "Content-Disposition: attachment; filename=note.txt\r\n" + plain;
+        equal("明天上課 Room 12", MailClient.preview(part(plain + " 明天上課\r\n\tRoom\u00a012\u202e")));
+        equal(
+                "Hello & welcome 校園",
+                MailClient.preview(
+                        part(
+                                html
+                                        + "<style>bad</style><script>bad()</script><form>secret</form><p>Hello"
+                                        + " &amp; welcome</p><img"
+                                        + " src='https://example.invalid/pixel'><div"
+                                        + " hidden>hidden</div><div style='display:"
+                                        + " none'>invisible</div><p>校園</p>")));
+        equal(
+                "明天上課",
+                MailClient.preview(
+                        part(
+                                "Content-Type: text/plain; charset=Big5\r\n"
+                                        + "Content-Transfer-Encoding: base64\r\n\r\n"
+                                        + "qfqk0aRXvdI=\r\n")));
+        equal(
+                "第一行",
+                MailClient.preview(
+                        part(
+                                "Content-Type: text/plain; charset=UTF-8\r\n"
+                                        + "Content-Transfer-Encoding: quoted-printable\r\n\r\n"
+                                        + "=E7=AC=AC=E4=B8=80=E8=A1=8C")));
+        equal("", MailClient.preview(part(plain + "x".repeat(70000))));
+        equal("", MailClient.preview(part(file + "private")));
+        equal("", MailClient.preview(part("Content-Type: application/pdf\r\n\r\n%PDF-1.7")));
+        equal("", MailClient.preview(part("Content-Type: multipart/mixed; boundary=bad\r\n\r\n")));
+        equal(
+                "Visible prefix",
+                MailClient.preview(
+                        part(mixed + file + "private" + boundary + plain + "Visible prefix")));
+        equal(
+                "Plain first",
+                MailClient.preview(
+                        part(
+                                mixed
+                                        + html
+                                        + "<p>html</p>"
+                                        + boundary
+                                        + plain
+                                        + "Plain first\r\n--parts--\r\n")));
+        String clipped =
+                MailClient.preview(part(plain + "x".repeat(158) + "📅" + "y".repeat(30000)));
+        check(clipped.length() <= MailClient.PREVIEW_CHARS && clipped.endsWith("x…"));
+        String notice =
+                "<h2 style='color: red'>Study group</h2><div"
+                    + " hidden>private</div><style>body{display:none}</style><iframe"
+                    + " src='https://example.invalid'>ignore</iframe><p><b"
+                    + " onclick='bad()'>Tomorrow</b> <a href='javascript:bad()'>room"
+                    + " 204</a></p><form>password</form><script>bad()</script><img alt='校園公告'"
+                    + " src='https://example.invalid/tracker'>"
+                    + "<table><tr><td>Start</td><td>10am</td></tr></table>";
+        String formatted = MailClient.formattedText(notice);
+        check(formatted.contains("<h2>Study group</h2>") && formatted.contains("<b>Tomorrow</b>"));
+        check(
+                formatted.contains("room 204")
+                        && formatted.contains("校園公告")
+                        && formatted.contains("Start 10am"));
+        for (String forbidden :
+                new String[] {
+                    "private",
+                    "style",
+                    "iframe",
+                    "ignore",
+                    "onclick",
+                    "bad()",
+                    "<a ",
+                    "form",
+                    "password",
+                    "script",
+                    "<img",
+                    "example.invalid"
+                }) check(!formatted.contains(forbidden));
+        equal(
+                "Study group Tomorrow room 204 校園公告 Start 10am",
+                MailClient.preview(part(html + notice)));
+        String complex = "<p>&lt;img src=x&gt;</p>" + "<b>字</b>".repeat(2100);
+        check(!MailClient.formattedText(complex).contains("<"));
+        System.out.println(
+                "PASS  plain and HTML previews, encodings, truncated MIME, attachment exclusion and"
+                        + " bounds");
+    }
+
     private static void attachments() throws Exception {
         String generic =
                 "Content-Type: application/octet-stream\r\n"
-                    + "Content-Disposition: attachment; filename=slides.pdf\r\n\r\n";
+                        + "Content-Disposition: attachment; filename=slides.pdf\r\n\r\n";
         equal("application/pdf", MailClient.body(part(generic + "%PDF-1.7")).files.get(0).type);
         equal(
                 "application/octet-stream",
@@ -96,6 +187,241 @@ final class MailClientTest {
                 "PASS  MIME attachments, inline data, Big5, display names, byte and count limits");
     }
 
+    private static void linksAndFiles() throws Exception {
+        java.util.List<MailLink> targets = new java.util.ArrayList<>();
+        String markup =
+                MailClient.formattedText(
+                        "<a href='https://example.org/slides?a=1&amp;b=2'><b>Review</b></a><a"
+                            + " href='mailto:staff@example.org?bcc=other@example.org'>Office</a><a"
+                            + " href='https://example.org/slides?a=1&amp;b=2'>Slides</a><a"
+                            + " href='javascript:bad()'>bad</a><a hidden"
+                            + " href='https://hidden.invalid/'>hidden</a><img"
+                            + " src='https://tracker.invalid/' alt='logo'>",
+                        targets);
+        check(
+                markup.contains("href=\"#0\"")
+                        && markup.contains("href=\"#1\"")
+                        && !markup.contains("javascript")
+                        && !markup.contains("https:")
+                        && !markup.contains("mailto:"));
+        equal(2, targets.size());
+        equal("https://example.org/slides?a=1&b=2", targets.get(0).url);
+        equal("mailto:staff@example.org", targets.get(1).url);
+        equal("Review", targets.get(0).label);
+        check(targets.get(0).secure && targets.get(1).email);
+        check(!MailLink.parse("http://example.org", "").secure);
+        equal("example.org", MailLink.parse("HTTPS://EXAMPLE.ORG/課程", "").host);
+        check(MailLink.parse("https://測試.tw/課程", "").host.startsWith("xn--"));
+        for (String bad :
+                new String[] {
+                    "javascript:bad()",
+                    "file:///tmp/a",
+                    "intent://example.org",
+                    "data:text/html,test",
+                    "//example.org",
+                    "https://user@example.org",
+                    "https://example.org\\@fake.invalid/",
+                    "https://example.org/%0d%0a",
+                    "https://example.org/\u202ex",
+                    "https://a.%00tw/",
+                    "mailto:x@example.org,evil@example.org",
+                    "https://WMAIL1.cc.ntu.edu.tw:443/rc/?_token=abcd",
+                    "https://127.0.0.1/",
+                    "https://example.org:80000",
+                    "http:///example.org",
+                    "https://a.com/" + "x".repeat(2100)
+                }) check(MailLink.parse(bad, "") == null);
+        String text = "詳見 https://example.org/課程。 (https://example.org/test) or www.example.org.";
+        targets.clear();
+        MailLink.find(text, (start, end, link) -> targets.add(link));
+        equal(3, targets.size());
+        equal("https://example.org/test", targets.get(1).url);
+        equal("https://www.example.org", targets.get(2).url);
+        targets.clear();
+        MailLink.find(
+                "選課（https://example.org/course）與【www.example.org】 (https://example.org/a_(b)).",
+                (start, end, link) -> targets.add(link));
+        equal(3, targets.size());
+        equal("https://example.org/course", targets.get(0).url);
+        equal("https://www.example.org", targets.get(1).url);
+        equal("https://example.org/a_(b)", targets.get(2).url);
+        targets.clear();
+        MailLink.find(
+                "Email  office+courses@example.org. Or https://example.org/?x=a@b.org",
+                (start, end, link) -> targets.add(link));
+        equal(2, targets.size());
+        equal("mailto:office+courses@example.org", targets.get(0).url);
+        equal(
+                "https://example.org/slides.pdf",
+                MailFile.shortcut(
+                                "notes.URL",
+                                "[InternetShortcut]\r\n"
+                                    + "URL=https://example.org/slides.pdf\r\n"
+                                    + "IconFile=bad.exe")
+                        .url);
+        check(MailFile.shortcut("notes.url", "[InternetShortcut]\nURL=file:///bad") == null);
+        equal(
+                "https://example.org",
+                MailFile.shortcut(
+                                "notes.webloc",
+                                "<plist><dict><key>URL</key><string>https://example.org</string></dict></plist>")
+                        .url);
+        String base =
+                "Content-Disposition: attachment; filename=slides.PDF\r\n"
+                        + "Content-Type: application/force-download\r\n\r\n";
+        equal("application/pdf", MailClient.body(part(base + " \n%PDF-1.7")).files.get(0).type);
+        equal("image/jpeg", MailFile.type("slides.txt", "text/plain", new byte[] {-1, -40, -1, 2}));
+        equal(
+                "text/csv",
+                MailFile.type("grades.CSV", "application/vnd.ms-excel", new byte[] {65, 66}));
+        equal(
+                "text/html",
+                MailFile.type("mail.htm", "application/octet-stream", new byte[] {65, 66}));
+        equal(
+                "application/octet-stream",
+                MailFile.type("notes.txt", "application/octet-stream", new byte[] {3, 0, 7}));
+        byte[] encoded = "圖書館借閱".getBytes(StandardCharsets.UTF_16);
+        equal(
+                "圖書館借閱",
+                new MailClient.Attachment(
+                                "通知.txt",
+                                "application/octet-stream",
+                                encoded,
+                                StandardCharsets.UTF_8)
+                        .text());
+        String event =
+                MailFile.card(
+                        "BEGIN:VCALENDAR\r\n"
+                            + "BEGIN:VEVENT\r\n"
+                            + "SUMMARY:Course work\r\n"
+                            + " shop\r\n"
+                            + "DTSTART;TZID=Asia/Taipei:20270101T100000\r\n"
+                            + "DTEND:20270101T033000Z\r\n"
+                            + "LOCATION:Lab\\, 2\r\n"
+                            + "URL:https://example.org/lab\r\n"
+                            + "BEGIN:VALARM\r\n"
+                            + "DESCRIPTION:Alarm hidden\r\n"
+                            + "END:VALARM\r\n"
+                            + "END:VEVENT\r\n"
+                            + "END:VCALENDAR",
+                        false,
+                        false);
+        check(
+                event.contains("Course workshop")
+                        && event.contains("2027-01-01 10:00 Asia/Taipei")
+                        && event.contains("2027-01-01 03:30 UTC")
+                        && event.contains("Lab, 2")
+                        && event.contains("https://example.org/lab")
+                        && !event.contains("Alarm"));
+        String person =
+                MailFile.card(
+                        "BEGIN:VCARD\n"
+                            + "FN:圖書館\n"
+                            + "item1.EMAIL:desk@example.org\n"
+                            + "PHOTO;ENCODING=b:xyz\n"
+                            + "URL:https://example.org/library\n"
+                            + "END:VCARD",
+                        true,
+                        true);
+        check(
+                person.contains("信箱  desk@example.org")
+                        && person.contains("圖書館")
+                        && person.contains("https://example.org/library")
+                        && !person.contains("xyz"));
+        byte[] pdf = "%PDF-1.4".getBytes(StandardCharsets.US_ASCII);
+        equal(
+                "application/pdf",
+                MailFile.download(
+                                "lecture",
+                                null,
+                                null,
+                                -1,
+                                new ByteArrayInputStream(pdf),
+                                () -> false)
+                        .type);
+        equal(
+                "text/html",
+                MailFile.download(
+                                "notice.htm",
+                                "text/html; charset=UTF-8",
+                                "attachment; filename=notice.htm",
+                                3,
+                                new ByteArrayInputStream(new byte[] {65, 66, 67}),
+                                () -> false)
+                        .type);
+        byte[] big5 = "課程".getBytes("Big5");
+        equal(
+                "課程",
+                MailFile.download(
+                                "notice.txt",
+                                "text/plain; charset=Big5",
+                                null,
+                                big5.length,
+                                new ByteArrayInputStream(big5),
+                                () -> false)
+                        .text());
+        check(
+                MailFile.download(
+                                "file.pdf",
+                                "text/html",
+                                null,
+                                -1,
+                                new ByteArrayInputStream(pdf),
+                                () -> false)
+                        == null);
+        check(
+                MailFile.download(
+                                "file.htm",
+                                "text/html",
+                                "inline",
+                                -1,
+                                new ByteArrayInputStream(pdf),
+                                () -> false)
+                        == null);
+        check(
+                MailFile.download(
+                                "file.apk",
+                                "application/octet-stream",
+                                null,
+                                -1,
+                                new ByteArrayInputStream(pdf),
+                                () -> false)
+                        == null);
+        check(
+                MailFile.download(
+                                "file.pdf",
+                                null,
+                                null,
+                                pdf.length + 1,
+                                new ByteArrayInputStream(pdf),
+                                () -> false)
+                        == null);
+        check(
+                MailFile.download(
+                                "file.pdf",
+                                null,
+                                null,
+                                -1,
+                                new ByteArrayInputStream(pdf),
+                                () -> true)
+                        == null);
+        check(
+                MailFile.download(
+                                "file.pdf",
+                                null,
+                                null,
+                                -1,
+                                new ByteArrayInputStream(new byte[MailClient.MAX_MESSAGE + 1]),
+                                () -> false)
+                        == null);
+        System.out.println(
+                "PASS  Webmail file response types, encodings, sign-in fallback, cancellation and"
+                    + " size limits");
+        System.out.println(
+                "PASS  attachment signatures, Unicode names, link captions, URL validation and"
+                    + " shortcuts");
+    }
+
     /** Replaces only the Android-specific key provider and private file location. */
     private static final class TestFolders extends MailFolders {
         final SecretKey aes;
@@ -116,6 +442,8 @@ final class MailClientTest {
             throws Exception {
         student.saveDraft("", "Storage fixture", "private device draft", "<message@example.org>");
         Letter draft = student.recent(Box.DRAFTS, 0).letters.get(0);
+        equal("private device draft", draft.preview);
+        equal("", student.recent(Box.DRAFTS, 0, false).letters.get(0).preview);
         equal("private device draft", student.read(draft).plain);
         equal("<message@example.org>", student.read(draft).parent);
         equal(Box.DRAFTS, draft.original);
@@ -163,6 +491,7 @@ final class MailClientTest {
         student.move(newest, Box.JUNK);
         Letter junk = student.recent(Box.JUNK, 0).letters.get(0);
         equal(Box.INBOX, junk.original);
+        equal("", junk.preview); // Moving a POP reference must never store the excerpt.
         // Shift the POP number. A matching UID and headers must identify the original.
         equal("第一行\r\n.Thank you!", student.read(junk.in(1, Box.JUNK)).plain);
         MailClient.Batch filtered = student.recent(Box.INBOX, 0);
@@ -329,7 +658,9 @@ final class MailClientTest {
 
     public static void main(String[] args) throws Exception {
         validation();
+        previews();
         attachments();
+        linksAndFiles();
         if (args.length == 0) return;
         // This suite must never address NTU. Both ports are random and bind only to loopback.
         check(MailClient.STUDENTS.equals("localhost") && MailClient.SEND.equals("localhost"));
@@ -354,7 +685,13 @@ final class MailClientTest {
             equal("Lab Team", newest.from);
             equal("team@example.org", newest.address);
             equal("office@example.org", newest.reply);
+            equal("第一行 .Thank you!", newest.preview);
+            equal("第一行 .Thank you!", batch.letters.get(2).preview);
+            MailClient.Batch headers = student.recent(Box.INBOX, 0, false);
+            equal("", headers.letters.get(0).preview);
+            equal(newest.key, headers.letters.get(0).key);
             MailClient.Batch older = student.recent(batch.letters.get(14).number);
+            equal("", older.letters.get(0).preview);
             equal(2, older.letters.size());
             equal(2, older.letters.get(0).number);
             equal(1, older.letters.get(1).number);
@@ -410,6 +747,7 @@ final class MailClientTest {
             equal(1, copies.total);
             Letter sent = copies.letters.get(0);
             equal("office@example.org", sent.to);
+            equal("Thanks! .hello 謝謝", sent.preview);
             equal("Thanks!\r\n.hello\r\n謝謝", student.read(sent).plain);
             student.move(sent, Box.TRASH);
             student.move(student.recent(Box.TRASH, 0).letters.get(0), Box.SENT);

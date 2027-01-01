@@ -2,9 +2,7 @@ package app.ntucool.companion;
 
 import static app.ntucool.companion.Design.*;
 
-import android.graphics.Bitmap;
 import android.graphics.Color;
-import android.graphics.pdf.PdfRenderer;
 import android.media.MediaPlayer;
 import android.os.ParcelFileDescriptor;
 import android.view.Gravity;
@@ -13,12 +11,9 @@ import android.view.SurfaceView;
 import android.view.View;
 import android.webkit.CookieManager;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.MediaController;
 import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.json.JSONObject;
@@ -49,7 +44,6 @@ final class CourseMedia {
     private volatile boolean stopped;
     private volatile CourseTransfer transfer;
     private ParcelFileDescriptor descriptor;
-    private PdfRenderer document;
     private boolean video;
     private Player player;
 
@@ -129,11 +123,7 @@ final class CourseMedia {
                                         }
                                     });
                         } else {
-                            document = new PdfRenderer(descriptor);
-                            descriptor = null; // PdfRenderer now owns this descriptor.
-                            int pages = document.getPageCount();
-                            if (pages < 1 || pages > 4000) throw new CourseTransfer.Unsupported();
-                            draw(0);
+                            post(this::showPdf);
                         }
                     } catch (Exception | LinkageError | OutOfMemoryError failure) {
                         post(() -> problem(failure));
@@ -246,107 +236,17 @@ final class CourseMedia {
                         a::closeMedia));
     }
 
-    // All PdfRenderer operations, including disposal, run serially.
-    private void draw(int index) {
-        if (stopped) return;
-        try (PdfRenderer.Page page = document.openPage(index)) {
-            int w = page.getWidth(), h = page.getHeight(), pages = document.getPageCount();
-            if (w < 1 || h < 1 || w > 20000 || h > 20000) throw new CourseTransfer.Unsupported();
-            float scale = Math.min(3f, 1920f / Math.max(w, h));
-            Bitmap image =
-                    Bitmap.createBitmap(
-                            Math.max(1, Math.round(w * scale)),
-                            Math.max(1, Math.round(h * scale)),
-                            Bitmap.Config.ARGB_8888);
-            image.eraseColor(WHITE);
-            page.render(image, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-            if (!stopped) post(() -> display(image, index, pages));
-        } catch (Exception | LinkageError | OutOfMemoryError failure) {
-            post(() -> problem(failure));
-        }
-    }
-
-    private void show(int page) {
-        if (stopped) return;
-        pending(a.t("Opening page…", "正在開啟頁面…"));
-        io.execute(() -> draw(page));
-    }
-
-    private void display(Bitmap image, int index, int pages) {
+    private void showPdf() {
         viewport.removeAllViews();
-        LinearLayout layout = a.place(viewport, a.column(), MATCH, MATCH, Gravity.CENTER, 0, 0);
-        LinearLayout controls = a.add(layout, a.pad(a.row(), 5, 2));
-        controls.setBackgroundColor(WHITE);
-        View previous =
-                a.add(
-                        controls,
-                        a.tool(
-                                "ArrowLeft",
-                                a.t("Previous page", "上一頁"),
-                                BLUE,
-                                20,
-                                46,
-                                () -> show(index - 1)),
-                        46,
-                        46);
-        previous.setEnabled(index > 0);
-        if (!previous.isEnabled()) previous.setAlpha(.32f);
-        a.fit(controls, a.text((index + 1) + " / " + pages, 14, 670, INK));
-        View next =
-                a.add(
-                        controls,
-                        a.tool(
-                                "ArrowRight",
-                                a.t("Next page", "下一頁"),
-                                BLUE,
-                                20,
-                                46,
-                                () -> show(index + 1)),
-                        46,
-                        46);
-        next.setEnabled(index + 1 < pages);
-        if (!next.isEnabled()) next.setAlpha(.32f);
-        TextView zoom = a.fill(controls, a.linkButton(a.t("Enlarge", "放大"), () -> {}));
-        zoom.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-        a.rule(layout);
-        ScrollView vertical = a.add(layout, new ScrollView(a), MATCH, 0, 1);
-        HorizontalScrollView horizontal = new HorizontalScrollView(a);
-        vertical.addView(horizontal, new FrameLayout.LayoutParams(MATCH, WRAP));
-        FrameLayout page = new FrameLayout(a);
-        horizontal.addView(page, new FrameLayout.LayoutParams(WRAP, WRAP));
-        ImageView picture =
-                a.place(page, new ImageView(a), 1, 1, Gravity.TOP | Gravity.START, 0, 0);
-        picture.setImageBitmap(image);
-        picture.setContentDescription(item.name + " · " + (index + 1));
-        Runnable size =
-                () -> {
-                    int base = horizontal.getWidth();
-                    if (base <= 0) return;
-                    int width = base * (zoom.isSelected() ? 2 : 1);
-                    int height =
-                            (int)
-                                    Math.max(
-                                            1L,
-                                            Math.min(
-                                                    8L * base,
-                                                    (long) image.getHeight()
-                                                            * width
-                                                            / image.getWidth()));
-                    picture.setLayoutParams(new FrameLayout.LayoutParams(width, height));
-                    if (!zoom.isSelected()) horizontal.scrollTo(0, 0);
-                };
-        horizontal.addOnLayoutChangeListener(
-                (v, l, t, r, b, ol, ot, or, ob) -> {
-                    if (r - l != or - ol) size.run();
-                });
-        zoom.setOnClickListener(
-                v -> {
-                    zoom.setSelected(!zoom.isSelected());
-                    zoom.setText(
-                            zoom.isSelected() ? a.t("Fit to width", "符合寬度") : a.t("Enlarge", "放大"));
-                    zoom.setContentDescription(zoom.getText());
-                    size.run();
-                });
+        // Keep ownership until close(), even if the viewer never reaches the window.
+        // PdfRenderer takes ownership of its own seekable descriptor on attachment.
+        viewport.addView(
+                new PdfPreview(
+                        a,
+                        item.name,
+                        4000,
+                        descriptor::dup,
+                        () -> problem(new CourseTransfer.Unsupported())));
     }
 
     void close() {
@@ -358,7 +258,6 @@ final class CourseMedia {
         a.shell.removeView(panel);
         io.execute(
                 () -> {
-                    if (document != null) document.close();
                     if (descriptor != null)
                         try {
                             descriptor.close();

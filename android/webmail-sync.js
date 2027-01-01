@@ -126,7 +126,70 @@ request => {
       .slice(0, 45000)
       .replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, '')
       .trim()
-    return { status: 'message', owner, folder: request.folder, uid: request.uid, body }
+    // Capture visible captions and absolute destinations without resolving relative
+    // addresses against an authenticated page or contacting any link target.
+    const links = []
+    const destinations = new Set()
+    let remaining = 12000
+    const visible = (el) =>
+      el.getClientRects().length && getComputedStyle(el).visibility === 'visible' &&
+      !el.closest('[hidden],[aria-hidden=true],[aria-disabled=true]')
+    for (const anchor of pane.querySelectorAll('a[href]')) {
+      if (links.length >= 24 || !remaining) break
+      const href = anchor.getAttribute('href').trim()
+      if (!visible(anchor) || href.length > Math.min(remaining, 2048) ||
+          !/^(?:https?:\/\/|mailto:)/i.test(href) || /[\p{Cc}\p{Cf}\s\\]/u.test(href)) continue
+      try {
+        const link = new URL(href)
+        if (link.username || link.password || link.hostname === context.hostname ||
+            destinations.has(link.href) || link.href.length > Math.min(remaining, 2048)) continue
+        destinations.add(link.href)
+        remaining -= link.href.length
+        links.push({ url: link.href, label: norm(anchor.innerText, 100) })
+      } catch {}
+    }
+    // Only official attachment controls outside the sender's content can identify a
+    // MIME part. Keep authenticated download URLs in the campus process and return
+    // one only on an explicit request for this exact folder, message and part.
+    const files = []
+    let download = ''
+    const selector = student
+      ? '#attachment-list a[href],#attachmentlist a[href],#message-attachments a[href]'
+      : '#attachmentList a[href],#attachments a[href],#messageAttachments a[href]'
+    for (const anchor of document.querySelectorAll(selector)) {
+      if (files.length >= 24) break
+      if (!visible(anchor) ||
+          anchor.closest('#messagebody,#messageBody,#message-body,.messageBody,.message-part')) continue
+      let url
+      try { url = new URL(anchor.href) } catch { continue }
+      if (url.origin !== origin || url.username || url.password || url.hash || url.href.length > 2400 ||
+          mailbox(url) !== request.folder || message(url) !== request.uid) continue
+      const q = url.searchParams
+      const keys = [...q.keys()]
+      if (new Set(keys).size !== keys.length) continue
+      const part = q.get(student ? '_part' : 'id')
+      if (!part || part.length > 48 || !/^[1-9][0-9]{0,6}(?:\.[1-9][0-9]{0,6}){0,7}$/.test(part)) continue
+      if (student) {
+        if (!/^\/rc\/(?:index\.php)?$/.test(url.pathname) || q.get('_task') !== 'mail' ||
+            q.get('_action') !== 'get' || keys.some(k => !['_task','_mbox','_uid','_part','_action','_download','_token'].includes(k)) ||
+            (q.has('_download') && q.get('_download') !== '1') ||
+            (q.has('_token') && !/^[a-zA-Z0-9._~-]{1,256}$/.test(q.get('_token')))) continue
+      } else {
+        if (url.pathname !== '/imp/view.php' || q.get('actionID') !== 'download_attach' ||
+            q.has('mailbox') === q.has('mbox') ||
+            keys.some(k => !['actionID','mailbox','mbox','index','id'].includes(k))) continue
+      }
+      // Roundcube's filename link also contains a separate size span. Including
+      // "(31 KB)" in the name breaks extension-based previews and saved filenames.
+      const filename = anchor.querySelector('.attachment-name')?.innerText
+      const full = filename && /…|\.\.\./.test(filename) && anchor.title
+      const name = norm(anchor.getAttribute('download') || full || filename || anchor.innerText || anchor.title, 140)
+        .replace(/[\uD800-\uDBFF]$/, '')
+      if (!name || files.some(file => file.part === part)) continue
+      files.push({ part, name })
+      if (part === request.part) download = url.href
+    }
+    return { status: 'message', owner, folder: request.folder, uid: request.uid, body, links, files, download }
   }
 
   const names = {
@@ -197,6 +260,9 @@ request => {
     return wait
   const rows = []
   const seen = new Set()
+  // Only use excerpts already present in the list. Following an unread link can
+  // change server state, so it remains exclusive to an explicit open request.
+  const excerpts = '.snippet,.preview,.message-preview,.message-snippet,.msgPreview,.msgSnippet'
   let found = 0
   for (const row of listing.querySelectorAll('tr')) {
     const subject =
@@ -206,6 +272,7 @@ request => {
     let id = ''
     const anchors = subject.matches('a[href]') ? [subject] : subject.querySelectorAll('a[href]')
     for (const anchor of anchors) {
+      if (anchor.closest(excerpts)) continue
       const link = target(anchor, true)
       if (!link || mailbox(link) !== current) continue
       id = message(link)
@@ -217,9 +284,19 @@ request => {
     if (rows.length >= 48) break
     const from = row.querySelector('.fromto,.from,.to,.sender,.msgFrom,.msgTo')
     const date = row.querySelector('.date,.msgDate')
+    const excerpt = row.querySelector(excerpts)
+    const preview = excerpt?.getClientRects().length
+      ? norm(excerpt.innerText, 160).replace(/[\uD800-\uDBFF]$/, '')
+      : ''
+    let title = subject
+    if (subject.querySelector(excerpts)) {
+      title = subject.cloneNode(true)
+      title.querySelectorAll(excerpts).forEach((node) => node.remove())
+    }
     rows.push({
       id,
-      subject: plain(subject, 200),
+      subject: plain(title, 200),
+      preview,
       from: plain(from, 125),
       date: plain(date, 44),
       unread: row.classList.contains('unread'),

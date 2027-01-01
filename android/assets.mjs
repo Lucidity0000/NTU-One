@@ -16,7 +16,7 @@ function raster(name, svg, width) {
 }
 for (const name of `House BookOpen ListChecks CalendarDays Ellipsis Search Bell ChevronRight
   ChevronLeft ArrowLeft ArrowRight Star Clock Plus X Check Calendar CheckCheck Download Upload
-  MapPin Pencil Settings Megaphone GraduationCap ExternalLink User Languages CircleHelp
+  MapPin Pencil Settings Megaphone GraduationCap ExternalLink Link2 User Languages CircleHelp
   BookMarked Bookmark RotateCcw Trash2 CheckCircle2 FolderOpen CalendarPlus NotepadText
   ClipboardList AlignLeft Circle ChevronDown Save FileText ArrowUpRight
   Mail MailOpen MailCheck Inbox Send Reply Paperclip ShieldCheck LockKeyhole Globe RefreshCw

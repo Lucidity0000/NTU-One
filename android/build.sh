@@ -14,6 +14,8 @@ fi
 mkdir -p android/build release
 bash android/mail-deps.sh
 bash android/records-deps.sh
+bash android/pdf-deps.sh
+pdf="$PWD/android/build/pdf/pdfbox.jar"
 records="$PWD/android/build/records/jsoup-1.18.3.jar"
 deps="${NTU_MAIL_LIBS:-$PWD/android/build/mail}"
 mail="$deps/android-mail.jar"
@@ -31,7 +33,10 @@ APP_TITLE="NTU One" NOTICES_DIR="$work/assets/planner" node scripts/notices.mjs
   unzip -p "$mail" META-INF/NOTICE.md META-INF/LICENSE.md
   printf '\n\njsoup 1.18.3 (MIT)\nhttps://jsoup.org/\n'
   unzip -p "$records" META-INF/LICENSE
+  printf '\n\n'
+  cat android/pdf-notices.txt
 } >> "$work/assets/planner/notices.txt"
+unzip -q android/build/pdf/pdfbox-android-2.0.27.0.aar 'assets/*' -d "$work"
 node --experimental-strip-types android/assets.mjs "$work/assets"
 cp android/cool-grades.js android/grade-example.mp4 android/cool-login.js android/myntu-login.js android/academic.js android/webmail-folder.js android/webmail-login.js android/webmail-sync.js "$work/assets/"
 "$tools/aapt2" compile --dir android/res -o "$work/resources.zip"
@@ -44,10 +49,10 @@ else
   compiler=(java -m jdk.compiler/com.sun.tools.javac.Main)
 fi
 mapfile -d '' -t sources < <(find android/src "$work/generated" -name '*.java' -print0)
-"${compiler[@]}" -source 8 -target 8 -encoding UTF-8 -Xlint:-options -classpath "$platform:$mail:$activation:$records" \
+"${compiler[@]}" -source 8 -target 8 -encoding UTF-8 -Xlint:-options -classpath "$platform:$mail:$activation:$records:$pdf" \
     -g:none -d "$work/classes" "${sources[@]}"
 mapfile -d '' -t classes < <(find "$work/classes" -name '*.class' -print0)
-"$tools/d8" --release --min-api 26 --lib "$platform" --output "$work/dex" "$mail" "$activation" "$records" "${classes[@]}"
+"$tools/d8" --release --min-api 26 --lib "$platform" --output "$work/dex" "$mail" "$activation" "$records" "$pdf" "${classes[@]}"
 (cd "$work/dex" && zip -q -0 "$work/base.apk" classes*.dex)
 # D8 converts classes. The Android class loader also needs these MIME/transport resources.
 unzip -q "$mail" META-INF/mailcap META-INF/javamail.default.providers META-INF/javamail.default.address.map \

@@ -27,6 +27,10 @@ for name in ["CampusActivity", "PlannerActivity", "AcademicActivity", "CourseAct
     entry = next(item for item in activities if name in item)
     assert re.search(r"android:exported\(.*?\)=\(type 0x12\)0x0\b", entry), entry
 assert ":campus" in manifest
+service = manifest.split("E: service (")[1].split("E: receiver (")[0]
+assert ".PdfSearchService" in service and ":pdfsearch" in service
+assert re.search(r"android:isolatedProcess\(.*?\)=\(type 0x12\)0xffffffff", service)
+assert re.search(r"android:exported\(.*?\)=\(type 0x12\)0x0\b", service)
 widget = manifest.split("E: receiver (")[1].split("E: provider (")[0]
 assert ".NextWidget" in widget and "android.appwidget.provider" in widget
 assert re.search(r"android:exported\(.*?\)=\(type 0x12\)0x0\b", widget)
@@ -57,21 +61,37 @@ with ZipFile(apk) as archive:
     for token in (b"portalSlot",b"sharedMailProvider",b"https://web2.cc.ntu.edu.tw",b"myntu-login.js",b"academic.js",b"https://course.ntu.edu.tw/",b"portalServices", b"AcademicActivity", b"webmail-folder.js", b"webmail-login.js", b"org/jsoup/Jsoup"):
         assert token in dex, token
     for component in (b"AcademicActivity", b"AcademicHtml", b"AcademicHttp", b"NativeOffice",
-                      b"MailAttachments", b"MailFolders", b"MailStorage", b"WebmailFolder",
-                      b"WebmailSync", b"WebmailSnapshot", b"WebmailInbox", b"GradePlan",
-                      b"GradeControls", b"CourseActivity", b"CourseTransfer", b"CourseMedia",
+                      b"MailAttachments", b"MailLinks", b"MailFile", b"MailFolders", b"MailStorage", b"WebmailFolder",
+                      b"PdfSearchService", b"PdfSearch", b"PdfLinks", b"LegacyPdfText",
+                      b"WebmailSync", b"WebmailSnapshot", b"WebmailInbox", b"WebmailMessage", b"GradePlan",
+                      b"GradeControls", b"CourseActivity", b"CourseTransfer", b"CourseMedia", b"PdfPreview",
                       b"AcademicLogin", b"GradeRefresh", b"CoolRenderedGrades", b"CourseApi", b"CoolGradePage", b"NavLayout", b"Navigation"):
         assert b"Lapp/ntucool/companion/" + component + b";" in dex, component
     assert b"jsoup 1.18.3 (MIT)" in archive.read("assets/planner/notices.txt")
+    assert b"PdfBox-Android 2.0.27.0" in archive.read("assets/planner/notices.txt")
+    assert "assets/com/tom_roush/fontbox/resources/cmap/Adobe-CNS1-UCS2" in files
     if "android.permission.INTERNET" in info("permissions"):
-        for fragment in (b"SyntheticData", b"native13qa", b"FixtureRunner", b"MailVaultTest", b"localdevice150", b"localdevice190", b"FixtureReader", b"AcademicHtmlTest", b"NativeOfficeTest", b"Offline NTU QA", b"Mina Lin"):
+        for fragment in (b"SyntheticData", b"native13qa", b"FixtureRunner", b"MailVaultTest", b"PdfPreviewTest", b"MailPreviewTest",
+                         b"localdevice150", b"localdevice190", b"FixtureReader", b"AcademicHtmlTest", b"NativeOfficeTest", b"Offline NTU QA", b"Mina Lin"):
             assert fragment not in dex, fragment
     for fragment in (b"Total points earned", b"Good morning", b"Good afternoon", b"Good evening"):
         assert fragment not in dex, fragment
     for fragment in (b"score_statistics", b"myNTU", b"https://my.ntu.edu.tw/"):
         assert fragment in dex, fragment
     assert dex.startswith(b"dex\n")
-    for text in (b"android.intent.action.VIEW", b"android.intent.action.SENDTO",
+    # Opening a reviewed HTTPS destination in the system chooser is the only allowed
+    # outbound VIEW. Keep campus login, account sessions and file contents in the app.
+    method = b""
+    outbound = []
+    with subprocess.Popen([Path(aapt).with_name("dexdump"), "-d", apk], stdout=subprocess.PIPE) as dump:
+        for line in dump.stdout:
+            if b"|[" in line:
+                method = line.split(b"] ", 1)[-1].split(b":", 1)[0]
+            if b'"android.intent.action.VIEW"' in line:
+                outbound.append(method)
+        assert dump.wait() == 0
+    assert outbound == [b"app.ntucool.companion.MailLinks.open"], outbound
+    for text in (b"android.intent.action.SENDTO",
                  b"addJavascriptInterface", b"setWebContentsDebuggingEnabled",
                  b"setHostnameVerifier", b"localportal", b"cloudproxy"):
         assert text not in dex, text

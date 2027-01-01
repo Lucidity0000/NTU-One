@@ -1,6 +1,5 @@
 package app.ntucool.companion;
 
-import static app.ntucool.companion.Campus.*;
 import static app.ntucool.companion.Design.*;
 
 import android.app.Activity;
@@ -8,11 +7,8 @@ import android.app.Dialog;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
-import android.view.Gravity;
-import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
@@ -24,6 +20,8 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -35,15 +33,21 @@ import java.util.concurrent.Executors;
 final class MailAttachments {
     private static final int SAVE = 879;
     private static final int MAX_TEXT = 32000;
-    private final StudentActivity a;
+    private final Design a;
+    private final MailLinks links;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile int generation, rendering;
     private Dialog dialog;
     private MailClient.Attachment pending;
     private boolean picking, writing;
 
-    MailAttachments(StudentActivity activity) {
+    MailAttachments(Design activity) {
+        this(activity, new MailLinks(activity, null));
+    }
+
+    MailAttachments(Design activity, MailLinks links) {
         a = activity;
+        this.links = links;
     }
 
     private String t(String en, String zh) {
@@ -70,15 +74,38 @@ final class MailAttachments {
         String type = file.type.toLowerCase(Locale.ROOT);
         String format = NativeOffice.format(file.name, type);
         if (!format.isEmpty()) return format + "  ·  " + size;
-        return (type.equals("application/pdf")
-                        ? "PDF"
-                        : type.startsWith("image/")
+        String label;
+        switch (type) {
+            case "application/pdf":
+                label = "PDF";
+                break;
+            case "text/csv":
+                label = "CSV";
+                break;
+            case "text/tab-separated-values":
+                label = "TSV";
+                break;
+            case "text/calendar":
+                label = t("Calendar", "行事曆");
+                break;
+            case "text/vcard":
+                label = t("Contact", "聯絡人");
+                break;
+            case "text/html":
+                label = "HTML";
+                break;
+            case "text/uri-list":
+                label = t("Link", "連結");
+                break;
+            default:
+                label =
+                        type.startsWith("image/")
                                 ? t("Image", "圖片")
-                                : type.equals("text/plain")
+                                : type.startsWith("text/")
                                         ? t("Plain text", "純文字")
-                                        : t("File", "檔案"))
-                + "  ·  "
-                + size;
+                                        : t("File", "檔案");
+        }
+        return label + "  ·  " + size;
     }
 
     void add(LinearLayout entries, MailClient.Attachment file, Runnable web) {
@@ -90,9 +117,17 @@ final class MailAttachments {
                 available(file) ? () -> show(file) : web);
     }
 
-    private void show(MailClient.Attachment file) {
-        if (worker.isShutdown()) return;
-        LinearLayout panel = a.sheet(t("Attachment", "附件"));
+    void show(MailClient.Attachment file) {
+        show(file, null);
+    }
+
+    void show(MailClient.Attachment file, Runnable dismissed) {
+        if (worker.isShutdown() || !available(file)) return;
+        boolean pdf = "application/pdf".equalsIgnoreCase(file.type);
+        String copy = t("Save a copy", "儲存副本");
+        TextView save = pdf ? a.linkButton(copy, () -> {}) : a.button(copy, false, () -> {});
+        LinearLayout panel =
+                a.previewSheet(pdf ? name(file) : t("Attachment", "附件"), pdf ? save : null);
         Dialog owner = dialog = a.dialog;
         owner.setOnDismissListener(
                 ignored -> {
@@ -100,34 +135,61 @@ final class MailAttachments {
                     if (dialog == owner) {
                         rendering++;
                         dialog = null;
+                        if (dismissed != null) dismissed.run();
                     }
                 });
+        save.setFilterTouchesWhenObscured(true);
+        save.setOnClickListener(
+                v -> {
+                    if (dialog == owner && owner.isShowing()) save(file);
+                });
+        if (pdf) {
+            a.add(
+                    panel,
+                    new PdfPreview(
+                            a,
+                            name(file),
+                            2000,
+                            () -> pdf(file.data),
+                            () -> {
+                                panel.removeAllViews();
+                                a.pad(panel, 19, 17);
+                                unavailable(panel);
+                            },
+                            links),
+                    MATCH,
+                    MATCH);
+            return;
+        }
         a.add(panel, a.truncate(a.text(name(file), 16, 680, INK), 3));
         a.space(panel, 5);
         a.add(panel, a.note(detail(file)));
         a.space(panel, 12);
-        TextView save =
-                a.add(
-                        panel,
-                        a.button(
-                                t("Save a copy", "儲存副本"),
-                                false,
-                                () -> {
-                                    if (dialog == owner) save(file);
-                                }));
-        save.setFilterTouchesWhenObscured(true);
+        a.add(panel, save);
         a.space(panel, 12);
-        render(a.add(panel, a.column()), file, 0, owner);
+        render(a.add(panel, a.column()), file, owner);
+    }
+
+    private void unavailable(LinearLayout area) {
+        a.add(
+                area,
+                a.note(
+                        t(
+                                "Preview unavailable. Only save attachments from senders you"
+                                        + " trust.",
+                                "無法預覽。請只儲存來自可信寄件者的附件。")));
     }
 
     private static final class Preview {
         Bitmap image;
-        String plain;
-        int pages;
+        CharSequence plain;
+        final List<MailLink> targets = new ArrayList<>();
+        boolean clipped;
     }
 
-    private void render(LinearLayout area, MailClient.Attachment file, int page, Dialog owner) {
+    private void render(LinearLayout area, MailClient.Attachment file, Dialog owner) {
         int request = ++rendering;
+        boolean zh = a.zh;
         area.removeAllViews();
         LinearLayout line = a.add(area, a.row());
         a.add(line, new ProgressBar(a), 22, 22);
@@ -139,16 +201,41 @@ final class MailAttachments {
                     Preview result = new Preview();
                     try {
                         String type = file.type.toLowerCase(Locale.ROOT);
-                        if (type.equals("application/pdf")) pdf(file.data, page, result);
-                        else if (type.equals("image/jpeg")
-                                || type.equals("image/png")
-                                || type.equals("image/webp")
-                                || type.equals("image/gif")) result.image = image(file.data);
-                        else if (type.equals("text/plain") || type.equals("text/csv")) {
+                        if (type.matches("image/(jpeg|png|webp|gif|bmp|heic|heif|avif)"))
+                            result.image = image(file.data);
+                        else if (type.startsWith("text/")) {
                             String text = file.text();
-                            if (text != null)
-                                result.plain = text.substring(0, Math.min(text.length(), MAX_TEXT));
-                        } else result.plain = NativeOffice.preview(file.name, type, file.data);
+                            if (type.equals("text/html")) {
+                                result.plain = links.html(text, result.targets);
+                            } else if (type.equals("text/calendar") || type.equals("text/vcard")) {
+                                result.plain = MailFile.card(text, type.equals("text/vcard"), zh);
+                            } else if (type.equals("text/uri-list")
+                                    && (file.name
+                                                    .toLowerCase(Locale.ROOT)
+                                                    .matches(".*\\.(url|webloc)")
+                                            || text.trim()
+                                                    .regionMatches(
+                                                            true,
+                                                            0,
+                                                            "[InternetShortcut]",
+                                                            0,
+                                                            18))) {
+                                MailLink link = MailFile.shortcut(file.name, text);
+                                if (link != null) result.plain = link.url;
+                            } else result.plain = text;
+                            if (result.plain != null && result.plain.length() > MAX_TEXT) {
+                                int end =
+                                        Character.isHighSurrogate(result.plain.charAt(MAX_TEXT - 1))
+                                                ? MAX_TEXT - 1
+                                                : MAX_TEXT;
+                                result.plain = result.plain.subSequence(0, end);
+                                result.clipped = true;
+                            }
+                            if (file.data.length > MailClient.MAX_TEXT) result.clipped = true;
+                        } else
+                            result.plain =
+                                    NativeOffice.preview(
+                                            file.name, type, file.data, result.targets);
                     } catch (Exception | LinkageError | OutOfMemoryError unavailable) {
                         // Malformed, protected and unsupported files fall back to Save.
                     }
@@ -164,80 +251,36 @@ final class MailAttachments {
                                 }
                                 area.removeAllViews();
                                 if (result.image != null) {
-                                    if (result.pages > 1) {
-                                        LinearLayout bar = a.add(area, a.row());
-                                        View back =
-                                                a.fit(
-                                                        bar,
-                                                        a.tool(
-                                                                "ArrowLeft",
-                                                                t("Previous page", "上一頁"),
-                                                                TEAL,
-                                                                20,
-                                                                46,
-                                                                () ->
-                                                                        render(
-                                                                                area, file,
-                                                                                page - 1, owner)));
-                                        back.setEnabled(page > 0);
-                                        back.setAlpha(back.isEnabled() ? 1f : .35f);
-                                        a.fill(
-                                                        bar,
-                                                        a.text(
-                                                                (page + 1) + " / " + result.pages,
-                                                                14,
-                                                                640,
-                                                                INK))
-                                                .setGravity(Gravity.CENTER);
-                                        View next =
-                                                a.fit(
-                                                        bar,
-                                                        a.tool(
-                                                                "ArrowRight",
-                                                                t("Next page", "下一頁"),
-                                                                TEAL,
-                                                                20,
-                                                                46,
-                                                                () ->
-                                                                        render(
-                                                                                area, file,
-                                                                                page + 1, owner)));
-                                        next.setEnabled(page + 1 < result.pages);
-                                        next.setAlpha(next.isEnabled() ? 1f : .35f);
-                                    }
                                     previewImage(area, result.image, name(file));
-                                } else if (result.plain != null && !result.plain.isEmpty()) {
-                                    if (!NativeOffice.format(file.name, file.type).isEmpty()) {
+                                } else if (result.plain != null && result.plain.length() > 0) {
+                                    String office = NativeOffice.format(file.name, file.type);
+                                    if (!office.isEmpty()) {
                                         a.add(
                                                 area,
                                                 a.note(
-                                                        t(
-                                                                "Text only. Images and formatting"
-                                                                    + " are omitted.",
-                                                                "僅預覽文字，不顯示圖片與排版。")));
+                                                        office.equals("XLSX")
+                                                                ? t(
+                                                                        "Saved cell values only."
+                                                                            + " Dates may appear as"
+                                                                            + " numbers.",
+                                                                        "僅顯示已儲存的儲存格值，日期可能顯示為數字。")
+                                                                : t(
+                                                                        "Text only. Images and"
+                                                                            + " formatting are"
+                                                                            + " omitted.",
+                                                                        "僅預覽文字，不顯示圖片與排版。")));
                                         a.space(area, 10);
                                     }
-                                    if (result.plain.length() == MAX_TEXT)
+                                    if (result.clipped)
                                         a.add(
                                                 area,
                                                 a.note(
                                                         t(
-                                                                "Showing the first 32,000"
-                                                                        + " characters.",
-                                                                "僅顯示前 32,000 個字元。")));
-                                    TextView text = a.add(area, a.text(result.plain, 15, 460, INK));
-                                    text.setTextIsSelectable(true);
-                                    text.setSaveEnabled(false);
-                                } else {
-                                    a.add(
-                                            area,
-                                            a.note(
-                                                    t(
-                                                            "Preview unavailable. Only save"
-                                                                + " attachments from senders you"
-                                                                + " trust.",
-                                                            "無法預覽。請只儲存來自可信寄件者的附件。")));
-                                }
+                                                                "Partial preview. Save a copy for"
+                                                                    + " the full file.",
+                                                                "僅預覽部分內容，請儲存副本以查看完整檔案。")));
+                                    links.display(area, result.plain, result.targets);
+                                } else unavailable(area);
                             });
                 });
     }
@@ -298,39 +341,20 @@ final class MailAttachments {
         return BitmapFactory.decodeByteArray(data, 0, data.length, opt);
     }
 
-    private void pdf(byte[] data, int index, Preview result) throws IOException {
-        if (data.length < 5
-                || data[0] != '%'
-                || data[1] != 'P'
-                || data[2] != 'D'
-                || data[3] != 'F'
-                || data[4] != '-') return;
-        // PdfRenderer requires a seekable descriptor. Unlink the empty file before writing
-        // any account data, so even a process death cannot leave a readable copy behind.
+    private ParcelFileDescriptor pdf(byte[] data) throws IOException {
+        if (!MailFile.pdf(data)) throw new IOException();
+        // Unlink the empty file before writing any account data. Only the reader
+        // descriptor lives for the duration of the preview, including across zooms.
         File empty = File.createTempFile("preview-", ".tmp", a.getCacheDir());
-        try (FileOutputStream out = new FileOutputStream(empty);
-                ParcelFileDescriptor fd =
-                        ParcelFileDescriptor.open(empty, ParcelFileDescriptor.MODE_READ_ONLY)) {
-            if (!empty.delete()) return;
+        ParcelFileDescriptor fd = null;
+        try (FileOutputStream out = new FileOutputStream(empty)) {
+            fd = ParcelFileDescriptor.open(empty, ParcelFileDescriptor.MODE_READ_ONLY);
+            if (!empty.delete()) throw new IOException();
             out.write(data);
-            try (PdfRenderer document = new PdfRenderer(fd)) {
-                int pages = document.getPageCount();
-                if (index < 0 || index >= pages || pages > 2000) return;
-                try (PdfRenderer.Page page = document.openPage(index)) {
-                    int w = page.getWidth(), h = page.getHeight();
-                    if (w <= 0 || h <= 0 || w > 20000 || h > 20000) return;
-                    float scale = Math.min(3f, 1800f / Math.max(w, h));
-                    Bitmap raster =
-                            Bitmap.createBitmap(
-                                    Math.max(1, Math.round(w * scale)),
-                                    Math.max(1, Math.round(h * scale)),
-                                    Bitmap.Config.ARGB_8888);
-                    raster.eraseColor(WHITE);
-                    page.render(raster, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-                    result.pages = pages;
-                    result.image = raster;
-                }
-            }
+            return fd;
+        } catch (IOException | RuntimeException | Error failure) {
+            if (fd != null) fd.close();
+            throw failure;
         } finally {
             if (empty.exists()) empty.delete();
         }

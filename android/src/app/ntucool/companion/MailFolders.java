@@ -73,18 +73,23 @@ abstract class MailFolders {
         }
     }
 
-    Batch list(MailClient client, Box box, int before) throws IOException {
+    Batch list(MailClient client, Box box, int before, boolean previews) throws IOException {
         synchronized (LOCK) {
-            List<Letter> matching = new ArrayList<>();
-            for (Entry item : load(client)) if (item.letter.box == box) matching.add(item.letter);
+            List<Entry> matching = new ArrayList<>();
+            for (Entry item : load(client)) if (item.letter.box == box) matching.add(item);
             int count = matching.size();
             if (before > count + 1) throw new RefreshNeeded();
             int start = before <= 0 ? 0 : count - before + 1;
             Batch result = new Batch(count);
             for (int i = start; i < count && result.letters.size() < MailClient.BATCH; i++) {
-                Letter item = matching.get(i);
+                Entry entry = matching.get(i);
+                Letter item = entry.letter;
                 // Preserve the POP number for locating server originals.
-                result.letters.add(item.original == Box.INBOX ? item : item.in(count - i, box));
+                if (item.original != Box.INBOX) {
+                    item = item.in(count - i, box);
+                    if (previews) item.preview = MailClient.snippet(entry.text);
+                }
+                result.letters.add(item);
             }
             int left = count - start - result.letters.size();
             result.nextBefore = left == 0 ? 0 : left + 1;
