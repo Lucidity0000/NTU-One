@@ -31,7 +31,8 @@ final class CampusFiles {
     private final MailAttachments attachments;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private WebView owner;
-    private volatile WebView reading;
+    private WebView reading;
+    private WebmailDownload download;
     private ValueCallback<Uri[]> selected;
     private String file, origin;
     private volatile HttpsURLConnection transfer;
@@ -190,7 +191,7 @@ final class CampusFiles {
                                                 a.toast(
                                                         a.t(
                                                                 "Preview unavailable. Try saving a"
-                                                                    + " copy.",
+                                                                        + " copy.",
                                                                 "無法預覽，請嘗試儲存副本。"));
                                         });
                             }));
@@ -268,12 +269,17 @@ final class CampusFiles {
             return;
         }
         reading = view;
+        WebmailDownload request = download = new WebmailDownload();
         io.execute(
                 () -> {
-                    MailClient.Attachment result = readMail(view, url, name);
+                    MailClient.Attachment result = request.read(page, url, name);
                     a.runOnUiThread(
                             () -> {
-                                if (stopped || a.isDestroyed() || a.isFinishing()) return;
+                                if (stopped
+                                        || a.isDestroyed()
+                                        || a.isFinishing()
+                                        || download != request) return;
+                                download = null;
                                 boolean current =
                                         reading == view
                                                 && a.active(view)
@@ -286,8 +292,7 @@ final class CampusFiles {
                 });
     }
 
-    private void configure(HttpsURLConnection c, String url, boolean requireSession)
-            throws IOException {
+    private void configure(HttpsURLConnection c, String url) throws IOException {
         transfer = c;
         c.setConnectTimeout(15000);
         c.setReadTimeout(25000);
@@ -296,38 +301,6 @@ final class CampusFiles {
         // Only the approved origin receives its own cookies. Never forward them on a redirect.
         String session = CookieManager.getInstance().getCookie(url);
         if (session != null && !session.isEmpty()) c.setRequestProperty("Cookie", session);
-        else if (requireSession) throw new IOException();
-    }
-
-    private MailClient.Attachment readMail(WebView view, String url, String name) {
-        HttpsURLConnection c = null;
-        try {
-            if (stopped || reading != view) return null;
-            long deadline = android.os.SystemClock.elapsedRealtime() + 45000;
-            c = (HttpsURLConnection) new URL(url).openConnection();
-            configure(c, url, true);
-            c.setRequestProperty("Accept-Encoding", "identity");
-            if (stopped || reading != view || c.getResponseCode() != 200) return null;
-            long size = c.getContentLengthLong();
-            if (size > MailClient.MAX_MESSAGE) return null;
-            try (InputStream in = c.getInputStream()) {
-                return MailFile.download(
-                        name,
-                        c.getContentType(),
-                        c.getHeaderField("Content-Disposition"),
-                        size,
-                        in,
-                        () ->
-                                stopped
-                                        || reading != view
-                                        || android.os.SystemClock.elapsedRealtime() > deadline);
-            }
-        } catch (Exception | OutOfMemoryError unavailable) {
-            return null;
-        } finally {
-            if (c != null) c.disconnect();
-            transfer = null;
-        }
     }
 
     private void save(String url, Uri uri) {
@@ -336,7 +309,7 @@ final class CampusFiles {
         try {
             if (stopped) return;
             c = (HttpsURLConnection) new URL(url).openConnection();
-            configure(c, url, false);
+            configure(c, url);
             if (stopped || c.getResponseCode() != 200 || c.getContentLengthLong() > MAX)
                 throw new IOException();
             String type = c.getContentType();
@@ -389,13 +362,14 @@ final class CampusFiles {
         if (owner == view) clearPending();
         if (reading == view) {
             reading = null;
-            HttpsURLConnection c = transfer;
-            if (c != null) c.disconnect();
+            if (download != null) download.cancel();
+            download = null;
         }
     }
 
     void cancel() {
         stopped = true;
+        if (download != null) download.cancel();
         attachments.reset();
         clearPending();
         HttpsURLConnection c = transfer;

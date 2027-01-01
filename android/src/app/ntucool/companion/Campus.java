@@ -20,7 +20,8 @@ final class Campus {
             CLEAR_SESSIONS = 829,
             OPEN_MYNTU = 830,
             OPEN_COURSE = 843,
-            RENEW_COURSE = 844;
+            RENEW_COURSE = 844,
+            SIGN_IN_MAIL = 845;
     private Intent pendingCourse;
 
     void course(Intent request) {
@@ -40,13 +41,22 @@ final class Campus {
         } else if (data.getBooleanExtra("courseExpired", false)
                 && initial != null
                 && !initial.getBooleanExtra("retried", false)) {
-            pendingCourse = initial;
-            Intent sign =
-                    CampusActivity.intent(a, CampusUrls.SSO, a.zh, 0, false)
-                            .putExtra("loginOnly", true);
-            String slot = a.sync.saved.slot();
-            if (!slot.isEmpty()) sign.putExtra("coolSlot", slot);
-            a.startActivityForResult(sign, RENEW_COURSE);
+            a.confirm(
+                    t("Sign in to NTU COOL?", "登入 NTU COOL？"),
+                    t(
+                            "Your session expired. Sign in to reopen this course.",
+                            "登入已過期，請重新登入以開啟這門課程。"),
+                    t("Sign in", "登入"),
+                    false,
+                    () -> {
+                        pendingCourse = initial;
+                        Intent sign =
+                                CampusActivity.intent(a, CampusUrls.SSO, a.zh, 0, false)
+                                        .putExtra("loginOnly", true);
+                        String slot = a.sync.saved.slot();
+                        if (!slot.isEmpty()) sign.putExtra("coolSlot", slot);
+                        a.startActivityForResult(sign, RENEW_COURSE);
+                    });
         } else {
             String link = data.getStringExtra("courseUrl");
             if ("cool.ntu.edu.tw".equals(CampusUrls.host(link))) open(link);
@@ -112,7 +122,7 @@ final class Campus {
 
     void serverFolder(String id) {
         if (!("selected".equals(id)
-                || "sync".equals(id)
+                || "signin".equals(id)
                 || "drafts".equals(id)
                 || "sent".equals(id)
                 || "junk".equals(id)
@@ -161,8 +171,9 @@ final class Campus {
         if (provider() == 0 && a.sync.saved.studentWebmail())
             request.putExtra("studentMailSlot", a.sync.saved.mailSlot(0));
         if (provider() != 2) request.putExtra("serverFolder", id);
-        if ("sync".equals(id) || "selected".equals(id)) a.mailbox.attachSync(request);
-        a.startActivityForResult(request, OPEN_MAIL);
+        boolean auth = "signin".equals(id);
+        if ((auth || "selected".equals(id)) && !a.mailbox.attachWebmail(request)) return;
+        a.startActivityForResult(request, auth ? SIGN_IN_MAIL : OPEN_MAIL);
     }
 
     void academic(MyNtuSites.Site site) {
@@ -547,7 +558,17 @@ final class Campus {
             courseResult(request, code, data);
             return true;
         }
-        if (request == OPEN_MAIL) a.mailbox.finishSync();
+        if (request == SIGN_IN_MAIL) {
+            if (data != null && data.getBooleanExtra("savedFailed", false))
+                a.sync.saved.studentWebmail(false);
+            a.mailbox.webmailResult(
+                    code != Activity.RESULT_OK
+                            ? WebmailSnapshot.UNAVAILABLE
+                            : data == null
+                                    ? WebmailSnapshot.CANCELLED
+                                    : data.getIntExtra("mailStatus", WebmailSnapshot.CANCELLED));
+            return true;
+        }
         if (request == OPEN_COOL && data != null && data.getBooleanExtra("savedFailed", false))
             a.sync.setEnabled(false);
         if (request == CLEAR_SESSIONS) {
@@ -562,6 +583,7 @@ final class Campus {
         if (code != Activity.RESULT_OK) interrupted(request);
         else if (data != null && data.getBooleanExtra("cleared", false)) {
             a.sync.webCleared();
+            a.mailbox.clearServer();
             a.render(true);
         } else if (request == OPEN_MYNTU) {
             if (data != null && data.getBooleanExtra("savedFailed", false)) {

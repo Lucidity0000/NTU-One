@@ -303,11 +303,9 @@ request => {
     })
   }
   const count = Number(env?.messagecount)
-  if (
-    !rows.length &&
-    !(student && count === 0) &&
-    !document.querySelector('#messagelist .empty,#messagelist .nomessages,.emptyMailbox')
-  )
+  const empty = !rows.length &&
+    !!listing.querySelector('.empty,.nomessages,.emptyMailbox')
+  if (!rows.length && !(student && count === 0) && !empty && !document.querySelector('.emptyMailbox'))
     return wait
   if (request.uid) return { status: 'missing', owner }
   return {
@@ -316,6 +314,7 @@ request => {
     current,
     folders,
     rows,
+    empty,
     partial,
     more: found > rows.length || count > rows.length,
   }

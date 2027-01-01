@@ -20,11 +20,11 @@ final class WebmailFolder {
         this.a = a;
         this.box = box;
         this.provider = provider;
-        sync = "sync".equals(box) || "selected".equals(box) ? new WebmailSync(a, provider) : null;
+        sync = "signin".equals(box) || "selected".equals(box) ? new WebmailSync(a, provider) : null;
     }
 
     static WebmailFolder selected(CampusActivity a, String box, int provider) {
-        return "sync".equals(box)
+        return "signin".equals(box)
                         || "selected".equals(box)
                         || "drafts".equals(box)
                         || "sent".equals(box)
@@ -34,12 +34,12 @@ final class WebmailFolder {
                 : null;
     }
 
-    boolean syncing() {
-        return "sync".equals(box);
+    boolean signingIn() {
+        return "signin".equals(box);
     }
 
     boolean cancel() {
-        return syncing() && sync.cancel();
+        return signingIn() && sync.cancel();
     }
 
     static boolean resource(String url) {

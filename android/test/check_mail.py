@@ -46,6 +46,8 @@ received = []
 uncertain = []
 reads = []
 tops = []
+sessions = []
+scenarios = {name: [] for name in ("delta", "uidless", "single", "priority", "large")}
 errors = []
 
 
@@ -75,14 +77,30 @@ class Service(socketserver.StreamRequestHandler):
             self.smtp()
 
     def pop(self):
+        commands = []
+        sessions.append(commands)
+        indices = {i: i for i in messages}
+        account = ""
         self.line("+OK test server ready")
         admitted = False
         while raw := self.read():
             cmd,*args = raw.decode().split(" ")
+            if admitted:
+                commands.append(cmd if cmd != "UIDL" or not args else "UIDL one")
             if cmd == "CAPA":
                 self.line("+OK\r\nUSER\r\nTOP\r\nUIDL\r\n.")
             elif cmd == "USER":
-                assert args in (["fixture"], ["second"])
+                account, = args
+                assert account in ("fixture", "second") or account in scenarios
+                if account in scenarios:
+                    scenarios[account].append(commands)
+                    if account == "large":
+                        # Only the latest page should be requested. Keep each UID unique.
+                        indices = {i: 1 + (i - 1985) % 17 for i in range(1, 2002)}
+                    elif account != "priority":
+                        changed = account == "delta" and len(scenarios[account]) == 2
+                        logical = [14, 15, 16, 17, 10] if changed else [13, 14, 15, 16, 17]
+                        indices = dict(enumerate(logical, 1))
                 self.line("+OK")
             elif cmd == "PASS":
                 admitted = args == ["test-only"]
@@ -93,34 +111,38 @@ class Service(socketserver.StreamRequestHandler):
                 self.line("+OK")
                 return
             elif admitted and cmd in ("STAT","NOOP"):
-                self.line(f"+OK {len(messages)} {sum(sizes.values())}")
+                self.line(f"+OK {len(indices)} {sum(sizes[i] for i in indices.values())}")
             elif admitted and cmd == "UIDL":
-                if args:
+                if account == "large":
+                    assert args, "A large mailbox must not fetch the entire UID list"
+                    self.line(f"+OK {args[0]} large-uid-{args[0]}")
+                elif account == "uidless" or (account == "single" and not args):
+                    self.line("-ERR no UID list")
+                elif args:
                     i = int(args[0])
-                    assert i in messages
-                    self.line(f"+OK {i} fake-uid-{i}")
+                    self.line(f"+OK {i} fake-uid-{indices[i]}")
                 else:
                     self.line("+OK")
-                    for i in messages:
-                        self.line(f"{i} fake-uid-{i}")
+                    for i, logical in indices.items():
+                        self.line(f"{i} fake-uid-{logical}")
                     self.line(".")
             elif admitted and cmd in ("TOP","RETR","LIST"):
                 i = int(args[0])
-                data = messages[i]
+                data = messages[indices[i]]
                 reads.append((cmd,i))
                 if cmd == "LIST":
-                    self.line(f"+OK {i} {sizes[i]}")
+                    self.line(f"+OK {i} {sizes[indices[i]]}")
                 else:
                     if cmd == "TOP":
                         lines = int(args[1])
                         assert lines in (0, 32)
                         tops.append((i, lines))
-                        if i == 2 and lines:
+                        if indices[i] == 2 and lines:
                             self.line("-ERR headers only")
                             continue
                         header, body = data.split(b"\r\n\r\n", 1)
                         data = header + b"\r\n\r\n" + b"".join(body.splitlines(True)[:lines])
-                        if i == 15:
+                        if indices[i] == 15:
                             assert len(data) < 4096
                     self.line(f"+OK {len(data)} octets")
                     self.wfile.write(data.replace(b"\r\n.",b"\r\n..")+b".\r\n")
@@ -220,6 +242,19 @@ with tempfile.TemporaryDirectory() as root:
         assert [i for cmd,i in reads if cmd=="RETR"] == [17,17], reads
         assert ("LIST",16) in reads and ("RETR",16) not in reads
         assert tops[:15] == [(i, 32) for i in range(17, 2, -1)], tops
-        assert tops[15:30] == [(i, 0) for i in range(17, 2, -1)], tops
-        assert tops[30:33] == [(2, 32), (2, 0), (1, 0)], tops
+        assert sessions[0].count("UIDL") == 1 and "UIDL one" not in sessions[0], sessions[0]
+        assert sessions[0].count("TOP") == 15 and "NOOP" not in sessions[0], sessions[0]
+        assert sessions[1].count("UIDL") == 1 and "UIDL one" not in sessions[1], sessions[1]
+        assert "TOP" not in sessions[1] and "RETR" not in sessions[1], sessions[1]
+        assert "TOP" not in sessions[2] and "RETR" not in sessions[2], sessions[2]
+        assert tops[15:18] == [(2, 32), (2, 0), (1, 0)], tops
+        assert tops[18:33] == [(i, 0) for i in range(17, 2, -1)], tops
+        assert tops[33:36] == [(2, 32), (2, 0), (1, 0)], tops
+        for account, counts in (("delta", [5, 1]), ("uidless", [5, 5]),
+                                ("single", [5, 0]), ("priority", [3]), ("large", [15, 0])):
+            assert [s.count("TOP") for s in scenarios[account]] == counts, scenarios
+        assert [s.count("UIDL one") for s in scenarios["single"]] == [5, 5], scenarios
+        assert [s.count("UIDL one") for s in scenarios["large"]] == [15, 15], scenarios
+        print("PASS  new-only refresh after renumbering, UIDL fallbacks, priority opens")
+        print("PASS  first 3 rows published early, 15 messages with 1 UIDL and 15 TOP, unchanged refresh with 1 UIDL and 0 TOP")
         print("PASS  bounded TOP previews, headers-only mode and fallback, RETR only on open, no deletion or automatic resends")

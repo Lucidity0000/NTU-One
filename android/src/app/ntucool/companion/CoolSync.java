@@ -28,8 +28,7 @@ final class CoolSync {
     private static final String AUTO = "autoCool", NEEDS_LOGIN = "coolNeedsLogin";
     private final ForegroundLogin visit = new ForegroundLogin();
     private int sequence;
-    private boolean automatic, usedSavedLogin, renewing;
-    private long started;
+    private boolean automatic, usedSavedLogin;
     private String lastFailure = "";
     private final GradeRefresh grades = new GradeRefresh();
     private String lastGradeCourse = "", gradeStatus = "", readingGrades = "";
@@ -131,7 +130,6 @@ final class CoolSync {
         String cid = selectedCourse();
         if (!cid.isEmpty()
                 && !running
-                && !renewing
                 && foreground
                 && !needsLogin()
                 && !a.isFinishing()
@@ -145,7 +143,7 @@ final class CoolSync {
         }
         if (visit.claim(
                 active() && !a.localReadError,
-                ForegroundLogin.allowed(enabled(), needsLogin(), saved.available()),
+                ForegroundLogin.allowed(enabled(), needsLogin()),
                 !running
                         && !a.isFinishing()
                         && !a.isDestroyed()
@@ -154,25 +152,17 @@ final class CoolSync {
                         && !MAIL.equals(a.page)
                         && !SETTINGS.equals(a.page)
                         && !MORE.equals(a.page))) {
-            if (needsLogin()) renew();
-            else if (!ForegroundLogin.fresh(
+            if (!ForegroundLogin.fresh(
                     a.prefs.getLong("coolFreshAt", 0L),
                     System.currentTimeMillis(),
                     a.prefs.getBoolean("coolPartial", false))) run(false, true);
         }
     }
 
-    private void renew() {
-        String slot = saved.slot();
-        if (slot.isEmpty()) return;
-        login(slot);
-        renewing = true;
-    }
-
     String stamp() {
         if (needsLogin()) {
             if (!saved.available()) return t("Sign in again to update", "請重新登入以更新");
-            return renewing || running
+            return running
                     ? t("Renewing NTU session", "正在更新臺大登入狀態")
                     : t("Session expired · Tap refresh", "登入已過期 · 點選更新");
         }
@@ -305,7 +295,6 @@ final class CoolSync {
     }
 
     void login(String slot) {
-        renewing = false;
         visit.consumed();
         if (running) cancel();
         a.closeSheet();
@@ -336,12 +325,7 @@ final class CoolSync {
         }
         usedSavedLogin = ready && used && !failed;
         if (code != Activity.RESULT_OK) error("engine");
-        else if (ready)
-            run(
-                    true,
-                    renewing && active() && !saved.pending(),
-                    saved.pending() ? "" : selectedCourse());
-        renewing = false;
+        else if (ready) run(true, false, saved.pending() ? "" : selectedCourse());
         return true;
     }
 
@@ -354,7 +338,7 @@ final class CoolSync {
             a.toast(t("COOL is updating…", "正在更新 COOL…"));
             return;
         }
-        if (needsLogin()) login();
+        if (needsLogin()) error("signin");
         else run(false, false, selectedCourse());
     }
 
@@ -371,7 +355,6 @@ final class CoolSync {
         final boolean scoped = !cid.isEmpty();
         visit.consumed();
         automatic = auto;
-        started = SystemClock.elapsedRealtime();
         a.closeSheet();
         running = true;
         final int seq = ++sequence;
@@ -560,25 +543,9 @@ final class CoolSync {
                     boolean expired = "signin".equals(message);
                     if ((dialog && saved.pending()) || "account".equals(message)) saved.forget();
                     if ((expired || "account".equals(message)) && exists()) {
-                        // One automatic attempt per visit, only for an enabled, saved login.
+                        // Never start an SSO activity during a refresh. Keep the offline copy
+                        // and let the user explicitly choose sign-in from the native status.
                         a.prefs.edit().putBoolean(NEEDS_LOGIN, true).apply();
-                    }
-                    long elapsed = SystemClock.elapsedRealtime() - started;
-                    boolean focused = a.hasWindowFocus() && !a.isFinishing() && a.dialog == null;
-                    if (expired && !dialog && active() && saved.available()) {
-                        boolean planner =
-                                !MAIL.equals(a.page)
-                                        && !MORE.equals(a.page)
-                                        && !SETTINGS.equals(a.page);
-                        if (visit.canUseSaved(focused, planner, elapsed)) {
-                            renew();
-                            return;
-                        }
-                        // Post slow responses through the same foreground gate. A pending
-                        // renewal waits until Mail, another activity or a sheet has left.
-                        visit.request();
-                        a.shell.post(this::autoRefresh);
-                        return;
                     }
                     if (automatic) {
                         if (!active()) return;
@@ -593,12 +560,6 @@ final class CoolSync {
                             error(message);
                             return;
                         }
-                        if (expired
-                                && visit.canResumeSso(
-                                        enabled(),
-                                        HOME.equals(a.page),
-                                        a.hasWindowFocus() && !a.isFinishing(),
-                                        SystemClock.elapsedRealtime() - started)) login();
                         return;
                     }
                     if (a.dialog != null || MAIL.equals(a.page) || (!dialog && !active())) {

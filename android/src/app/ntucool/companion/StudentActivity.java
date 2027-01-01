@@ -483,6 +483,7 @@ public final class StudentActivity extends Design {
         place(head, header(), max, WRAP, Gravity.CENTER, 0, 0);
         rule(base);
         sync.progress(base);
+        if (MAIL.equals(page)) mailbox.progress(base);
         FrameLayout stage = add(base, new FrameLayout(this), MATCH, 0, 1);
         FrameLayout indicator = round(new FrameLayout(this), WHITE, 21, LINE);
         place(indicator, icon("RefreshCw", BLUE), 22, 22, Gravity.CENTER, 0, 0);

@@ -1,19 +1,13 @@
 package app.ntucool.companion;
 
-import static app.ntucool.companion.Design.*;
 import static app.ntucool.companion.WebmailSnapshot.*;
 
-import android.content.Intent;
+import android.content.Context;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.ResultReceiver;
-import android.view.Gravity;
 import android.webkit.WebView;
-import android.widget.LinearLayout;
-import android.widget.ProgressBar;
-import android.widget.TextView;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -30,41 +24,57 @@ import java.util.Set;
  */
 final class WebmailSync {
     private final CampusActivity a;
+    private final WebmailService service;
+    private final Context context;
     private final int provider;
     private final String challenge, expected, uid;
     private final String part, filename;
-    private final boolean official;
-    private final ResultReceiver receiver;
+    private final boolean official, signIn;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Map<String, JSONObject> directory = new LinkedHashMap<>();
     private final Set<String> collected = new HashSet<>();
     private final Set<String> followed = new HashSet<>();
-    private final Runnable timeout = () -> finish(PARTIAL);
     private String source, folder;
     private boolean stopped, partial, previewing;
     private int epoch, navigations, verifiedPage;
-    private LinearLayout curtain;
-    private TextView progress;
 
-    @SuppressWarnings("deprecation")
     WebmailSync(CampusActivity activity, int provider) {
+        this(activity, null, provider, activity.getIntent().getExtras());
+    }
+
+    WebmailSync(WebmailService service, int provider, Bundle request) {
+        this(null, service, provider, request);
+    }
+
+    private WebmailSync(
+            CampusActivity activity, WebmailService service, int provider, Bundle request) {
         a = activity;
+        this.service = service;
+        context = service != null ? service : activity;
         this.provider = provider;
-        Intent intent = a.getIntent();
-        official = "selected".equals(intent.getStringExtra("serverFolder"));
-        challenge = intent.getStringExtra("mailChallenge");
-        expected = intent.getStringExtra("mailBinding");
-        receiver = intent.getParcelableExtra("mailReceiver");
-        folder = intent.getStringExtra("mailFolder");
-        uid = intent.getStringExtra("mailUid");
-        part = intent.getStringExtra("mailPart");
-        filename = intent.getStringExtra("mailName");
+        official = activity != null && "selected".equals(request.getString("serverFolder"));
+        signIn = activity != null && !official;
+        challenge = request.getString("mailChallenge");
+        expected = request.getString("mailBinding");
+        folder = request.getString("mailFolder", "");
+        uid = request.getString("mailUid", "");
+        part = request.getString("mailPart");
+        filename = request.getString("mailName");
     }
 
     boolean cancel() {
         if (stopped) return false;
         finish(CANCELLED);
         return true;
+    }
+
+    void end(int status) {
+        finish(status == TIMEOUT && !collected.isEmpty() ? PARTIAL : status);
+    }
+
+    void navigating() {
+        ++epoch;
+        if (previewing) finish(DENIED);
     }
 
     private void finish(int status) {
@@ -79,49 +89,22 @@ final class WebmailSync {
                                 : a.t("Choose this folder in NTU Webmail.", "請在臺大網頁信箱選取此資料夾。"));
             return;
         }
-        if (receiver != null) receiver.send(status, null);
-        if (!a.isFinishing() && !a.isDestroyed()) a.webmailDone();
-    }
-
-    private void progress() {
-        if (curtain == null) {
-            ui.postDelayed(timeout, 75000);
-            curtain =
-                    a.place(a.shell, a.pad(a.column(), 28, 22), MATCH, MATCH, Gravity.CENTER, 0, 0);
-            curtain.setBackgroundColor(WHITE);
-            curtain.setClickable(true);
-            curtain.setGravity(Gravity.CENTER);
-            a.add(curtain, new ProgressBar(a), 36, 36);
-            a.space(curtain, 18);
-            a.fit(
-                    curtain,
-                    a.title(
-                            part != null
-                                    ? a.t("Opening attachment", "正在開啟附件")
-                                    : uid.isEmpty()
-                                            ? a.t("Syncing NTU folders", "正在同步臺大信件匣")
-                                            : a.t("Opening message", "正在開啟郵件"),
-                            20));
-            a.space(curtain, 10);
-            progress = a.fit(curtain, a.note(""));
-            a.space(curtain, 22);
-            a.fit(curtain, a.linkButton(a.t("Cancel", "取消"), this::cancel));
+        if (signIn) {
+            a.webmailDone(status);
+            return;
         }
-        progress.setText(
-                uid.isEmpty()
-                        ? collected.size() + " / " + directory.size()
-                        : "wmail1.cc.ntu.edu.tw");
+        if (status != FILE) service.send(status, null);
+        service.finished(this);
     }
 
     void open(WebView view, String url) {
         if (stopped || previewing) return;
-        if ((!official && receiver == null)
-                || expected == null
+        if (expected == null
                 || expected.length() != 64
                 || uid == null
                 || folder == null
                 || part != null
-                        && (official
+                        && (service == null
                                 || uid.isEmpty()
                                 || !WebmailMessage.validPart(part)
                                 || filename == null
@@ -136,34 +119,34 @@ final class WebmailSync {
         String path = Uri.parse(url).getEncodedPath();
         if (path == null || !path.startsWith(provider == 0 ? "/rc/" : "/imp/")) return;
         if (source == null)
-            try (InputStream in = a.getAssets().open("webmail-sync.js")) {
+            try (InputStream in = context.getAssets().open("webmail-sync.js")) {
                 source = Board.text(in, 24000);
             } catch (Exception e) {
                 finish(DENIED);
                 return;
             }
         int run = ++epoch;
-        ui.postDelayed(() -> read(view, url, run, 0), 150);
+        ui.post(() -> read(view, url, run, 0));
     }
 
     private boolean valid(WebView v, String url, int run) {
         return run == epoch
                 && !stopped
-                && a.active(v)
+                && (service != null ? service.active(this, v) : a.active(v))
                 && url.equals(v.getUrl())
                 && v.getCertificate() != null;
     }
 
     private void read(WebView v, String url, int run, int round) {
         if (!valid(v, url, run)) return;
-        if (!a.hasWindowFocus() || !v.isShown() || a.dialog != null) {
+        if (a != null && (!a.hasWindowFocus() || !v.isShown() || a.dialog != null)) {
             if (round < 35) ui.postDelayed(() -> read(v, url, run, round + 1), 300);
             else finish(CANCELLED);
             return;
         }
         try {
             // Check the owner before disclosing a private folder name or requested UID.
-            boolean identify = verifiedPage != run && !folder.isEmpty();
+            boolean identify = signIn || verifiedPage != run && !folder.isEmpty();
             String config =
                     new JSONObject()
                             .put("provider", provider)
@@ -188,12 +171,14 @@ final class WebmailSync {
                                 return;
                             }
                             if ("login".equals(status)) {
-                                if (curtain != null) finish(PARTIAL);
+                                if (service != null) finish(SIGN_IN);
                                 return;
                             }
                             if ("identity".equals(status) || "wait".equals(status)) {
-                                if (round < 10)
-                                    ui.postDelayed(() -> read(v, url, run, round + 1), 380);
+                                if (round < 18)
+                                    ui.postDelayed(
+                                            () -> read(v, url, run, round + 1),
+                                            round == 0 ? 100 : 380);
                                 else if (!uid.isEmpty()
                                         || directory.isEmpty()
                                         || "identity".equals(status)) finish(DENIED);
@@ -207,6 +192,10 @@ final class WebmailSync {
                             if (identify) {
                                 if (!"verified".equals(status)) {
                                     finish(DENIED);
+                                    return;
+                                }
+                                if (signIn) {
+                                    finish(COMPLETE);
                                     return;
                                 }
                                 verifiedPage = run;
@@ -230,14 +219,8 @@ final class WebmailSync {
                                             || !WebmailMessage.download(
                                                     provider, source, folder, uid, part))
                                         throw new IllegalArgumentException();
-                                    progress();
                                     previewing = true;
-                                    ui.removeCallbacks(timeout);
-                                    a.previewMailPart(
-                                            v,
-                                            source,
-                                            file.name,
-                                            ok -> finish(ok ? COMPLETE : DENIED));
+                                    service.preview(this, v, source, file.name);
                                     return;
                                 }
                                 send(MESSAGE, message.snapshot());
@@ -262,8 +245,10 @@ final class WebmailSync {
                                                 : DENIED);
                                 return;
                             }
-                            if (round < 2 && response.getJSONArray("rows").length() == 0) {
-                                ui.postDelayed(() -> read(v, url, run, round + 1), 400);
+                            if (round < 2
+                                    && !response.optBoolean("empty")
+                                    && response.getJSONArray("rows").length() == 0) {
+                                ui.postDelayed(() -> read(v, url, run, round + 1), 250);
                                 return;
                             }
                             if (directory.isEmpty()) {
@@ -306,7 +291,7 @@ final class WebmailSync {
     private void send(int status, JSONObject data) {
         Bundle bundle = new Bundle();
         bundle.putString("snapshot", data.toString());
-        receiver.send(status, bundle);
+        service.send(status, bundle);
     }
 
     private void skip(WebView v) {
@@ -323,7 +308,6 @@ final class WebmailSync {
         for (String id : directory.keySet())
             if (!collected.contains(id)) {
                 folder = id;
-                progress();
                 String url = v.getUrl();
                 int token = ++epoch;
                 ui.post(() -> read(v, url, token, 0));
@@ -342,7 +326,8 @@ final class WebmailSync {
             if (uid.isEmpty()
                     || Uri.parse(url).getQueryParameter(provider == 0 ? "_uid" : "index") != null)
                 finish(COMPLETE);
-        } else progress();
+        }
+        if (service != null) service.followingLink();
         ++epoch;
         view.loadUrl(url);
     }

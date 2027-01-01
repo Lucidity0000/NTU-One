@@ -27,10 +27,15 @@ for name in ["CampusActivity", "PlannerActivity", "AcademicActivity", "CourseAct
     entry = next(item for item in activities if name in item)
     assert re.search(r"android:exported\(.*?\)=\(type 0x12\)0x0\b", entry), entry
 assert ":campus" in manifest
-service = manifest.split("E: service (")[1].split("E: receiver (")[0]
+services = [item.split("E: ", 1)[0] for item in manifest.split("E: service (")[1:]]
+assert len(services) == 2
+service = next(item for item in services if ".PdfSearchService" in item)
 assert ".PdfSearchService" in service and ":pdfsearch" in service
 assert re.search(r"android:isolatedProcess\(.*?\)=\(type 0x12\)0xffffffff", service)
 assert re.search(r"android:exported\(.*?\)=\(type 0x12\)0x0\b", service)
+mail_service = next(item for item in services if ".WebmailService" in item)
+assert ".WebmailService" in mail_service and ":campus" in mail_service
+assert re.search(r"android:exported\(.*?\)=\(type 0x12\)0x0\b", mail_service)
 widget = manifest.split("E: receiver (")[1].split("E: provider (")[0]
 assert ".NextWidget" in widget and "android.appwidget.provider" in widget
 assert re.search(r"android:exported\(.*?\)=\(type 0x12\)0x0\b", widget)
@@ -63,6 +68,7 @@ with ZipFile(apk) as archive:
     for component in (b"AcademicActivity", b"AcademicHtml", b"AcademicHttp", b"NativeOffice",
                       b"MailAttachments", b"MailLinks", b"MailFile", b"MailFolders", b"MailStorage", b"WebmailFolder",
                       b"PdfSearchService", b"PdfSearch", b"PdfLinks", b"LegacyPdfText",
+                      b"WebmailService", b"WebmailConnection", b"WebmailDownload", b"WebmailPipe",
                       b"WebmailSync", b"WebmailSnapshot", b"WebmailInbox", b"WebmailMessage", b"GradePlan",
                       b"GradeControls", b"CourseActivity", b"CourseTransfer", b"CourseMedia", b"PdfPreview",
                       b"AcademicLogin", b"GradeRefresh", b"CoolRenderedGrades", b"CourseApi", b"CoolGradePage", b"NavLayout", b"Navigation"):
@@ -71,7 +77,7 @@ with ZipFile(apk) as archive:
     assert b"PdfBox-Android 2.0.27.0" in archive.read("assets/planner/notices.txt")
     assert "assets/com/tom_roush/fontbox/resources/cmap/Adobe-CNS1-UCS2" in files
     if "android.permission.INTERNET" in info("permissions"):
-        for fragment in (b"SyntheticData", b"native13qa", b"FixtureRunner", b"MailVaultTest", b"PdfPreviewTest", b"MailPreviewTest",
+        for fragment in (b"SyntheticData", b"native13qa", b"FixtureRunner", b"MailVaultTest", b"PdfPreviewTest", b"MailPreviewTest", b"WebmailSyncTest",
                          b"localdevice150", b"localdevice190", b"FixtureReader", b"AcademicHtmlTest", b"NativeOfficeTest", b"Offline NTU QA", b"Mina Lin"):
             assert fragment not in dex, fragment
     for fragment in (b"Total points earned", b"Good morning", b"Good afternoon", b"Good evening"):

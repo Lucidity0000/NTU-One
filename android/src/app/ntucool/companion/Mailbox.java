@@ -13,6 +13,7 @@ import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextWatcher;
+import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -56,6 +57,16 @@ final class Mailbox {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final List<MailClient.Letter> letters = new ArrayList<>();
     private final Map<String, String> opened = new HashMap<>();
+    // Keys are the exact rows in the current list, never a server sequence number.
+    private final LruCache<MailClient.Letter, MailClient.Body> bodies =
+            new LruCache<MailClient.Letter, MailClient.Body>(4 * 1024 * 1024) {
+                @Override
+                protected int sizeOf(MailClient.Letter item, MailClient.Body content) {
+                    return content.cacheBytes();
+                }
+            };
+    private volatile MailClient.Letter priority;
+    private boolean receiving;
     private MailClient connection;
     private MailClient.Letter current, draftSource;
     private final MailAttachments preview;
@@ -110,8 +121,12 @@ final class Mailbox {
         else refresh(false, box == Box.INBOX);
     }
 
+    void progress(LinearLayout parent) {
+        server.progress(parent);
+    }
+
     boolean serverReady() {
-        return visible() && signedIn && !busy && !server.running();
+        return visible() && signedIn && !busy && !server.blocking();
     }
 
     boolean serverOwner(MailClient client) {
@@ -133,12 +148,26 @@ final class Mailbox {
                 && a.scroll.getScrollY() == 0;
     }
 
-    void attachSync(Intent request) {
-        if (serverReady() && serverOwner(connection)) server.attach(request, connection);
+    MailClient serverClient() {
+        return serverReady() && serverOwner(connection) ? connection : null;
     }
 
-    void finishSync() {
-        server.finish();
+    boolean attachWebmail(Intent intent) {
+        MailClient client = serverClient();
+        return client != null && server.attach(intent, client);
+    }
+
+    void webmailResult(int status) {
+        server.signedIn(status);
+    }
+
+    void clearServer() {
+        server.reset();
+    }
+
+    void showServerFile(MailClient.Attachment part) {
+        if (foreground && serverClient() != null && server.reading() && a.dialog == null)
+            preview.show(part);
     }
 
     void serverNotice() {
@@ -150,6 +179,7 @@ final class Mailbox {
         this.shown = shown;
         if (shown) a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         else {
+            server.detach();
             preview.dismiss();
             if (!draftOwner.isEmpty()) clearDraft();
             if (signedIn && a.getCurrentFocus() instanceof EditText)
@@ -178,6 +208,7 @@ final class Mailbox {
 
     void pause() {
         foreground = false;
+        server.pause();
         if (connection == null && !visible()) return;
         pausedAt = SystemClock.elapsedRealtime();
         a.shell.removeCallbacks(expire);
@@ -189,6 +220,7 @@ final class Mailbox {
         if (pausedAt > 0 && SystemClock.elapsedRealtime() - pausedAt >= TIMEOUT) expire();
         pausedAt = 0;
         foreground = true;
+        server.resume();
         if (reconnect()) update(false);
     }
 
@@ -269,6 +301,9 @@ final class Mailbox {
         connection = null;
         signedIn = false;
         busy = false;
+        receiving = false;
+        priority = null;
+        bodies.evictAll();
         preview.reset();
         closeReader();
         box = Box.INBOX;
@@ -663,10 +698,11 @@ final class Mailbox {
                 p,
                 a.note(
                         t(
-                                "Sync reads the recent page of each available Webmail folder."
-                                    + " Results stay in memory for this sign-in. Refresh to check"
-                                    + " for changes. Reading a message may mark it read at NTU.",
-                                "同步會讀取網頁信箱各資料夾的近期郵件，結果只保留在此次登入的記憶體中。請重新整理以查看變更。開啟郵件可能在臺大伺服器標記為已讀。")));
+                                "Sync checks recent messages using your Webmail session. Tap Sign"
+                                    + " in and retry if it expires. Results stay in memory for this"
+                                    + " sign-in. Opening mail can mark it read at NTU. Manage the"
+                                    + " warning in Mail options.",
+                                "同步會讀取網頁信箱的近期郵件，結果只保留在此次登入的記憶體中。登入過期時請點選「登入後重試」。開啟郵件可能在臺大伺服器標記為已讀，可在信箱選單管理提示。")));
         a.space(p, 15);
         a.add(p, a.title(t("Message previews", "郵件預覽"), 17));
         a.space(p, 8);
@@ -689,7 +725,7 @@ final class Mailbox {
                                     + " and some file types need Webmail. Tap a link to check its"
                                     + " address before opening it. HTTP links can only be copied.",
                                 "輕觸附件即可預覽或儲存副本。大型郵件與部分檔案需至網頁信箱查看。輕觸連結可先檢查網址，再決定是否開啟。未加密的 HTTP"
-                                    + " 連結僅供複製。")));
+                                        + " 連結僅供複製。")));
         a.space(p, 15);
         a.add(p, a.title(t("Native mail", "原生信箱"), 17));
         a.space(p, 8);
@@ -929,6 +965,7 @@ final class Mailbox {
             boolean sending,
             Action task) {
         if (connection == null || busy) return;
+        server.interruptManual();
         final MailClient using = connection;
         final int request = attempt, provider = a.campus.provider();
         final String slot = sharedSlot;
@@ -960,6 +997,7 @@ final class Mailbox {
                                 () -> {
                                     if (!isCurrent(using, request, provider, slot)) return;
                                     busy = false;
+                                    finishReceiving();
                                     if (reading != null && reading != current) {
                                         update(true);
                                         return;
@@ -972,6 +1010,7 @@ final class Mailbox {
                                 () -> {
                                     if (!isCurrent(using, request, provider, slot)) return;
                                     busy = false;
+                                    finishReceiving();
                                     boolean rejected =
                                             failure instanceof AuthenticationFailedException;
                                     if (rejected && !sending && !slot.isEmpty()) {
@@ -1051,36 +1090,80 @@ final class Mailbox {
         int before = more ? nextBefore : 0;
         Box folder = box;
         boolean previews = previewsEnabled();
+        int token = attempt, provider = a.campus.provider();
+        String slot = sharedSlot;
         perform(
                 !signedIn ? t("Connecting to NTU…", "正在連線至臺大…") : t("Checking mail…", "正在收信…"),
                 more,
                 null,
                 false,
                 c -> {
-                    MailClient.Batch batch = c.recent(folder, before, previews);
+                    Consumer<MailClient.Batch> initial =
+                            first && folder == Box.INBOX
+                                    ? rows ->
+                                            a.runOnUiThread(
+                                                    () -> {
+                                                        if (!isCurrent(c, token, provider, slot)
+                                                                || !visible()
+                                                                || !foreground
+                                                                || !busy
+                                                                || signedIn) return;
+                                                        applyBatch(c, rows, false);
+                                                        receiving = true;
+                                                        operation =
+                                                                t(
+                                                                        "Loading more mail…",
+                                                                        "正在載入更多郵件…");
+                                                        update(false);
+                                                    })
+                                    : null;
+                    MailClient.Batch batch =
+                            c.recent(folder, before, previews, initial, () -> priority != null);
                     return () -> {
-                        // A draft protected after POP rejection is accessible only once the same
-                        // address signs back in on this tab. Never reveal it to another mailbox.
-                        if (!draftOwner.isEmpty() && !draftOwner.equals(c.address)) clearDraft();
-                        draftOwner = "";
-                        signedIn = true;
-                        if (rememberOnSuccess) {
-                            rememberOnSuccess = false;
-                            rememberVerified();
-                        }
-                        total = batch.total;
-                        nextBefore = batch.nextBefore;
-                        if (batch.storageUnavailable)
-                            message =
-                                    t(
-                                            "Device folders are unavailable. Showing the server"
-                                                    + " inbox.",
-                                            "此手機的資料夾無法使用，目前顯示伺服器收件匣。");
-                        if (!more) letters.clear();
-                        letters.addAll(batch.letters);
+                        applyBatch(c, batch, more);
                         if (first || syncServer) server.afterInbox(first);
                     };
                 });
+    }
+
+    private void applyBatch(MailClient c, MailClient.Batch batch, boolean more) {
+        // A draft protected after POP rejection belongs only to the same mailbox.
+        if (!draftOwner.isEmpty() && !draftOwner.equals(c.address)) clearDraft();
+        draftOwner = "";
+        signedIn = true;
+        if (rememberOnSuccess) {
+            rememberOnSuccess = false;
+            rememberVerified();
+        }
+        total = batch.total;
+        nextBefore = batch.nextBefore;
+        if (batch.storageUnavailable)
+            message =
+                    t(
+                            "Device folders are unavailable. Showing the server inbox.",
+                            "此手機的資料夾無法使用，目前顯示伺服器收件匣。");
+        if (!more) {
+            letters.clear();
+            bodies.evictAll();
+        }
+        letters.addAll(batch.letters);
+    }
+
+    private void finishReceiving() {
+        if (!receiving) return;
+        receiving = false;
+        MailClient.Letter chosen = priority;
+        priority = null;
+        if (chosen != null)
+            a.shell.post(
+                    () -> {
+                        if (foreground
+                                && serverReady()
+                                && !server.selected()
+                                && a.dialog == null
+                                && current == null
+                                && letters.contains(chosen)) read(chosen);
+                    });
     }
 
     private String stamp(MailClient.Letter item, boolean full) {
@@ -1146,10 +1229,12 @@ final class Mailbox {
         inboxY = nextBefore = total = 0;
         filter = message = "";
         letters.clear();
+        bodies.evictAll();
         refresh(false);
     }
 
     void folders() {
+        server.interruptManual();
         if (!serverReady() || connection == null) return;
         LinearLayout p = a.sheet(t("Mail folders", "郵件資料夾"));
         a.add(p, a.truncate(a.note(connection.address), 2));
@@ -1348,7 +1433,7 @@ final class Mailbox {
                     row,
                     snippet.isEmpty() ? description : description + ", " + snippet,
                     () -> read(item));
-            row.setEnabled(!busy);
+            row.setEnabled(!busy || receiving && priority == null);
         }
         TextView empty = a.add(list, a.pad(a.note(""), 16, 18));
         empty.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -1423,6 +1508,7 @@ final class Mailbox {
     }
 
     void options() {
+        server.interruptManual();
         LinearLayout p = a.sheet(t("Mail options", "信箱選單"));
         a.add(p, a.note(connection.address));
         a.space(p, 14);
@@ -1441,6 +1527,7 @@ final class Mailbox {
                             ? t("Fetch only headers on the next inbox refresh", "下次收信時只讀取郵件標頭")
                             : t("Include up to two lines below each subject", "在主旨下方顯示最多兩行內文"),
                     this::togglePreviews);
+        server.readOption(list);
         a.menu(list, "Globe", t("Official Webmail", "校方網頁信箱"), this::web);
         a.menu(list, "CircleHelp", t("About mail", "關於信箱"), this::help);
         autoLoginRow(list);
@@ -1489,6 +1576,12 @@ final class Mailbox {
     }
 
     private void read(MailClient.Letter item) {
+        if (receiving && priority == null && letters.contains(item)) {
+            priority = item;
+            operation = t("Opening message…", "正在開啟郵件…");
+            update(true);
+            return;
+        }
         if (busy) return;
         if (current == null) inboxY = a.scroll.getScrollY();
         closeReader();
@@ -1499,13 +1592,16 @@ final class Mailbox {
                 item,
                 false,
                 c -> {
-                    MailClient.Body content = c.read(item);
+                    MailClient.Body cached = bodies.get(item);
+                    MailClient.Body content = cached != null ? cached : c.read(item);
                     List<MailLink> targets = new ArrayList<>();
                     CharSequence styled = links.html(content.html, targets);
                     String plain =
                             content.plain.isEmpty() ? styled.toString().trim() : content.plain;
                     String snippet = MailClient.snippet(plain);
                     return () -> {
+                        if (item.original == Box.INBOX && content.cacheBytes() <= bodies.maxSize())
+                            bodies.put(item, content);
                         body = plain;
                         formatted = styled;
                         destinations = targets;
@@ -1561,6 +1657,7 @@ final class Mailbox {
                                 return () -> {
                                     closeReader();
                                     letters.remove(item);
+                                    bodies.remove(item);
                                     if (box != Box.INBOX) total = Math.max(0, total - 1);
                                     if (!visible()) return;
                                     a.toast(
@@ -1739,6 +1836,7 @@ final class Mailbox {
     }
 
     private void composeAddress(String address) {
+        server.interruptManual();
         if (!serverReady() || !MailClient.recipient(address)) return;
         if (draft()) {
             a.toast(t("Finish your current draft first.", "請先完成目前的草稿。"));
@@ -1805,6 +1903,7 @@ final class Mailbox {
     }
 
     private void compose(MailClient.Letter reply) {
+        server.interruptManual();
         if (busy || connection == null || !signedIn) return;
         if (reply != null && draft() && !replyKey.equals(reply.key)) {
             a.confirm(

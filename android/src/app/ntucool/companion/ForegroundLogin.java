@@ -31,22 +31,13 @@ final class ForegroundLogin {
         return true;
     }
 
-    // A pending sign-in can be resumed after an ordinary expiry if a saved login exists.
-    // Explicit cancellation consumes the current visit. A new foreground visit may try once.
-    static boolean allowed(boolean enabled, boolean expired, boolean saved) {
-        return enabled && (!expired || saved);
+    // A foreground visit can refresh an existing session. Reauthentication always
+    // starts from an explicit sign-in action, even with opted-in saved credentials.
+    static boolean allowed(boolean enabled, boolean expired) {
+        return enabled && !expired;
     }
 
     static boolean fresh(long previous, long now, boolean partial) {
         return !partial && previous > 0 && now >= previous && now - previous < 90000L;
-    }
-
-    boolean canUseSaved(boolean focused, boolean plannerVisible, long elapsed) {
-        return foreground && focused && plannerVisible && elapsed >= 0 && elapsed < 20000L;
-    }
-
-    boolean canResumeSso(boolean allowed, boolean home, boolean idle, long elapsed) {
-        // Never interrupt another screen or steal focus after a long network wait.
-        return foreground && allowed && home && idle && elapsed >= 0 && elapsed < 5000L;
     }
 }
