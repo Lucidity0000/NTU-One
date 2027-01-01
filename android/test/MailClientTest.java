@@ -673,7 +673,12 @@ final class MailClientTest {
                 fail("Local access before server authentication");
             } catch (MailClient.NoFolder expected) {
             }
-            MailClient.Batch batch = student.recent(0);
+            java.util.List<MailClient.Batch> slices = new java.util.ArrayList<>();
+            MailClient.Batch batch = student.recent(Box.INBOX, 0, true, slices::add, () -> false);
+            equal(1, slices.size());
+            equal(3, slices.get(0).letters.size());
+            equal(15, slices.get(0).nextBefore);
+            check(slices.get(0).letters.get(0) == batch.letters.get(0));
             equal(17, batch.total);
             equal(15, batch.letters.size());
             for (int i = 0; i < 15; i++) equal(17 - i, batch.letters.get(i).number);
@@ -687,6 +692,14 @@ final class MailClientTest {
             equal("office@example.org", newest.reply);
             equal("第一行 .Thank you!", newest.preview);
             equal("第一行 .Thank you!", batch.letters.get(2).preview);
+            MailClient.Batch unchanged = student.recent(0);
+            equal(15, unchanged.letters.size());
+            equal(newest.preview, unchanged.letters.get(0).preview);
+            check(unchanged.letters.get(0) != newest);
+            MailClient.Batch stopped = student.recent(Box.INBOX, 0, true, slices::add, () -> true);
+            equal(3, stopped.letters.size());
+            equal(15, stopped.nextBefore);
+            equal(14, student.recent(stopped.nextBefore).letters.get(0).number);
             MailClient.Batch headers = student.recent(Box.INBOX, 0, false);
             equal("", headers.letters.get(0).preview);
             equal(newest.key, headers.letters.get(0).key);
@@ -756,6 +769,42 @@ final class MailClientTest {
             check(!student.send("archive-failure@example.org", "delivered", "not saved", ""));
             student.enableFolders(storage);
             equal(1, student.recent(Box.SENT, 0).total);
+        }
+        for (String scenario : new String[] {"delta", "uidless", "single", "priority", "large"}) {
+            try (MailClient account = new MailClient(scenario, "test-only".toCharArray(), 0)) {
+                account.enableFolders(new TestFolders(Path.of(args[1], scenario)));
+                if (scenario.equals("priority")) {
+                    MailClient.Batch interrupted =
+                            account.recent(
+                                    Box.INBOX,
+                                    0,
+                                    true,
+                                    rows -> equal(3, rows.letters.size()),
+                                    () -> true);
+                    equal(3, interrupted.letters.size());
+                    equal(15, interrupted.nextBefore);
+                    continue;
+                }
+                MailClient.Batch first = account.recent(0);
+                if (scenario.equals("large")) {
+                    equal(2001, first.total);
+                    equal(15, first.letters.size());
+                    equal(2001, first.letters.get(0).number);
+                    equal(1987, first.nextBefore);
+                    equal("台大課程", first.letters.get(0).subject);
+                    MailClient.Batch refreshed = account.recent(0);
+                    equal(first.letters.get(14).key, refreshed.letters.get(14).key);
+                    continue;
+                }
+                equal(5, first.total);
+                equal("台大課程", first.letters.get(0).subject);
+                equal(scenario.equals("uidless") ? "" : "fake-uid-17", first.letters.get(0).uid);
+                MailClient.Batch fresh = account.recent(0);
+                int position = scenario.equals("delta") ? 1 : 0;
+                if (position == 1) equal("Notice 10", fresh.letters.get(0).subject);
+                equal(first.letters.get(0).key, fresh.letters.get(position).key);
+                equal(5 - position, fresh.letters.get(position).number);
+            }
         }
         try (MailClient invalid = new MailClient("fixture", "wrong-fixture".toCharArray(), 0)) {
             try {

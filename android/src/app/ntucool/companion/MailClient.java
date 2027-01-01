@@ -19,10 +19,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 import javax.mail.Address;
 import javax.mail.Folder;
@@ -59,6 +63,17 @@ final class MailClient implements AutoCloseable {
     private final Session session;
     private volatile boolean closed, verified;
     private volatile MailFolders folders;
+    // Display data only, scoped to this verified connection. A POP message number is
+    // never a cache key. Servers without a stable UIDL always get a fresh TOP request.
+    private static final int BULK_UID_LIMIT = 2000;
+    private final Map<String, Letter> summaries =
+            new LinkedHashMap<String, Letter>(64, .75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Letter> oldest) {
+                    return size() > 4 * BATCH;
+                }
+            };
+    private boolean cachedPreviews;
     final String owner;
 
     enum Box {
@@ -151,7 +166,7 @@ final class MailClient implements AutoCloseable {
     static final class Attachment {
         final String name, type;
         final byte[] data;
-        private final Charset charset;
+        final Charset charset;
 
         Attachment(String name, String type, byte[] data, Charset charset) {
             this.name = name;
@@ -171,6 +186,11 @@ final class MailClient implements AutoCloseable {
         String plain = "", html = "", parent = "";
         int parts;
         boolean attachments, clipped;
+
+        int cacheBytes() {
+            // Budget room for metadata as well as decoded text and attachment buffers.
+            return 128 * 1024 + bytes + 2 * (plain.length() + html.length());
+        }
     }
 
     static final class NoFolder extends IOException {}
@@ -271,6 +291,7 @@ final class MailClient implements AutoCloseable {
     @Override
     public synchronized void close() {
         closed = true;
+        summaries.clear();
         if (password != null) Arrays.fill(password, '\0');
         password = null;
     }
@@ -294,8 +315,10 @@ final class MailClient implements AutoCloseable {
         } finally {
             if (inbox != null)
                 try {
-                    if (inbox.isOpen()) inbox.close(false);
-                } catch (MessagingException ignored) {
+                    // POP3Folder.isOpen() sends a blocking NOOP. Close directly, including
+                    // when a dropped connection has already closed the folder.
+                    inbox.close(false);
+                } catch (MessagingException | IllegalStateException ignored) {
                 }
             try {
                 store.close();
@@ -313,6 +336,16 @@ final class MailClient implements AutoCloseable {
     }
 
     Batch recent(Box box, int before, boolean previews) throws MessagingException, IOException {
+        return recent(box, before, previews, null, () -> false);
+    }
+
+    Batch recent(
+            Box box,
+            int before,
+            boolean previews,
+            Consumer<Batch> initial,
+            BooleanSupplier interrupted)
+            throws MessagingException, IOException {
         check();
         if (box != Box.INBOX) return local().list(this, box, before, previews);
         return receive(
@@ -321,6 +354,13 @@ final class MailClient implements AutoCloseable {
                     if (before > total + 1) throw new RefreshNeeded();
                     int end = before <= 0 ? total : Math.min(before - 1, total);
                     Batch batch = new Batch(total);
+                    synchronized (this) {
+                        if (cachedPreviews != previews) summaries.clear();
+                        cachedPreviews = previews;
+                    }
+                    // JavaMail's UID fetch reads the whole UID list. Avoid doing that
+                    // for very large inboxes or for a single remaining message.
+                    if (folders != null && end > 1 && total <= BULK_UID_LIMIT) fetchUids(inbox);
                     Set<String> hidden = new HashSet<>();
                     if (folders != null) {
                         try {
@@ -334,17 +374,41 @@ final class MailClient implements AutoCloseable {
                     // Never use RETR or open a message to fill in a missing preview.
                     boolean prefixes = previews;
                     int id = end;
+                    boolean published = false;
                     while (id > 0 && batch.letters.size() < BATCH && end - id < 3 * BATCH) {
                         check();
+                        if (initial != null && !published && batch.letters.size() >= 3) {
+                            // Send a stable slice. The caller may choose to open one of these
+                            // messages immediately instead of waiting for the rest of the list.
+                            Batch slice = new Batch(total);
+                            slice.letters.addAll(batch.letters);
+                            slice.nextBefore = id + 1;
+                            slice.storageUnavailable = batch.storageUnavailable;
+                            published = true;
+                            initial.accept(slice);
+                        }
+                        if (published && interrupted.getAsBoolean()) break;
                         POP3Message remote = (POP3Message) inbox.getMessage(id);
+                        String uid = uid(inbox, remote);
+                        Letter prior = cached(uid);
+                        if (prior != null) {
+                            if (!hidden.contains(prior.key)) {
+                                Letter row = prior.in(id, Box.INBOX);
+                                row.preview = prior.preview;
+                                batch.letters.add(row);
+                            }
+                            id--;
+                            continue;
+                        }
                         InputStream prefix = prefixes ? remote.top(PREVIEW_LINES) : null;
                         if (prefix == null) prefixes = false; // Some servers allow only TOP 0.
                         try (InputStream top = prefixes ? prefix : remote.top(0)) {
                             if (top == null) throw new IOException();
                             MimeMessage message = new MimeMessage(session, top);
-                            Letter row = header(message, id, owner, uid(inbox, remote));
+                            Letter row = header(message, id, owner, uid);
                             if (!hidden.contains(row.key)) {
                                 if (prefixes) row.preview = preview(message);
+                                if (!previews || prefixes) remember(row);
                                 batch.letters.add(row);
                             }
                         }
@@ -353,6 +417,21 @@ final class MailClient implements AutoCloseable {
                     batch.nextBefore = id == 0 ? 0 : id + 1;
                     return batch;
                 });
+    }
+
+    private synchronized Letter cached(String uid) {
+        return uid.isEmpty() ? null : summaries.get(uid);
+    }
+
+    private synchronized void remember(Letter row) {
+        // Only cache RFC 1939 unique IDs. Never hold onto a result after close().
+        if (!closed && row.uid.matches("[!-~]{1,70}")) summaries.put(row.uid, row);
+    }
+
+    private static void fetchUids(POP3Folder inbox) throws MessagingException {
+        javax.mail.FetchProfile fp = new javax.mail.FetchProfile();
+        fp.add(javax.mail.UIDFolder.FetchProfileItem.UID);
+        inbox.fetch(new Message[] {inbox.getMessage(1)}, fp);
     }
 
     private String uid(POP3Folder inbox, POP3Message remote) throws MessagingException {
@@ -387,9 +466,7 @@ final class MailClient implements AutoCloseable {
         if (!item.uid.isEmpty() && count > 0 && count <= 50000) {
             // A server-side deletion renumbered an item marked locally. Fetch the
             // UID list once, without downloading unrelated headers or content.
-            javax.mail.FetchProfile fp = new javax.mail.FetchProfile();
-            fp.add(javax.mail.UIDFolder.FetchProfileItem.UID);
-            inbox.fetch(new Message[] {inbox.getMessage(1)}, fp);
+            fetchUids(inbox);
             for (int i = count; i > 0; i--) {
                 check();
                 POP3Message candidate = (POP3Message) inbox.getMessage(i);
