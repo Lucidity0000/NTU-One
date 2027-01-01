@@ -79,7 +79,7 @@ export function ImportCalendar() {
       )
       return
     }
-    notify(t('Calendar imported into your personal planner', '已匯入至個人計畫'))
+    notify(t('Calendar imported', '已匯入行事曆'))
   }
   const examples = preview ? [...preview.tasks, ...preview.events].slice(0, 5) : []
   return (
@@ -172,8 +172,8 @@ export function ImportCalendar() {
             )}
             <p>
               {t(
-                'Importing opens your personal planner and updates matching entries. Your personal dates, completion status and private notes are preserved.',
-                '匯入後將開啟個人計畫並更新相同項目，保留自訂期限、完成狀態與私人筆記。',
+                'Importing updates matching calendar entries. Your personal dates, completion status and private notes are preserved.',
+                '匯入後將更新相同的行事曆項目，保留自訂期限、完成狀態與私人筆記。',
               )}
             </p>
           </>

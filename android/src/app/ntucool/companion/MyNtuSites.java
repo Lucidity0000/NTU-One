@@ -77,6 +77,7 @@ final class MyNtuSites {
                 "myNTU",
                 CampusUrls.MYNTU + "?lang=tw",
                 CampusUrls.MYNTU + "?lang=eng"),
+        new Site("map", "MapPin", "Campus map", "校園地圖", "https://map.ntu.edu.tw/"),
         new Site("courses", "BookOpen", "Course catalog", "臺大新課程網", CourseCatalog.MODERN),
         new Site(
                 "classic",
@@ -189,6 +190,9 @@ final class MyNtuSites {
                 || path.contains("/.")
                 || path.contains("./")) return "";
         switch (host) {
+            case "map.ntu.edu.tw":
+                if (path.isEmpty() || path.equals("/")) return "map";
+                break;
             case "my.ntu.edu.tw":
                 if (path.isEmpty()
                         || path.equals("/")

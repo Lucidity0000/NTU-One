@@ -3,9 +3,13 @@
 python3 android/test/build_sync_test.py /tmp/sync-test.apk
 adb install /tmp/sync-test.apk
 adb shell am instrument -w app.ntucool.synccheck/app.ntucool.companion.WebmailSyncTest
+# Run only the native Home inbox tests without a WebView.
+adb shell am instrument -w -e scope home app.ntucool.synccheck/app.ntucool.companion.WebmailSyncTest
 adb shell am instrument -w app.ntucool.synccheck/app.ntucool.companion.HomeworkUiTest
 adb shell am instrument -w app.ntucool.synccheck/app.ntucool.companion.PlannerUiTest
 adb shell am instrument -w app.ntucool.synccheck/app.ntucool.companion.SignInUiTest
+adb shell am instrument -w app.ntucool.synccheck/app.ntucool.companion.PreferencesUiTest
+adb shell am instrument -w app.ntucool.synccheck/app.ntucool.companion.StableUiTest
 adb uninstall app.ntucool.synccheck
 """
 import os
@@ -56,6 +60,8 @@ with TemporaryDirectory(dir=out.parent) as tmp:
             <activity android:name="app.ntucool.companion.CampusActivity" android:exported="false" />
             <activity android:name="app.ntucool.companion.AcademicActivity" android:exported="false" />
             <activity android:name="app.ntucool.companion.SignInUiTest$Results" android:exported="false" />
+            <provider android:name="app.ntucool.companion.CoolProvider" android:exported="false"
+                android:authorities="app.ntucool.synccheck.cool" />
             <provider android:name="app.ntucool.companion.HomeworkUiTest$Documents"
                 android:authorities="app.ntucool.testdocs" android:exported="false" />
             <service android:name="app.ntucool.companion.WebmailService" android:exported="false"
@@ -67,12 +73,23 @@ with TemporaryDirectory(dir=out.parent) as tmp:
             android:targetPackage="app.ntucool.synccheck" />
         <instrumentation android:name="app.ntucool.companion.PlannerUiTest"
             android:targetPackage="app.ntucool.synccheck" />
+        <instrumentation android:name="app.ntucool.companion.StableUiTest"
+            android:targetPackage="app.ntucool.synccheck" />
+        <instrumentation android:name="app.ntucool.companion.PreferencesUiTest"
+            android:targetPackage="app.ntucool.synccheck" />
         <instrumentation android:name="app.ntucool.companion.WebmailSyncTest"
             android:targetPackage="app.ntucool.synccheck" />
         </manifest>""")
     apk, aligned, signed = [work / name for name in ("base.apk", "aligned.apk", "signed.apk")]
+    shutil.copytree(latest / "assets",work / "assets")
+    run("node","--experimental-strip-types",ROOT / "android/assets.mjs", work / "assets")
+    for script in (ROOT / "android").glob("*.js"):
+        if (work / "assets" / script.name).exists():
+            shutil.copy2(script,work / "assets" / script.name)
+    run(TOOLS / "aapt2", "compile", "--dir", ROOT / "android/res", "-o", work / "resources.zip")
+    (work / "generated").mkdir()
     run(TOOLS / "aapt2", "link", "-I", PLATFORM, "--manifest", manifest,
-        "-A", latest / "assets", "-o", apk, latest / "resources.zip")
+        "--custom-package", "app.ntucool.companion", "--java",work / "generated", "-A", work / "assets", "-o", apk, work / "resources.zip")
     # Swap only the page source and attachment bytes in this temporary build. No fixture
     # code goes into the production APK. The binder, renderer and parsing code are real.
     service = JAVA / "WebmailService.java"
@@ -86,6 +103,8 @@ with TemporaryDirectory(dir=out.parent) as tmp:
     # Keep the production submission form and request builder. Replace only
     # Android's cookie provider and physical network in the disposable test APK.
     replacements = {
+        "CoolProvider.java": ("content://app.ntucool.companion.cool/", "content://app.ntucool.synccheck.cool/"),
+        "HomeworkChannel.java": ("CookieManager.getInstance()::getCookie", "url -> HomeworkTest.USER"),
         "HomeworkView.java": ("CookieManager.getInstance()::getCookie", "url -> HomeworkTest.USER"),
         "CourseTransfer.java": ("new URL(url).openConnection()", "HomeworkTest.connection(new URL(url))"),
         # Provide synthetic HTTPS documents and certificate metadata, retaining the
@@ -110,7 +129,8 @@ with TemporaryDirectory(dir=out.parent) as tmp:
         os.pathsep.join(map(str, [PLATFORM, *DEPS])), "-d", classes,
         *(p for p in JAVA.glob("*.java") if p != service and p.name not in replacements),
         *work.glob("*.java"), Path(__file__).with_name("HomeworkTest.java"),
-        *list((latest / "generated").rglob("*.java")), Path(__file__).with_name("WebmailSyncTest.java"),
+        *list((work / "generated").rglob("*.java")), Path(__file__).with_name("WebmailSyncTest.java"),
+        Path(__file__).with_name("PreferencesUiTest.java"), Path(__file__).with_name("StableUiTest.java"),
         Path(__file__).with_name("NativeUiTest.java"), Path(__file__).with_name("PlannerUiTest.java"),
         Path(__file__).with_name("SignInUiTest.java"), Path(__file__).with_name("HomeworkUiTest.java"))
     run(TOOLS / "d8", "--release", "--min-api", "26", "--lib", PLATFORM,

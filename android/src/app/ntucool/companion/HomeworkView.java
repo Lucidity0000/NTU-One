@@ -12,7 +12,6 @@ import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.webkit.CookieManager;
 import android.widget.EditText;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -34,10 +33,13 @@ final class HomeworkView {
             DateTimeFormatter.ofPattern("yyyy-MM-dd  HH:mm", Locale.ROOT);
     final String id;
     private final String course, owner, courseName;
-    private final CourseActivity a;
+    private final Design a;
+    final Intent request;
+    private final View anchor;
+    private final LinearLayout slot;
+    private final ScrollView scroller;
     private final CourseDemo example;
     private final LinearLayout root, body;
-    private final ScrollView scroll;
     private final View reload;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final List<WorkFile> files = new ArrayList<>();
@@ -53,34 +55,40 @@ final class HomeworkView {
     private View cancel;
 
     HomeworkView(
-            CourseActivity parent,
-            String course,
-            String owner,
-            String courseName,
-            String id,
-            CourseDemo sample) {
+            Design parent,
+            Intent request,
+            CourseDemo example,
+            LinearLayout slot,
+            View anchor,
+            ScrollView scroller) {
         a = parent;
-        this.course = course;
-        this.owner = owner;
-        this.id = id;
-        this.courseName = courseName == null ? "" : courseName;
-        example = sample;
-        root = a.place(a.shell, a.column(), MATCH, MATCH, Gravity.CENTER, 0, 0);
-        root.setBackgroundColor(WHITE);
+        this.request = request;
+        this.example = example;
+        this.slot = slot;
+        this.anchor = anchor;
+        this.scroller = scroller;
+        course = request.getStringExtra("course");
+        owner = request.getStringExtra("owner");
+        id = request.getStringExtra("assignment");
+        courseName = request.getStringExtra("title");
+        root = a.add(slot, a.column());
+        root.setBackgroundColor(a.bg(FAINT));
         root.setSaveFromParentEnabled(false);
-        LinearLayout top = a.add(root, a.pad(a.row(), 5, 4));
-        a.add(top, a.tool("ArrowLeft", t("Back", "返回"), INK, 21, 46, this::back), 46, 46);
-        LinearLayout center = a.fill(top, a.column());
-        center.setGravity(Gravity.CENTER);
-        a.fit(
-                center,
-                a.text(
-                        example == null ? "NTU COOL" : t("DEMO  ·  OFFLINE", "範例  ·  離線"),
-                        11,
-                        710,
-                        BLUE));
-        TextView label = a.add(center, a.truncate(a.title(courseName, 17), 1));
-        label.setGravity(Gravity.CENTER);
+        if (anchor != null) {
+            anchor.setSelected(true);
+            View arrow = anchor.findViewById(R.id.submission_chevron);
+            if (arrow != null) arrow.setRotation(180);
+        }
+        a.rule(root);
+        LinearLayout top = a.add(root, a.pad(a.row(), 4, 1));
+        LinearLayout collapse = a.fill(top, a.pad(a.row(), 8, 9));
+        a.add(collapse, a.icon(anchor == null ? "ArrowLeft" : "ChevronUp", BLUE), 18, 18);
+        a.space(collapse, 8);
+        a.fill(collapse, a.text(t("Submission", "繳交作業"), 15, 710, INK));
+        a.hit(
+                collapse,
+                anchor == null ? t("Back", "返回") : t("Collapse submission", "收起繳交區"),
+                this::back);
         reload =
                 a.add(
                         top,
@@ -88,19 +96,110 @@ final class HomeworkView {
                                 "RefreshCw",
                                 t("Check submission", "查看繳交狀態"),
                                 BLUE,
-                                19,
-                                46,
+                                18,
+                                44,
                                 this::start),
-                        46,
-                        46);
-        a.rule(root);
-        scroll = a.add(root, new ScrollView(a), MATCH, 0, 1);
-        scroll.setFillViewport(true);
-        scroll.setSaveEnabled(false);
-        scroll.setBackgroundColor(FAINT);
-        int margin = Math.max(a.gutter(), (a.width() - 730) / 2);
-        body = a.pad(a.column(), margin, 18, margin, 30);
-        scroll.addView(body, new FrameLayout.LayoutParams(MATCH, WRAP));
+                        44,
+                        44);
+        body = a.add(root, a.pad(a.column(), 10, 0, 10, 12));
+    }
+
+    boolean anchoredTo(View view) {
+        return anchor == view;
+    }
+
+    // A neighbouring task, sort button or tab must not detach a form with unsent work.
+    boolean leaveFor(View tapped, Runnable next) {
+        if (closed || !root.isShown() || a.dialog != null || anchor == null) return false;
+        for (View v = tapped;
+                v != null;
+                v = v.getParent() instanceof View ? (View) v.getParent() : null) {
+            if (v == root || v == anchor) return false;
+            if (v == a.shell) {
+                Runnable leave =
+                        () -> {
+                            if (closed) return;
+                            // Collapsing a form above another visible assignment removes its
+                            // height.
+                            // Keep the newly tapped row under the student's finger through layout.
+                            boolean switchRow =
+                                    tapped.findViewById(R.id.submission_chevron) != null
+                                            && tapped.getLocalVisibleRect(
+                                                    new android.graphics.Rect());
+                            int previous = switchRow ? windowY(tapped) : 0;
+                            collapse();
+                            next.run();
+                            if (switchRow && a.homework != null && a.homework != this)
+                                a.homework.keepPosition(previous);
+                        };
+                if (!confirmExit(leave)) leave.run();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int windowY(View view) {
+        int[] point = new int[2];
+        view.getLocationInWindow(point);
+        return point[1];
+    }
+
+    private void keepPosition(int y) {
+        if (anchor == null) return;
+        root.getViewTreeObserver()
+                .addOnPreDrawListener(
+                        new android.view.ViewTreeObserver.OnPreDrawListener() {
+                            @Override
+                            public boolean onPreDraw() {
+                                root.getViewTreeObserver().removeOnPreDrawListener(this);
+                                if (!closed && anchor.isAttachedToWindow())
+                                    scroller.scrollBy(0, windowY(anchor) - y);
+                                return true;
+                            }
+                        });
+    }
+
+    private void focus(View target) {
+        scroller.post(
+                () -> {
+                    if (closed || !target.isAttachedToWindow() || !scroller.isAttachedToWindow())
+                        return;
+                    android.graphics.Rect box = new android.graphics.Rect();
+                    target.getDrawingRect(box);
+                    scroller.offsetDescendantRectToMyCoords(target, box);
+                    scroller.scrollTo(0, Math.max(0, box.top - a.dp(8)));
+                });
+    }
+
+    private void focusTop() {
+        // Inline content grows below the row. Only a standalone view owns its scroll position.
+        if (anchor == null) focus(root);
+    }
+
+    private void collapse() {
+        if (a instanceof CourseActivity) ((CourseActivity) a).closeHomework();
+        else ((StudentActivity) a).closeHomework();
+    }
+
+    private void submitted() {
+        if (a instanceof CourseActivity) ((CourseActivity) a).submitted(id);
+        else ((StudentActivity) a).submitted(request);
+    }
+
+    private void expired() {
+        if (a instanceof CourseActivity) ((CourseActivity) a).expired();
+        else ((StudentActivity) a).renewHomework();
+    }
+
+    private void official() {
+        if (a instanceof CourseActivity) ((CourseActivity) a).official(original());
+        else ((StudentActivity) a).university(original().web);
+    }
+
+    private void fileRow(LinearLayout panel, CourseApi.Entry file) {
+        if (a instanceof CourseActivity) ((CourseActivity) a).fileRow(panel, file);
+        else ((StudentActivity) a).homeworkFile(panel, request, file);
     }
 
     private String t(String en, String zh) {
@@ -172,7 +271,7 @@ final class HomeworkView {
             }
             stopJob();
         }
-        if (!confirmExit(a::closeHomework)) a.closeHomework();
+        if (!confirmExit(this::collapse)) collapse();
         else if (job == null && working != null) render(false);
     }
 
@@ -180,13 +279,19 @@ final class HomeworkView {
         closed = true;
         stopJob();
         discard();
-        a.shell.removeView(root);
+        if (anchor != null) {
+            anchor.setSelected(false);
+            View arrow = anchor.findViewById(R.id.submission_chevron);
+            if (arrow != null) arrow.setRotation(0);
+        }
+        slot.removeView(root);
     }
 
     private final class Job {
         final boolean sending, selecting;
         volatile boolean posting, stopped;
         volatile CourseTransfer session;
+        final HomeworkChannel channel = new HomeworkChannel();
         WorkPicker picker;
         Thread worker;
         long last;
@@ -253,6 +358,7 @@ final class HomeworkView {
         synchronized (pending) {
             pending.stopped = true;
         }
+        pending.channel.cancel();
         if (pending.worker != null) pending.worker.interrupt();
         if (pending.picker != null) pending.picker.cancel();
         CourseTransfer session = pending.session;
@@ -284,21 +390,35 @@ final class HomeworkView {
                 new Thread(
                         () -> {
                             try {
-                                CoolApi.Transport source = example;
-                                if (source == null) {
-                                    active.session =
-                                            new CourseTransfer(
-                                                    CookieManager.getInstance()::getCookie,
-                                                    active.sending);
-                                    if (active.stopped) return;
-                                    source = new HomeworkHttp(active.session, course, id);
+                                Homework.Page latest;
+                                if (example == null && a instanceof StudentActivity) {
+                                    latest =
+                                            active.channel.request(
+                                                    a,
+                                                    owner,
+                                                    course,
+                                                    id,
+                                                    a.zh,
+                                                    reviewed,
+                                                    draft,
+                                                    active::progress);
+                                } else {
+                                    CoolApi.Transport source = example;
+                                    if (source == null) {
+                                        active.session =
+                                                new CourseTransfer(
+                                                        CookieManager.getInstance()::getCookie,
+                                                        active.sending);
+                                        if (active.stopped) return;
+                                        source = new HomeworkHttp(active.session, course, id);
+                                    }
+                                    Homework api = new Homework(course, owner, id, a.zh, source);
+                                    latest =
+                                            draft == null
+                                                    ? api.load()
+                                                    : api.submit(reviewed, draft, active::progress);
+                                    if (active.session != null) active.session.check();
                                 }
-                                Homework api = new Homework(course, owner, id, a.zh, source);
-                                Homework.Page latest =
-                                        draft == null
-                                                ? api.load()
-                                                : api.submit(reviewed, draft, active::progress);
-                                if (active.session != null) active.session.check();
                                 ui.post(
                                         () -> {
                                             if (!finish(active)) return;
@@ -320,7 +440,7 @@ final class HomeworkView {
                                             if (confirmed) {
                                                 discard();
                                                 editing = false;
-                                                a.submitted(id);
+                                                submitted();
                                             }
                                             if (mode == null || !page.modes.contains(mode))
                                                 mode =
@@ -354,10 +474,12 @@ final class HomeworkView {
         root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         reload.setVisibility(View.INVISIBLE);
         body.removeAllViews();
-        scroll.scrollTo(0, 0);
+        focusTop();
         LinearLayout box = a.add(body, a.pad(a.card(), 17, 17));
-        a.add(box, a.title(page == null ? t("Assignment", "作業") : page.title, 18));
-        a.space(box, 14);
+        if (anchor == null) {
+            a.add(box, a.title(page == null ? t("Assignment", "作業") : page.title, 18));
+            a.space(box, 14);
+        }
         progress = a.add(box, new ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal));
         progress.setIndeterminate(true);
         progress.setMax(1000);
@@ -430,14 +552,14 @@ final class HomeworkView {
         working = null;
         reload.setVisibility(View.VISIBLE);
         body.removeAllViews();
-        scroll.scrollTo(0, 0);
+        focusTop();
         LinearLayout box = a.add(body, a.pad(a.card(), 17, 17));
         a.add(box, a.title(heading, 18));
         a.space(box, 10);
         a.add(box, a.note(why));
         a.space(box, 14);
-        if (expired && !a.getIntent().getBooleanExtra("retried", false)) {
-            a.add(box, a.button(t("Sign in again", "重新登入"), true, a::expired));
+        if (expired && !request.getBooleanExtra("retried", false)) {
+            a.add(box, a.button(t("Sign in again", "重新登入"), true, this::expired));
             a.space(box, 7);
         }
         a.add(box, a.button(t("Check submission", "查看繳交狀態"), !expired, this::start));
@@ -449,9 +571,7 @@ final class HomeworkView {
             a.space(target, 8);
             a.add(
                     target,
-                    a.linkButton(
-                            t("Open assignment in COOL", "在 COOL 開啟作業"),
-                            () -> a.official(original())));
+                    a.linkButton(t("Open assignment in COOL", "在 COOL 開啟作業"), this::official));
         }
     }
 
@@ -479,7 +599,7 @@ final class HomeworkView {
     }
 
     private void deadlines(LinearLayout parent) {
-        String personal = a.getIntent().getStringExtra("plannerDue");
+        String personal = request.getStringExtra("plannerDue");
         if (page.due == null && personal == null) return;
         a.space(parent, 6);
         String due =
@@ -522,7 +642,7 @@ final class HomeworkView {
                                     "已記錄本次練習，未傳送至臺大。離開後將清除"),
                     true);
         if (!notice.isEmpty()) banner(notice, false);
-        a.add(body, a.title(page.title, 22));
+        if (anchor == null) a.add(body, a.title(page.title, 20));
         deadlines(body);
         if (page.lock != null) {
             a.space(body, 4);
@@ -580,7 +700,7 @@ final class HomeworkView {
             if (!info.items.isEmpty()) {
                 a.space(body, 10);
                 LinearLayout resources = a.add(body, a.card());
-                for (CourseApi.Entry e : info.items) a.fileRow(resources, e);
+                for (CourseApi.Entry e : info.items) fileRow(resources, e);
             }
         }
         a.space(body, 18);
@@ -633,11 +753,8 @@ final class HomeworkView {
             a.add(action, a.note(line));
         }
         originalLink(body);
-        scroll.post(
-                () -> {
-                    if (closed || !action.isAttachedToWindow()) return;
-                    scroll.scrollTo(0, focusDraft ? Math.max(0, action.getTop() - a.dp(14)) : 0);
-                });
+        if (focusDraft) focus(action);
+        else focusTop();
     }
 
     private void receipt(Homework.Attempt entry, boolean latest) {
@@ -684,7 +801,7 @@ final class HomeworkView {
                             13,
                             670,
                             MUTED));
-            for (CourseApi.Entry file : entry.files) a.fileRow(panel, file);
+            for (CourseApi.Entry file : entry.files) fileRow(panel, file);
         } else if (entry.answer.isEmpty()) {
             a.space(info, 9);
             a.add(info, a.note(t("COOL returned no files for this attempt.", "COOL 未提供此次繳交的檔案。")));

@@ -125,6 +125,7 @@ final class CoolSync {
     }
 
     void autoRefresh() {
+        if (a.homework != null) return;
         // Opening a connected gradebook is an explicit request for this course, even
         // when a complete global snapshot was just cached. Never run from a dialog.
         String cid = selectedCourse();
@@ -275,10 +276,10 @@ final class CoolSync {
                 a.note(
                         t(
                                 "Load your name, courses, assignments, scores, calendar and"
-                                    + " announcements on this device. Your personal planner stays"
-                                    + " separate. Homework is sent only when you confirm a"
-                                    + " submission. Clear sign-ins to remove this copy.",
-                                "將姓名、課程、作業、分數、行事曆與公告載入本機，與個人計畫分開。僅在確認繳交時才會傳送作業。清除登入紀錄即可移除這份資料。")));
+                                    + " announcements on this device. Homework is sent only when"
+                                    + " you confirm a submission. Clear sign-ins to remove this"
+                                    + " copy.",
+                                "將姓名、課程、作業、分數、行事曆與公告載入本機。僅在確認繳交時才會傳送作業。清除登入紀錄即可移除這份資料。")));
         a.space(p, 16);
         saved.intro(p);
         a.space(p, 14);
@@ -423,6 +424,7 @@ final class CoolSync {
                                     if (!finish(seq, modal)) return;
                                     if (!java.util.Objects.equals(
                                                     snapshot, a.prefs.getString(SCHOOL, null))
+                                            || a.homework != null
                                             || !modal
                                                     && (!active()
                                                             || a.dialog != null
@@ -599,6 +601,7 @@ final class CoolSync {
     }
 
     void clear() {
+        a.google.forgetStudent();
         saved.forget();
         cancel();
         lastFailure = lastGradeCourse = gradeStatus = "";

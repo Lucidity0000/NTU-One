@@ -47,13 +47,18 @@ with TemporaryDirectory() as temp:
         JAVA / "GradeRefresh.java", ROOT / "android/test/GradeRefreshTest.java",
         JAVA / "CoolGradePage.java", ROOT / "android/test/CoolGradePageTest.java",
         JAVA / "GradePlan.java", ROOT / "android/test/GradePlanTest.java",
-        JAVA / "Homework.java", JAVA / "WorkFile.java", JAVA / "HomeworkHttp.java", ROOT / "android/test/HomeworkTest.java",
+        JAVA / "WidgetTasks.java", ROOT / "android/test/WidgetTasksTest.java",
+        JAVA / "CourseCache.java", ROOT / "android/test/CourseCacheTest.java",
+        JAVA / "CourseData.java", JAVA / "HomeworkData.java", JAVA / "Homework.java", JAVA / "WorkFile.java", JAVA / "HomeworkHttp.java", ROOT / "android/test/HomeworkTest.java",
         JAVA / "CourseApi.java", JAVA / "CourseTransfer.java", ROOT / "android/test/CourseApiTest.java",
         JAVA / "NativeOffice.java", ROOT / "android/test/NativeOfficeTest.java",
         JAVA / "AcademicHttp.java", JAVA / "AcademicHtml.java", ROOT / "android/test/AcademicHtmlTest.java",
         ROOT / "android/test/AcademicHttpTest.java",
-        *dest.glob("*.java"), JAVA / "Board.java", JAVA / "PlannerCalendar.java", JAVA / "CampusUrls.java",
+        *dest.glob("*.java"), JAVA / "Board.java", JAVA / "TaskCalendar.java", JAVA / "GoogleDates.java", ROOT / "android/test/GoogleDatesTest.java", JAVA / "HomeLayout.java", JAVA / "TermDates.java", JAVA / "PlannerCalendar.java", JAVA / "CampusUrls.java",
         JAVA / "PortalDirectory.java", JAVA / "PortalRoute.java", JAVA / "AcademicRecords.java",
+        JAVA / "CampusBuildings.java", ROOT / "android/test/BuildingsTest.java",
+        JAVA / "CourseTimetable.java", JAVA / "CatalogSchedule.java", JAVA / "ScheduleImport.java",
+        ROOT / "android/test/ScheduleTest.java",
         JAVA / "CourseCatalog.java", ROOT / "android/test/CourseCatalogTest.java",
         ROOT / "android/test/UniversityTest.java", JAVA / "MyNtuSites.java", JAVA / "MyNtuOptions.java", ROOT / "android/test/MyNtuOptionsTest.java",
         JAVA / "GradeStats.java", ROOT / "android/test/GradeStatsTest.java",
@@ -62,7 +67,7 @@ with TemporaryDirectory() as temp:
         JAVA / "CoolApi.java", ROOT / "android/test/CoolApiTest.java",
         JAVA / "CoolRecords.java", ROOT / "android/test/CoolRecordsTest.java",
         ROOT / "android/test/PlannerTest.java", ROOT / "android/test/CampusTest.java")
-    for suite in ["AcademicLoginTest", "GradeRefreshTest", "WebmailSnapshotTest", "NavLayoutTest", "CoolGradePageTest", "GradePlanTest", "CourseApiTest", "HomeworkTest", "NativeOfficeTest"]:
+    for suite in ["BuildingsTest", "ScheduleTest", "GoogleDatesTest", "AcademicLoginTest", "GradeRefreshTest", "WebmailSnapshotTest", "NavLayoutTest", "CoolGradePageTest", "GradePlanTest", "CourseApiTest", "CourseCacheTest", "WidgetTasksTest", "HomeworkTest", "NativeOfficeTest"]:
         run("java", "-classpath", os.pathsep.join(map(str, [dest, parser])), "app.ntucool.companion." + suite)
     run("java", "-classpath", os.pathsep.join(map(str, [dest, parser])), "app.ntucool.companion.AcademicHtmlTest")
     run("java", "-classpath", os.pathsep.join(map(str, [dest, parser])), "app.ntucool.companion.AcademicHttpTest")
@@ -73,7 +78,7 @@ with TemporaryDirectory() as temp:
     run("java", "-classpath", dest, "app.ntucool.companion.CampusTest")
     run("java", "-classpath", dest, "app.ntucool.companion.MyNtuOptionsTest")
     run("java", "-classpath", dest, "app.ntucool.companion.CoolRecordsTest")
-    run("java", "-classpath", dest, "app.ntucool.companion.CoolApiTest")
+    run("java", "-classpath", os.pathsep.join(map(str,[dest,parser])), "app.ntucool.companion.CoolApiTest")
     run("java", "-classpath", dest, "app.ntucool.companion.GradeStatsTest")
-    run("java", "-classpath", dest, "app.ntucool.companion.PlannerTest", dest / "mobile/demo.json", dest)
+    run("java", "-classpath", os.pathsep.join(map(str,[dest,parser])), "app.ntucool.companion.PlannerTest", dest / "mobile/demo.json", dest)
     run("node", "--experimental-strip-types", "android/test/interoperability.mjs", dest)

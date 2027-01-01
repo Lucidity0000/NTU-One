@@ -23,6 +23,31 @@ final class Navigation {
         return saved.items.contains(id);
     }
 
+    static final java.util.List<String> COURSE_TABS =
+            java.util.Collections.unmodifiableList(
+                    java.util.Arrays.asList(TASKS, NEWS, GRADES, EVENTS));
+
+    String adjacent(int delta) {
+        if (a.dialog != null || a.homework != null || a.isFinishing() || a.isDestroyed()) return "";
+        if (SINGLE.equals(a.page))
+            return NavLayout.adjacent(
+                    COURSE_TABS, COURSE_TABS.contains(a.filter) ? a.filter : TASKS, delta);
+        if (MAIL.equals(a.page) && !a.mailbox.canSwipe()
+                || GRADES.equals(a.page) && !a.courseFilter.isEmpty()) return "";
+        return NavLayout.adjacent(saved.items, a.page, delta);
+    }
+
+    void swipe(int delta) {
+        String next = adjacent(delta);
+        if (next.isEmpty()) return;
+        if (SINGLE.equals(a.page)) a.courseTab(next);
+        else a.tab(next);
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            a.scroll.setTranslationX(a.dp(32) * delta);
+            a.scroll.animate().translationX(0).setDuration(160).start();
+        }
+    }
+
     String start() {
         return saved.start();
     }
@@ -59,7 +84,6 @@ final class Navigation {
             case COURSES:
                 return "BookOpen";
             case TASKS:
-                return "ListChecks";
             case CALENDAR:
                 return "CalendarDays";
             case MAIL:
@@ -77,9 +101,14 @@ final class Navigation {
         }
     }
 
-    // Pages already on the bar stay there. The remaining destinations are one tap away.
-    void shortcuts(LinearLayout list) {
-        int remaining = NavLayout.PAGES.size() - saved.items.size() - (visible(PROFILE) ? 0 : 1);
+    // Keep core destinations reachable even when the student hides their tabs.
+    void shortcuts(LinearLayout root) {
+        java.util.List<String> missing = new java.util.ArrayList<>();
+        for (String id : NavLayout.DEFAULT.split(",")) if (!visible(id)) missing.add(id);
+        if (missing.isEmpty()) return;
+        a.space(root, 12);
+        LinearLayout list = a.add(root, a.card());
+        int remaining = missing.size();
         int columns =
                 remaining == 4
                                 || a.width() < 350
@@ -88,8 +117,7 @@ final class Navigation {
                         : 3;
         LinearLayout row = null;
         int count = 0;
-        for (String id : NavLayout.PAGES) {
-            if (PROFILE.equals(id) || visible(id)) continue;
+        for (String id : missing) {
             if (count % columns == 0) {
                 if (row != null) a.rule(list);
                 row = a.add(list, a.row());

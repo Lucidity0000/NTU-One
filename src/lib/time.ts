@@ -55,7 +55,16 @@ export function monthDays(day: string) {
 export function formatDay(
   day: string,
   lang: Language,
-  style: 'full' | 'medium' | 'short' | 'week' | 'weekday' | 'month' | 'monthName' | 'long' = 'short',
+  style:
+    | 'full'
+    | 'medium'
+    | 'short'
+    | 'week'
+    | 'weekday'
+    | 'month'
+    | 'shortMonth'
+    | 'monthName'
+    | 'long' = 'short',
 ) {
   const opts: Intl.DateTimeFormatOptions = {
     full: { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' },
@@ -64,6 +73,7 @@ export function formatDay(
     week: { weekday: 'short' },
     weekday: { weekday: 'long' },
     month: { year: 'numeric', month: 'long' },
+    shortMonth: { year: 'numeric', month: 'short' },
     monthName: { month: 'long' },
     long: { month: 'long', day: 'numeric' },
   }[style] as Intl.DateTimeFormatOptions

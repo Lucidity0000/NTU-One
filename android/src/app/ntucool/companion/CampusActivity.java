@@ -14,7 +14,6 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
@@ -201,7 +200,6 @@ public final class CampusActivity extends SignInHost {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         setupWindow();
         zh = getIntent().getBooleanExtra("zh", false);
         handoff = getIntent().getBooleanExtra("handoff", false);
@@ -1278,6 +1276,7 @@ public final class CampusActivity extends SignInHost {
         if (clearing) return;
         clearing = true;
         CoolProvider.endSession();
+        CourseCache.clear(getCacheDir());
         getSharedPreferences("academic", 0).edit().clear().apply();
         closeSheet();
         files.cancel();
@@ -1374,10 +1373,6 @@ public final class CampusActivity extends SignInHost {
     public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
         if (!clearing && page() != null) tabs();
-        if (dialog != null
-                && dialog.getWindow() != null
-                && dialog.getWindow().getAttributes().height != MATCH)
-            dialog.getWindow().setLayout(width() < 590 ? MATCH : dp(510), WRAP);
     }
 
     @Override

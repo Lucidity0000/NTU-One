@@ -3,4 +3,5 @@
     <item type="id" name="move_course_earlier" />
     <item type="id" name="move_course_later" />
     <item type="id" name="profile_menu" />
+    <item type="id" name="submission_chevron" />
 </resources>

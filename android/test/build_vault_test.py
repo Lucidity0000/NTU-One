@@ -57,10 +57,10 @@ with TemporaryDirectory(dir=out.parent) as scratch:
             <service android:name="app.ntucool.companion.PdfSearchService" android:process=":pdfsearch"
                 android:exported="false" android:isolatedProcess="true" />
             <activity android:name="app.ntucool.companion.PdfPreviewTest$Host" android:exported="false"
-                android:theme="@android:style/Theme.Material.Light.NoActionBar"
+                android:theme="@style/Theme.Planner"
                 android:screenOrientation="portrait" />
             <activity android:name="app.ntucool.companion.MailPreviewTest$Host" android:exported="false"
-                android:theme="@android:style/Theme.Material.Light.NoActionBar"
+                android:theme="@style/Theme.Planner"
                 android:screenOrientation="portrait" />
             <provider android:authorities="app.ntucool.vaultcheck.reader" android:exported="false"
                 android:process=":campus" android:name="app.ntucool.companion.MailVaultTest$CampusReader" />
@@ -72,15 +72,20 @@ with TemporaryDirectory(dir=out.parent) as scratch:
         <instrumentation android:name="app.ntucool.companion.MailVaultTest"
             android:targetPackage="app.ntucool.vaultcheck" />
     </manifest>""")
-    run(TOOLS / "aapt2", "link", "-I", PLATFORM, "--manifest", manifest, "-o", apk)
+    # Use the same themes, icons and shared screen classes as the planner. The fixture
+    # manifest still exposes only the offline test hosts and grants no permissions.
+    generated = work / "generated"
+    generated.mkdir()
+    subprocess.run(["node", "--experimental-strip-types", "android/assets.mjs", work / "assets"],
+                   cwd=ROOT, check=True)
+    run(TOOLS / "aapt2", "compile", "--dir", ROOT / "android/res", "-o", work / "resources.zip")
+    run(TOOLS / "aapt2", "link", "-I", PLATFORM, "--manifest", manifest,
+        "--custom-package", "app.ntucool.companion", "--java", generated,
+        "-A", work / "assets", "-o", apk, work / "resources.zip")
     run("java", "-m", "jdk.compiler/com.sun.tools.javac.Main", "-encoding", "UTF-8",
         "-source", "8", "-target", "8", "-Xlint:-options", "-classpath",
         os.pathsep.join(map(str, [PLATFORM, MAIL, ACTIVATION, PARSER, PDF])), "-d", classes,
-        SRC / "CoolVault.java", SRC / "LoginRecord.java",
-        SRC / "MailVault.java", SRC / "MailClient.java", SRC / "MailFolders.java", SRC / "SavedMail.java",
-        SRC / "Design.java", SRC / "PdfPreview.java", SRC / "MailAttachments.java", SRC / "NativeOffice.java",
-        SRC / "PdfSearch.java", SRC / "PdfSearchService.java", SRC / "LegacyPdfText.java", SRC / "PdfLinks.java",
-        SRC / "MailLink.java", SRC / "MailFile.java", SRC / "MailLinks.java",
+        *generated.rglob("*.java"), *SRC.glob("*.java"),
         Path(__file__).resolve().with_name("PdfPreviewTest.java"),
         Path(__file__).resolve().with_name("MailPreviewTest.java"),
         Path(__file__).resolve().with_name("MailVaultTest.java"))

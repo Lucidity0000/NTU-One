@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="app.ntucool.companion"
-    android:versionCode="18"
-    android:versionName="2.0.2">
+    package="app.ntucool.preview"
+    android:versionCode="31"
+    android:versionName="3.0">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
     <!-- Official NTU pages and the optional native mail client. Files use the system picker. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Requested at runtime only when connecting a Google calendar. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <application
         android:name=".CompanionApp"
         android:allowBackup="false"
@@ -24,6 +27,10 @@
             android:exported="false" android:isolatedProcess="true" />
         <!-- Bound only while Mail is open. Uses the existing campus session, with no UI. -->
         <service android:name=".WebmailService" android:process=":campus" android:exported="false" />
+        <service android:name=".WidgetListService" android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+        <service android:name=".WidgetRefresh" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name=".NextWidget" android:label="@string/widget_name"
             android:exported="false">
             <intent-filter>
@@ -31,8 +38,21 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/next_up" />
         </receiver>
-        <provider android:name=".CoolProvider" android:authorities="app.ntucool.companion.cool"
+        <receiver android:name=".CalendarWidget" android:label="@string/go_calendar"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/calendar_widget" />
+        </receiver>
+        <provider android:name=".CoolProvider" android:authorities="app.ntucool.preview.cool"
             android:grantUriPermissions="false" android:exported="false" android:process=":campus" />
+        <activity android:name=".WidgetSettingsActivity" android:exported="false"
+            android:excludeFromRecents="true" android:theme="@style/Theme.Planner">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
         <activity
             android:name=".AcademicActivity"
             android:process=":campus"
@@ -68,14 +88,14 @@
             </intent-filter>
             <!-- Android 13+ checks actions even for explicit intents from other processes. -->
             <intent-filter>
-                <action android:name="app.ntucool.companion.OPEN_TASKS" />
-                <action android:name="app.ntucool.companion.OPEN_MAIL" />
-                <action android:name="app.ntucool.companion.OPEN_CALENDAR" />
-                <action android:name="app.ntucool.companion.OPEN_MYNTU" />
+                <action android:name="app.ntucool.preview.OPEN_TASKS" />
+                <action android:name="app.ntucool.preview.OPEN_MAIL" />
+                <action android:name="app.ntucool.preview.OPEN_CALENDAR" />
+                <action android:name="app.ntucool.preview.OPEN_MYNTU" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
-        <!-- Only our immutable widget action may name a particular planner task. -->
+        <!-- Only the explicit widget template may name a task. Recheck its owner and status on tap. -->
         <activity-alias android:name=".NextWidgetTask"
             android:targetActivity=".StudentActivity" android:exported="false" />
     </application>

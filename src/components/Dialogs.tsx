@@ -3,7 +3,7 @@ import { useApp } from '../state'
 import { Sidebar, Toast } from '../App'
 import { EventDetails, NewsDetails, TaskDetails } from './Details'
 import { CourseEditor, EventEditor, GradeEditor, TaskEditor } from './Editors'
-import { Notifications, SearchDialog } from './Lookup'
+import { SearchDialog } from './Lookup'
 import { Help, Install, ProfileMenu } from './Settings'
 import { ImportCalendar } from './ImportCalendar'
 import { RestoreBackup } from './Backup'
@@ -25,8 +25,6 @@ function Contents() {
       return <EventEditor action={active} />
     case 'edit-grade':
       return <GradeEditor action={active} />
-    case 'notifications':
-      return <Notifications />
     case 'profile':
       return <ProfileMenu />
     case 'search':

@@ -633,6 +633,26 @@ final class CoolApi {
         return readScope(expectedOwner, cid);
     }
 
+    // Dates fetches metadata for one authorized course only, without a grade or file sync.
+    JSONObject readSchedule(String expectedOwner, String cid) throws IOException, JSONException {
+        if (!validId(cid) || !validId(expectedOwner)) throw new AccountChanged();
+        budget.set(4_000_000);
+        JSONObject profile = new JSONObject(request("users/self/profile").body);
+        if (!expectedOwner.equals(id(profile))) throw new AccountChanged();
+        Response response;
+        try {
+            response =
+                    request("courses/" + cid + "?include%5B%5D=term&include%5B%5D=syllabus_body");
+        } catch (Denied denied) {
+            if (!denied.invalidQuery) throw denied;
+            response = request("courses/" + cid);
+        }
+        JSONObject course = new JSONObject(response.body);
+        if (!cid.equals(id(course)) || course.optBoolean("access_restricted_by_date"))
+            throw new Denied();
+        return CourseTimetable.cool(course).json();
+    }
+
     private JSONObject readScope(String expectedOwner, String selected)
             throws IOException, JSONException {
         unsupported.clear();
@@ -763,37 +783,52 @@ final class CoolApi {
             } catch (Denied | JSONException inaccessible) {
                 partial = true;
             }
-            try {
-                list(
-                        "calendar_events?type=event&start_date="
-                                + today.minusDays(30)
-                                + "&end_date="
-                                + today.plusDays(120)
-                                + contexts,
-                        5,
-                        raw -> {
-                            String code = Board.str(raw, "effective_context_code");
-                            if (!code.startsWith("course_")) code = Board.str(raw, "context_code");
-                            if (!code.startsWith("course_") || !ids.contains(code.substring(7)))
-                                return;
-                            if (events.length() >= 2000) throw new TooLarge();
-                            events.put(
-                                    fields(
-                                                    raw,
-                                                    "id",
-                                                    "title",
-                                                    "description",
-                                                    "start_at",
-                                                    "end_at",
-                                                    "all_day",
-                                                    "all_day_date",
-                                                    "location_name",
-                                                    "location_address")
-                                            .put("course_id", code.substring(7))
-                                            .put("context_code", code));
-                        });
-            } catch (Denied | JSONException inaccessible) {
-                partial = true;
+            // Canvas accepts at most ten course contexts per calendar call.
+            List<String> courseIds = new ArrayList<>(ids);
+            for (int start = 0; start < courseIds.size(); start += 10) {
+                List<String> slice =
+                        courseIds.subList(start, Math.min(start + 10, courseIds.size()));
+                StringBuilder query = new StringBuilder();
+                for (String cid : slice) query.append("&context_codes%5B%5D=course_").append(cid);
+                try {
+                    list(
+                            "calendar_events?type=event&start_date="
+                                    + today.minusDays(155)
+                                    + "&end_date="
+                                    + today.plusDays(180)
+                                    + query,
+                            5,
+                            raw -> {
+                                String code = Board.str(raw, "effective_context_code");
+                                if (!code.startsWith("course_"))
+                                    code = Board.str(raw, "context_code");
+                                String parent = Board.str(raw, "course_id");
+                                if (code.isEmpty() && validId(parent)) code = "course_" + parent;
+                                if (!code.startsWith("course_")
+                                        || !slice.contains(code.substring(7))
+                                        || !parent.isEmpty() && !code.equals("course_" + parent)
+                                        || raw.optBoolean("hidden")
+                                        || "deleted".equals(Board.str(raw, "workflow_state")))
+                                    return;
+                                if (events.length() >= 2000) throw new TooLarge();
+                                events.put(
+                                        fields(
+                                                        raw,
+                                                        "id",
+                                                        "title",
+                                                        "description",
+                                                        "start_at",
+                                                        "end_at",
+                                                        "all_day",
+                                                        "all_day_date",
+                                                        "location_name",
+                                                        "location_address")
+                                                .put("course_id", code.substring(7))
+                                                .put("context_code", code));
+                            });
+                } catch (Denied | JSONException inaccessible) {
+                    partial = true;
+                }
             }
         }
         return new JSONObject()

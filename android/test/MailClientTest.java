@@ -39,6 +39,41 @@ final class MailClientTest {
                 new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8)));
     }
 
+    private static void homeMail() throws Exception {
+        String date =
+                "Date: Tue, 29 Dec 2026 00:00:00 +0800\r\n"
+                        + "From: Example <sender@example.org>\r\n"
+                        + "Subject: Notice\r\n\r\n";
+        String received =
+                "Received: by inbox.example.org;\r\n Wed, 30 Dec 2026 17:12:00 +0800 (CST)\r\n"
+                        + "Received: by relay.example.org; Wed, 30 Dec 2026 15:01:02 +0800\r\n";
+        Letter delivered = MailClient.header(part(received + date), 2);
+        long time = java.time.Instant.parse("2026-12-30T09:12:00Z").toEpochMilli();
+        equal(time, delivered.received);
+        equal(time, delivered.in(7, Box.INBOX).received);
+        Letter sent = MailClient.header(part(date), 1);
+        equal(sent.key, delivered.key);
+        equal(
+                sent.time,
+                MailClient.header(part("Received: invalid; unknown\r\n" + date), 1).received);
+        equal(sent.time, sent.received);
+        MailClient.Batch mail = new MailClient.Batch(8);
+        mail.letters.add(sent);
+        mail.letters.add(delivered);
+        mail.letters.add(delivered.in(2, Box.TRASH));
+        equal(1, mail.since(time - 1, time, "").size());
+        equal(0, mail.since(time, time + 5000, "").size());
+        equal(0, mail.since(time - 1, time, "other").size());
+        equal(0, mail.since(0, time, "").size());
+        equal(0, mail.since(time - 2, time - 1, "").size());
+        for (int i = 0; i < 5; i++)
+            mail.letters.add(new Letter(i + 3, "id" + i, "a", "a", "", "notice", time + i + 1));
+        equal(6, mail.since(time - 1, time + 100, "").size());
+        equal(time + 5, mail.since(time - 1, time + 100, "").get(0).received);
+        System.out.println(
+                "PASS  Home mail delivery time, account, folder and last-exit boundaries");
+    }
+
     private static void previews() throws Exception {
         String plain = "Content-Type: text/plain; charset=UTF-8\r\n\r\n";
         String html = "Content-Type: text/html; charset=UTF-8\r\n\r\n";
@@ -93,12 +128,12 @@ final class MailClientTest {
         check(clipped.length() <= MailClient.PREVIEW_CHARS && clipped.endsWith("x…"));
         String notice =
                 "<h2 style='color: red'>Study group</h2><div"
-                    + " hidden>private</div><style>body{display:none}</style><iframe"
-                    + " src='https://example.invalid'>ignore</iframe><p><b"
-                    + " onclick='bad()'>Tomorrow</b> <a href='javascript:bad()'>room"
-                    + " 204</a></p><form>password</form><script>bad()</script><img alt='校園公告'"
-                    + " src='https://example.invalid/tracker'>"
-                    + "<table><tr><td>Start</td><td>10am</td></tr></table>";
+                        + " hidden>private</div><style>body{display:none}</style><iframe"
+                        + " src='https://example.invalid'>ignore</iframe><p><b"
+                        + " onclick='bad()'>Tomorrow</b> <a href='javascript:bad()'>room"
+                        + " 204</a></p><form>password</form><script>bad()</script><img alt='校園公告'"
+                        + " src='https://example.invalid/tracker'>"
+                        + "<table><tr><td>Start</td><td>10am</td></tr></table>";
         String formatted = MailClient.formattedText(notice);
         check(formatted.contains("<h2>Study group</h2>") && formatted.contains("<b>Tomorrow</b>"));
         check(
@@ -256,8 +291,8 @@ final class MailClientTest {
                 MailFile.shortcut(
                                 "notes.URL",
                                 "[InternetShortcut]\r\n"
-                                    + "URL=https://example.org/slides.pdf\r\n"
-                                    + "IconFile=bad.exe")
+                                        + "URL=https://example.org/slides.pdf\r\n"
+                                        + "IconFile=bad.exe")
                         .url);
         check(MailFile.shortcut("notes.url", "[InternetShortcut]\nURL=file:///bad") == null);
         equal(
@@ -292,18 +327,18 @@ final class MailClientTest {
         String event =
                 MailFile.card(
                         "BEGIN:VCALENDAR\r\n"
-                            + "BEGIN:VEVENT\r\n"
-                            + "SUMMARY:Course work\r\n"
-                            + " shop\r\n"
-                            + "DTSTART;TZID=Asia/Taipei:20270101T100000\r\n"
-                            + "DTEND:20270101T033000Z\r\n"
-                            + "LOCATION:Lab\\, 2\r\n"
-                            + "URL:https://example.org/lab\r\n"
-                            + "BEGIN:VALARM\r\n"
-                            + "DESCRIPTION:Alarm hidden\r\n"
-                            + "END:VALARM\r\n"
-                            + "END:VEVENT\r\n"
-                            + "END:VCALENDAR",
+                                + "BEGIN:VEVENT\r\n"
+                                + "SUMMARY:Course work\r\n"
+                                + " shop\r\n"
+                                + "DTSTART;TZID=Asia/Taipei:20270101T100000\r\n"
+                                + "DTEND:20270101T033000Z\r\n"
+                                + "LOCATION:Lab\\, 2\r\n"
+                                + "URL:https://example.org/lab\r\n"
+                                + "BEGIN:VALARM\r\n"
+                                + "DESCRIPTION:Alarm hidden\r\n"
+                                + "END:VALARM\r\n"
+                                + "END:VEVENT\r\n"
+                                + "END:VCALENDAR",
                         false,
                         false);
         check(
@@ -316,11 +351,11 @@ final class MailClientTest {
         String person =
                 MailFile.card(
                         "BEGIN:VCARD\n"
-                            + "FN:圖書館\n"
-                            + "item1.EMAIL:desk@example.org\n"
-                            + "PHOTO;ENCODING=b:xyz\n"
-                            + "URL:https://example.org/library\n"
-                            + "END:VCARD",
+                                + "FN:圖書館\n"
+                                + "item1.EMAIL:desk@example.org\n"
+                                + "PHOTO;ENCODING=b:xyz\n"
+                                + "URL:https://example.org/library\n"
+                                + "END:VCARD",
                         true,
                         true);
         check(
@@ -416,10 +451,10 @@ final class MailClientTest {
                         == null);
         System.out.println(
                 "PASS  Webmail file response types, encodings, sign-in fallback, cancellation and"
-                    + " size limits");
+                        + " size limits");
         System.out.println(
                 "PASS  attachment signatures, Unicode names, link captions, URL validation and"
-                    + " shortcuts");
+                        + " shortcuts");
     }
 
     /** Replaces only the Android-specific key provider and private file location. */
@@ -658,6 +693,7 @@ final class MailClientTest {
 
     public static void main(String[] args) throws Exception {
         validation();
+        homeMail();
         previews();
         attachments();
         linksAndFiles();
@@ -769,6 +805,39 @@ final class MailClientTest {
             check(!student.send("archive-failure@example.org", "delivered", "not saved", ""));
             student.enableFolders(storage);
             equal(1, student.recent(Box.SENT, 0).total);
+        }
+        try (MailClient account = new MailClient("home", "test-only".toCharArray(), 0)) {
+            account.enableFolders(new TestFolders(Path.of(args[1], "home")));
+            int[] slice = {0};
+            MailClient.Batch preview =
+                    account.homeHeaders(
+                            0,
+                            rows -> {
+                                slice[0]++;
+                                equal(3, rows.letters.size());
+                                check(
+                                        rows.letters.stream()
+                                                .allMatch(message -> message.preview.isEmpty()));
+                                check(
+                                        rows.since(
+                                                        System.currentTimeMillis(),
+                                                        System.currentTimeMillis(),
+                                                        account.owner)
+                                                .isEmpty());
+                            },
+                            () -> false);
+            equal(1, slice[0]);
+            equal(5, preview.letters.size());
+            equal("", preview.letters.get(0).preview);
+            equal(
+                    preview.letters.get(0).key,
+                    account.homeHeaders(0, () -> false).letters.get(0).key);
+            MailClient.Batch inbox = account.recent(0);
+            equal(5, inbox.letters.size());
+            check(!inbox.letters.get(0).preview.isEmpty());
+            equal(preview.letters.get(0).key, inbox.letters.get(0).key);
+            equal("", account.homeHeaders(0, () -> false).letters.get(0).preview);
+            equal(inbox.letters.get(0).preview, account.recent(0).letters.get(0).preview);
         }
         for (String scenario : new String[] {"delta", "uidless", "single", "priority", "large"}) {
             try (MailClient account = new MailClient(scenario, "test-only".toCharArray(), 0)) {

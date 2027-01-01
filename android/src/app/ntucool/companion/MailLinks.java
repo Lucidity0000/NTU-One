@@ -47,7 +47,7 @@ final class MailLinks {
 
         @Override
         public void updateDrawState(TextPaint paint) {
-            paint.setColor(BLUE);
+            paint.setColor(a.fg(BLUE));
             paint.setUnderlineText(true);
         }
     }

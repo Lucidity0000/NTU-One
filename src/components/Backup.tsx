@@ -82,7 +82,7 @@ export function RestoreBackup() {
       )
       return
     }
-    notify(t('Personal planner restored', '已還原個人計畫'))
+    notify(t('Backup restored', '已還原備份'))
   }
   return (
     <>
@@ -140,8 +140,8 @@ export function RestoreBackup() {
               <div className="confirm-area">
                 <p>
                   {t(
-                    'This will replace your current personal planner. Download a copy first to keep it.',
-                    '還原後會取代目前的個人計畫。如需保留原有資料，請先下載備份。',
+                    'This will replace your local data. Download a copy first to keep it.',
+                    '還原後會取代本機資料。如需保留原有資料，請先下載備份。',
                   )}
                 </p>
                 <div className="btns">

@@ -146,13 +146,18 @@ final class Homework {
         final List<CourseApi.Entry> files = new ArrayList<>();
 
         Attempt(JSONObject json) {
+            this(json, null);
+        }
+
+        Attempt(JSONObject json, String displayedAnswer) {
             number = Math.max(0, json.optInt("attempt", 0));
             state = str(json, "workflow_state");
             type = str(json, "submission_type");
             id = str(json, "id");
             when = instant(json, "submitted_at");
             late = json.optBoolean("late");
-            if (Mode.TEXT.wire.equals(type) && str(json, "body").length() <= 320000) {
+            if (displayedAnswer != null) answer = displayedAnswer;
+            else if (Mode.TEXT.wire.equals(type) && str(json, "body").length() <= 320000) {
                 Document doc = Jsoup.parseBodyFragment(str(json, "body"));
                 doc.select("script,style,noscript,template,form,iframe,object,embed,[hidden]")
                         .remove();

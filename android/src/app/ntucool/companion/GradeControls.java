@@ -96,8 +96,8 @@ final class GradeControls {
                 a.note(
                         t(
                                 "Both category and item percentages refer to the final grade."
-                                    + " Automatic items split the remaining weight by points"
-                                    + " possible. Unscored work keeps its share.",
+                                        + " Automatic items split the remaining weight by points"
+                                        + " possible. Unscored work keeps its share.",
                                 "類別與項目的百分比皆為佔總成績比例。自動項目依滿分比例分配剩餘權重，尚未評分的項目也會保留比例。")));
         a.space(p, 12);
         a.add(
@@ -176,7 +176,7 @@ final class GradeControls {
                 a.note(
                         t(
                                 "Leave blank to split the remaining course weight by points. Enter"
-                                    + " 0 to give this category no weight.",
+                                        + " 0 to give this category no weight.",
                                 "留白可依滿分比例分配課程剩餘權重，輸入 0 表示此類別不計分。")));
         if (!fresh && prior.assigned > 0) {
             a.space(p, 7);
@@ -323,12 +323,12 @@ final class GradeControls {
                         a.note(
                                 t(
                                         "A released COOL score replaces this estimate in the"
-                                            + " calculation.",
+                                                + " calculation.",
                                         "COOL 公布成績後，計算時會自動使用實際得分。")));
             } else target = null;
             excluded = new CheckBox(a);
             excluded.setText(t("Exclude from estimate", "不列入試算"));
-            excluded.setTextColor(INK);
+            excluded.setTextColor(a.fg(INK));
             excluded.setChecked(
                     previous != null && previous.has("excluded")
                             ? previous.optBoolean("excluded")

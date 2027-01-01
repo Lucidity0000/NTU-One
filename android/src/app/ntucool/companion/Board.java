@@ -46,6 +46,15 @@ final class Board {
             Comparator.comparing((JSONObject obj) -> obj.optBoolean("done"))
                     .thenComparing(byDeadline(false));
 
+    private static final Comparator<JSONObject> NEWEST_DUE = byDeadline(true);
+    private static final Comparator<JSONObject> COURSE_TASK_ORDER =
+            Comparator.comparing((JSONObject obj) -> obj.optBoolean("done"))
+                    .thenComparing(
+                            (left, right) ->
+                                    left.optBoolean("done")
+                                            ? NEWEST_DUE.compare(left, right)
+                                            : TASK_ORDER.compare(left, right));
+
     private static Comparator<JSONObject> byDeadline(boolean latestFirst) {
         Comparator<String> times =
                 latestFirst ? Comparator.reverseOrder() : Comparator.naturalOrder();
@@ -94,6 +103,28 @@ final class Board {
     static String name(JSONObject item, String field, boolean chinese) {
         String zh = str(item, field + "Zh");
         return chinese && !zh.isEmpty() ? zh : str(item, field);
+    }
+
+    // A COOL course code is often the full course name. Use it only as a fallback.
+    static String courseTitle(JSONObject course, boolean chinese) {
+        String title = name(course, "title", chinese).trim();
+        if (title.isEmpty()) title = str(course, "titleZh").trim();
+        if (title.isEmpty()) title = str(course, "code").trim();
+        return displayTitle(title, chinese);
+    }
+
+    static String displayTitle(String title, boolean chinese) {
+        String[] parts = title.trim().split("\\s*(?:[/／|｜]|[\\r\\n]+)\\s*");
+        if (parts.length == 2 && !parts[0].isEmpty() && !parts[1].isEmpty()) {
+            if (parts[0].equalsIgnoreCase(parts[1])) return parts[0];
+            // Android 8/9 ICU does not accept the desktop Java IsHan pattern.
+            boolean left = parts[0].codePoints().anyMatch(Character::isIdeographic);
+            boolean right = parts[1].codePoints().anyMatch(Character::isIdeographic);
+            // Keep technical names such as Input/Output and mixed-language titles intact.
+            if (left != right && parts[left ? 1 : 0].matches(".*[A-Za-z]{3,}.*"))
+                return parts[left == chinese ? 0 : 1];
+        }
+        return title;
     }
 
     static String text(InputStream stream, int max) throws IOException {
@@ -218,7 +249,7 @@ final class Board {
                                 .thenComparingInt(Board::position));
                 break;
             case "tasks":
-                rows.sort(TASK_ORDER);
+                rows.sort(courseId == null ? TASK_ORDER : COURSE_TASK_ORDER);
                 break;
             case "grades":
                 GradePlan.pending(this, rows, courseId);

@@ -70,8 +70,8 @@ export function ProfileMenu() {
               : connected
                 ? t('NTU COOL · Connected', 'NTU COOL · 已連線')
                 : android
-                  ? t('Personal · This device', '個人 · 此裝置')
-                  : t('Personal · This browser', '個人 · 此瀏覽器')}
+                  ? t('On this device', '此裝置')
+                  : t('In this browser', '此瀏覽器')}
           </p>
         </div>
         <IconButton icon={X} label={t('Close', '關閉')} onClick={close} />
@@ -105,6 +105,29 @@ export function ProfileMenu() {
             </button>
           </form>
         )}
+        {!connected && (
+          <>
+            <div className="account-rows">
+              <button onClick={() => changeWorkspace(demo ? 'personal' : 'demo')}>
+                <UserRound size={18} />
+                {demo ? t('Exit demo', '離開示範') : t('Explore demo', '查看示範')}
+              </button>
+              <button onClick={() => open({ kind: 'import' })}>
+                <FileUp size={18} />
+                {t('Import calendar', '匯入行事曆')}
+              </button>
+            </div>
+            {!demo && <BackupControls />}
+          </>
+        )}
+        {!installed && !portable && (
+          <div className="account-rows">
+            <button onClick={() => open({ kind: 'install' })}>
+              <Download size={18} />
+              {t('Install app', '安裝應用程式')}
+            </button>
+          </div>
+        )}
         {connected ? (
           <>
             <div className="account-rows">
@@ -137,25 +160,15 @@ export function ProfileMenu() {
             </div>
           </>
         ) : (
-          <>
-            <div className="account-rows">
-              <button onClick={() => changeWorkspace(demo ? 'personal' : 'demo')}>
-                <UserRound size={18} />
-                {demo ? t('Use personal planner', '使用個人計畫') : t('Explore demo', '查看示範')}
-              </button>
-              <button onClick={() => open({ kind: 'import' })}>
-                <FileUp size={18} />
-                {t('Import calendar', '匯入行事曆')}
-              </button>
-              {ready && (
+          ready && (
+            <>
+              <div className="account-rows">
                 <a href="/api/connect">
                   <GraduationCap size={18} />
                   {t('Connect NTU COOL', '連線至 NTU COOL')}
                   <ArrowUpRight size={16} />
                 </a>
-              )}
-            </div>
-            {ready && (
+              </div>
               <div className="account-info">
                 <p>
                   {t(
@@ -164,17 +177,8 @@ export function ProfileMenu() {
                   )}
                 </p>
               </div>
-            )}
-            {!demo && <BackupControls />}
-          </>
-        )}
-        {!installed && !portable && (
-          <div className="account-rows">
-            <button onClick={() => open({ kind: 'install' })}>
-              <Download size={18} />
-              {t('Install app', '安裝應用程式')}
-            </button>
-          </div>
+            </>
+          )
         )}
         <div className="account-info">
           {demo && (
@@ -182,8 +186,8 @@ export function ProfileMenu() {
               button={t('Reset demo data', '重設示範資料')}
               confirm={t('Reset demo', '重設示範')}
               detail={t(
-                'Restore the original sample courses and remove your edits to the demo? Your personal planner will be kept.',
-                '還原範例並移除示範中的變更？個人計畫會保留。',
+                'Restore the original sample courses and remove your edits to the demo? Saved courses outside the demo will be kept.',
+                '還原範例並移除示範中的變更？其他已儲存的課程會保留。',
               )}
               action={() => changeWorkspace('demo', sampleBoard())}
             />
@@ -212,8 +216,8 @@ export function Help() {
         <h3>{t('Getting started', '開始使用')}</h3>
         <p>
           {t(
-            'This independent app starts with a demo student. Choose Use personal planner from the avatar menu to start your own, or import a saved calendar.',
-            '此非官方應用程式預設使用示範學生。請點選頭像並選擇「使用個人計畫」，或匯入已儲存的行事曆。',
+            'This independent app starts with a demo student. Choose Exit demo from the avatar menu to add your own courses, or import a saved calendar.',
+            '此非官方應用程式預設使用示範學生。請點選頭像並選擇「離開示範」，或匯入已儲存的行事曆。',
           )}
         </p>
         <div className="btns">

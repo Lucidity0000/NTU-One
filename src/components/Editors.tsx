@@ -261,7 +261,10 @@ export function TaskEditor({ action }: { action: EditAction }) {
   const { error, value, saved, removed, titleError } = useForm()
   const finishTask = () => {
     saved()
-    if (route.page === 'calendar' && due && date !== (route.param || today)) navigate('calendar', date)
+    if (route.page === 'calendar' && route.param !== 'todos') {
+      if (!due) navigate('assignments')
+      else if (date !== (route.param || today)) navigate('calendar', date)
+    }
   }
   const save: Save = (e) => {
     e.preventDefault()
@@ -409,7 +412,7 @@ export function TaskEditor({ action }: { action: EditAction }) {
 }
 
 export function EventEditor({ action }: { action: EditAction }) {
-  const { board, courseById, update, t, title, body, today, lang } = useApp()
+  const { board, courseById, update, t, title, body, today, lang, navigate, route } = useApp()
   const event = board.events.find((it) => it.id === action.id)
   const initial = courseById(action.courseId || '')
   const [name, setName] = useState(event ? title(event) : initial ? title(initial) : '')
@@ -444,6 +447,7 @@ export function EventEditor({ action }: { action: EditAction }) {
     }
     update((b) => ({ ...b, events: upsert(b.events, next) }))
     saved()
+    if (route.page === 'assignments' || route.page === 'calendar') navigate('calendar', date)
   }
   const del = () => {
     update((b) => ({ ...b, events: b.events.filter((k) => k.id !== event?.id) }))

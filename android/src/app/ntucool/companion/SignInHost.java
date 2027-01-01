@@ -55,7 +55,7 @@ abstract class SignInHost extends Design {
             content.setImportantForAccessibility(
                     View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             progress = place(shell, new ScrollView(this), MATCH, MATCH, Gravity.CENTER, 0, 0);
-            progress.setBackgroundColor(FAINT);
+            progress.setBackgroundColor(bg(FAINT));
             progress.setFillViewport(true);
             progress.setClickable(true);
             progress.setSaveEnabled(false);

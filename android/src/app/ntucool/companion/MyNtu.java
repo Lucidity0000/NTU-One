@@ -65,6 +65,14 @@ final class MyNtu {
     }
 
     void visit(Site site) {
+        if ("map".equals(site.id)) {
+            CampusMap.show(a, "");
+            return;
+        }
+        if ("calendar".equals(site.id)) {
+            a.academicCalendar.show();
+            return;
+        }
         if ("ntu375".equals(site.id)) site = MyNtuSites.find("grades");
         if (site.academic()) {
             if (a.demo) AcademicPanel.demo(a, site);
@@ -130,7 +138,7 @@ final class MyNtu {
                 p,
                 favorites ? t("Favorites", "常用服務") : t("Services", "校園服務"),
                 a.linkButton(t("Customize", "自訂"), this::configure));
-        if (favorites) group(p, choices.favorites);
+        if (favorites) group(a.add(p, a.card()), choices, true);
         if (choices.services.isEmpty())
             a.add(p, a.note(t("Choose the services you want to see here.", "請加入要在此顯示的服務。")));
         List<Site> others = choices.others();
@@ -139,7 +147,7 @@ final class MyNtu {
                 a.space(p, 11);
                 a.section(p, t("Other services", "其他服務"), null);
             }
-            group(p, others);
+            group(a.add(p, a.card()), choices, false);
         }
         a.space(p, 12);
         a.menu(
@@ -152,8 +160,17 @@ final class MyNtu {
                 a.campus::autoLogin);
     }
 
-    private void group(LinearLayout parent, List<Site> sites) {
-        LinearLayout card = a.add(parent, a.card());
+    private void group(LinearLayout card, MyNtuOptions choices, boolean pinned) {
+        card.removeAllViews();
+        List<Site> sites = pinned ? choices.favorites : choices.others();
+        DragRows drag =
+                new DragRows(
+                        a,
+                        (from, to) -> {
+                            choices.reorder(pinned, from, to);
+                            persistOrder(choices);
+                            group(card, choices, pinned);
+                        });
         for (Site s : sites) {
             String detail =
                     s.id.equals("courses")
@@ -165,7 +182,10 @@ final class MyNtu {
                                                     ? t("Preview sample records", "查看範例紀錄")
                                                     : t("Native records", "原生紀錄")
                                             : null;
-            a.menu(card, s.icon, s.label(a.zh), detail, () -> visit(s));
+            if (card.getChildCount() > 0) a.rule(card);
+            LinearLayout line = a.add(card, a.row());
+            a.fill(line, a.rowButton(s.icon, s.label(a.zh), detail, BLUE, () -> visit(s)));
+            if (sites.size() > 1) drag.add(line, s.label(a.zh));
         }
     }
 
@@ -236,8 +256,9 @@ final class MyNtu {
                 p,
                 a.text(
                         t(
-                                "Tap a star to pin a service. Use the arrows to change its order.",
-                                "點選星號加入常用服務，使用箭頭調整順序。"),
+                                "Tap a star to pin a service. Drag a handle to reorder either"
+                                        + " list.",
+                                "點選星號加入常用服務，拖曳右側把手調整各清單的順序。"),
                         13,
                         520,
                         MUTED));
@@ -252,17 +273,38 @@ final class MyNtu {
 
     private void reorder(LinearLayout list, MyNtuOptions choices) {
         list.removeAllViews();
-        for (Site site : choices.favorites) favoriteRow(list, choices, site, true);
-        for (Site site : choices.others()) favoriteRow(list, choices, site, false);
+        for (boolean pinned : new boolean[] {true, false}) {
+            List<Site> sites = pinned ? choices.favorites : choices.others();
+            if (sites.isEmpty()) continue;
+            if (!pinned)
+                a.add(list, a.pad(a.text(t("Other services", "其他服務"), 13, 700, MUTED), 14, 11));
+            DragRows drag =
+                    new DragRows(
+                            a,
+                            (from, to) -> {
+                                choices.reorder(pinned, from, to);
+                                save(list, choices);
+                            });
+            for (Site site : sites)
+                favoriteRow(list, choices, site, pinned, sites.size() > 1 ? drag : null);
+        }
     }
 
     private void save(LinearLayout list, MyNtuOptions choices) {
-        prefs.edit().putString(FAVORITES, choices.ids()).apply();
+        persistOrder(choices);
         if (StudentActivity.MYNTU.equals(a.page)) a.render(true);
         reorder(list, choices);
     }
 
-    private void favoriteRow(LinearLayout list, MyNtuOptions choices, Site site, boolean pinned) {
+    private void persistOrder(MyNtuOptions choices) {
+        prefs.edit()
+                .putString(MEMBERS, choices.membership())
+                .putString(FAVORITES, choices.ids())
+                .apply();
+    }
+
+    private void favoriteRow(
+            LinearLayout list, MyNtuOptions choices, Site site, boolean pinned, DragRows drag) {
         if (list.getChildCount() > 0) a.rule(list);
         LinearLayout line = a.add(list, a.pad(a.row(), 3, 1));
         String name = site.label(a.zh);
@@ -279,35 +321,7 @@ final class MyNtu {
                     choices.toggle(site);
                     save(list, choices);
                 });
-        if (pinned) {
-            int index = choices.favorites.indexOf(site);
-            if (index > 0)
-                a.fit(
-                        line,
-                        a.tool(
-                                "ArrowUp",
-                                t("Move up ", "上移 ") + name,
-                                BLUE,
-                                18,
-                                44,
-                                () -> {
-                                    choices.move(site, -1);
-                                    save(list, choices);
-                                }));
-            if (index + 1 < choices.favorites.size())
-                a.fit(
-                        line,
-                        a.tool(
-                                "ArrowDown",
-                                t("Move down ", "下移 ") + name,
-                                BLUE,
-                                18,
-                                44,
-                                () -> {
-                                    choices.move(site, 1);
-                                    save(list, choices);
-                                }));
-        }
+        if (drag != null) drag.add(line, name);
     }
 
     private void startPicker() {

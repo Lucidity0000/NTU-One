@@ -110,7 +110,7 @@ function Greeting() {
 }
 
 function TodaySchedule() {
-  const { t, lang, today, board, navigate, open } = useApp()
+  const { t, lang, today, board, navigate } = useApp()
   const [selected, select] = useState('')
   const date = selected || today
   const events = eventsOn(board.events, date)
@@ -177,9 +177,8 @@ function TodaySchedule() {
           )}
           {!events.length && (
             <Empty icon={Clock3} heading={t('No events scheduled', '尚無行程')}>
-              <button className="link" onClick={() => open({ kind: 'edit-event', date })}>
-                <Plus size={15} />
-                {t('Add event', '新增行程')}
+              <button className="link" onClick={() => navigate('calendar', date)}>
+                {t('View tasks for this day', '查看當日待辦')}
               </button>
             </Empty>
           )}

@@ -55,6 +55,20 @@ final class CourseDemo implements Homework.Writer {
         return firstPractice && !"hw2".equals(taskId) && !"ps3".equals(taskId);
     }
 
+    JSONObject file(String course, String owner, CourseApi.Entry item) throws Exception {
+        if (!item.assignment.isEmpty() && !taskId.isEmpty())
+            return row(
+                    "id",
+                    item.id,
+                    "display_name",
+                    item.name,
+                    "content-type",
+                    item.mime,
+                    "size",
+                    item.size);
+        return CourseApi.resolve(course, owner, zh, this, item);
+    }
+
     void write(CourseActivity a, String id, OutputStream out) throws IOException {
         if ("53".equals(id)) {
             out.write(checklistText().getBytes(java.nio.charset.StandardCharsets.UTF_8));

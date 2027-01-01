@@ -458,23 +458,29 @@ final class PlannerCalendar {
     }
 
     static String export(Board board, boolean zh) {
+        return export(board, zh, false);
+    }
+
+    static String export(Board board, boolean zh, boolean todos) {
         StringBuilder out =
                 new StringBuilder(
                         "BEGIN:VCALENDAR\r\n"
-                            + "VERSION:2.0\r\n"
-                            + "PRODID:-//NTU One//Student Planner//EN\r\n"
-                            + "CALSCALE:GREGORIAN\r\n"
-                            + "X-WR-CALNAME:NTU One\r\n");
+                                + "VERSION:2.0\r\n"
+                                + "PRODID:-//NTU One//Student Planner//EN\r\n"
+                                + "CALSCALE:GREGORIAN\r\n"
+                                + "X-WR-CALNAME:NTU One\r\n");
         String stamp = LocalDateTime.now(ZoneOffset.UTC).format(BASIC) + "Z";
         for (String key : new String[] {"events", "tasks"})
             for (JSONObject item : board.tables.get(key).values()) {
                 boolean task = key.equals("tasks");
                 String id = str(item, "id"), begin = str(item, task ? "due" : "start");
-                if (begin.isEmpty()) continue;
+                if (todos && (!task || item.optBoolean("done"))) continue;
+                if (begin.isEmpty() && !todos) continue;
+                String type = begin.isEmpty() ? "VTODO" : "VEVENT";
                 JSONObject c = board.course(item);
                 String title = name(item, "title", zh), course = name(c, "title", zh);
                 String uid = id.startsWith("ics:") ? id.substring(4) : id + "@cool-companion.local";
-                line(out, "BEGIN:VEVENT");
+                line(out, "BEGIN:" + type);
                 line(out, "UID:" + escape(uid));
                 line(out, "DTSTAMP:" + stamp);
                 line(
@@ -486,7 +492,7 @@ final class PlannerCalendar {
                 }
                 line(out, "X-COOL-KIND:" + (task ? "TASK" : "EVENT"));
                 if (task) {
-                    line(out, "DTSTART:" + utc(begin));
+                    if (!begin.isEmpty()) line(out, "DTSTART:" + utc(begin));
                     line(out, "X-COOL-DONE:" + (item.optBoolean("done") ? "TRUE" : "FALSE"));
                 } else {
                     String end = str(item, "end"), until = str(item, "weeklyUntil");
@@ -515,7 +521,7 @@ final class PlannerCalendar {
                 String body = name(item, "body", zh), url = link(str(item, "url"));
                 if (!body.isEmpty()) line(out, "DESCRIPTION:" + escape(body));
                 if (!url.isEmpty()) line(out, "URL:" + url);
-                line(out, "END:VEVENT");
+                line(out, "END:" + type);
             }
         line(out, "END:VCALENDAR");
         return out.toString();

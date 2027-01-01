@@ -9,7 +9,6 @@ import android.content.Intent;
 import android.net.Uri;
 import android.text.InputType;
 import android.view.View;
-import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 
@@ -43,7 +42,6 @@ final class Documents {
 
     void feedEntry() {
         LinearLayout p = a.sheet(t("COOL calendar feed", "COOL 行事曆摘要"));
-        a.dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         a.add(
                 p,
                 a.note(
@@ -138,12 +136,51 @@ final class Documents {
                 });
     }
 
+    void clearCourseCache() {
+        a.confirm(
+                t("Clear course cache?", "清除課程快取？"),
+                t(
+                        "Remove offline course pages and temporary file copies. Files saved to"
+                            + " Downloads stay on your device.",
+                        "移除離線課程頁面與暫存檔。下載到裝置的檔案會保留。"),
+                t("Clear cache", "清除快取"),
+                true,
+                () ->
+                        io.execute(
+                                () -> {
+                                    boolean ok;
+                                    try {
+                                        ok =
+                                                a.getContentResolver()
+                                                                .call(
+                                                                        CoolProvider.ACTIVE,
+                                                                        "clearCourseCache",
+                                                                        null,
+                                                                        null)
+                                                        != null;
+                                    } catch (RuntimeException error) {
+                                        ok = false;
+                                    }
+                                    String message =
+                                            ok
+                                                    ? t("Course cache cleared", "已清除課程快取")
+                                                    : t(
+                                                            "Couldn’t clear all course files",
+                                                            "有課程檔案無法清除");
+                                    a.runOnUiThread(
+                                            () -> {
+                                                if (!a.isDestroyed() && !a.isFinishing())
+                                                    a.toast(message);
+                                            });
+                                }));
+    }
+
     void restore() {
         pick(true);
     }
 
     private void pick(boolean json) {
-        a.closeSheet();
+        if (!a.sections.inProfile()) a.closeSheet();
         String[] types =
                 json
                         ? new String[] {
@@ -180,7 +217,7 @@ final class Documents {
 
     void backup() {
         if (a.demo || a.board.size() == 0) {
-            a.toast(t("Add personal planner items first.", "請先新增個人計畫項目。"));
+            a.toast(t("Add some data first.", "請先新增資料。"));
             return;
         }
         a.confirm(
@@ -203,11 +240,22 @@ final class Documents {
         save(false);
     }
 
+    void todos() {
+        save(false, true);
+    }
+
     private void save(boolean json) {
-        a.closeSheet();
+        save(json, false);
+    }
+
+    private void save(boolean json, boolean todos) {
+        if (!a.sections.inProfile()) a.closeSheet();
         if (json && a.demo) return;
-        String name = json ? "NTU-One-" + a.today() + ".json" : "NTU-One.ics";
-        output = json ? a.board.json(true) : PlannerCalendar.export(a.board, a.zh);
+        String name =
+                json
+                        ? "NTU-One-" + a.today() + ".json"
+                        : todos ? "NTU-One-Todos.ics" : "NTU-One.ics";
+        output = json ? a.board.json(true) : PlannerCalendar.export(a.board, a.zh, todos);
         if (output == null
                 || (json && output.getBytes(StandardCharsets.UTF_8).length > Board.MAX_BYTES)) {
             output = null;
@@ -320,14 +368,15 @@ final class Documents {
                 a.note(
                         restore
                                 ? t(
-                                        "Restoring replaces your personal courses, tasks, events"
-                                                + " and grades on this device.",
-                                        "還原會取代此裝置上個人計畫的課程、待辦、行程與成績。")
+                                        "Restoring replaces local courses, tasks, events and"
+                                            + " grades. Your COOL account stays separate. Return to"
+                                            + " it from Home.",
+                                        "還原會取代本機的課程、待辦、行程與成績。COOL 帳號資料會保留，您可從首頁切回。")
                                 : t(
-                                        "Add to your personal planner. Matching entries will be"
+                                        "Add to your calendar. Matching entries will be"
                                                 + " updated. Personal dates, completion status and"
                                                 + " notes stay intact.",
-                                        "加入個人計畫，更新相同項目，保留自訂期限、完成狀態與私人筆記。")));
+                                        "加入行事曆，更新相同項目，保留自訂期限、完成狀態與私人筆記。")));
         a.space(p, 14);
         String[] names = {
             t("Courses", "課程"), t("Tasks", "待辦"), t("Events", "行程"), t("Grades", "成績")
@@ -367,14 +416,22 @@ final class Documents {
         a.add(
                 p,
                 a.button(
-                        restore ? t("Replace personal planner", "取代個人計畫") : title,
+                        restore ? t("Replace local data", "取代本機資料") : title,
                         true,
                         () -> {
                             try {
-                                Board next = restore ? incoming : a.personal().merge(incoming);
+                                if (!restore && a.localReadError) throw new IOException();
+                                Board next =
+                                        restore
+                                                ? incoming
+                                                : (a.demo ? a.personal() : a.board).merge(incoming);
                                 if (next.json(true).getBytes(StandardCharsets.UTF_8).length
                                         > Board.MAX_BYTES) throw new IOException();
-                                a.importPersonal(next);
+                                if (restore || a.demo) a.importPersonal(next);
+                                else {
+                                    a.board = next;
+                                    a.changed();
+                                }
                                 a.toast(
                                         restore
                                                 ? t("Backup restored", "已還原備份")

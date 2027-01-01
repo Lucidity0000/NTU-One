@@ -60,7 +60,7 @@ final class Editors {
         c.setText("  " + label);
         c.setContentDescription(label);
         c.setTextSize(14);
-        c.setTextColor(INK);
+        c.setTextColor(a.fg(INK));
         c.setTypeface(a.font(550));
         c.setChecked(initial);
         c.setMinHeight(a.dp(45));
@@ -114,7 +114,7 @@ final class Editors {
                                         a.changed();
                                     });
                         });
-        remove.setTextColor(RED);
+        remove.setTextColor(a.fg(RED));
         a.add(p, remove);
     }
 
@@ -507,7 +507,11 @@ final class Editors {
 
     // Keep the changed task in view when a date edit moves it to another day or month.
     private void followDate(String date) {
-        if (CALENDAR.equals(a.page) && !date.isEmpty()) a.selected = LocalDate.parse(day(date));
+        if (!TASKS.equals(a.page) || !a.sections.daySelected) return;
+        if (date.isEmpty()) {
+            a.sections.daySelected = false;
+            a.filter = "all";
+        } else a.selected = LocalDate.parse(day(date));
     }
 
     private void saveDeadline(JSONObject task, String date) {
@@ -564,7 +568,7 @@ final class Editors {
 
     void openTask(JSONObject task) {
         Intent assignment = CourseActivity.assignment(a, task);
-        if (assignment != null) a.campus.course(assignment);
+        if (assignment != null) a.expandTask(task, assignment);
         else taskDetail(task);
     }
 
@@ -725,7 +729,11 @@ final class Editors {
                     put(e, "end", finish);
                     put(e, "allDay", allDay.isChecked());
                     put(e, "weeklyUntil", weekly.isChecked() ? last.date.toString() : null);
-                    if (CALENDAR.equals(a.page)) a.selected = begins.date;
+                    if (TASKS.equals(a.page)) {
+                        a.sections.daySelected = true;
+                        a.selected = begins.date;
+                        if (!a.courseFilter.isEmpty()) a.courseFilter = who.id;
+                    }
                     store(EVENTS, e);
                 });
     }

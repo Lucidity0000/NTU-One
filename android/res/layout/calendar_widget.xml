@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:id="@+id/cal_root" android:orientation="vertical"
+    android:background="@drawable/widget_dark" android:paddingHorizontal="5dp"
+    android:paddingBottom="3dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="36dp"
+        android:baselineAligned="false" android:gravity="center_vertical">
+        <TextView android:id="@+id/cal_title" android:layout_height="match_parent"
+            android:layout_width="0dp" android:layout_weight="1" android:gravity="center_vertical"
+            android:paddingStart="7dp" android:paddingEnd="1dp" android:textSize="14sp"
+            android:maxLines="1" android:ellipsize="end" android:textColor="#EDF3FF"
+            android:textStyle="bold" android:text="@string/go_calendar"/>
+        <TextView android:id="@+id/cal_span" style="@style/WidgetAction" android:layout_width="39dp"/>
+        <TextView android:id="@+id/cal_before" style="@style/WidgetAction" android:text="‹" android:textSize="23dp"/>
+        <TextView android:id="@+id/cal_today" style="@style/WidgetAction" android:layout_width="43dp"/>
+        <TextView android:id="@+id/cal_after" style="@style/WidgetAction" android:text="›" android:textSize="23dp"/>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/cal_weekdays" android:orientation="horizontal"
+        android:layout_width="match_parent" android:layout_height="16dp" android:baselineAligned="false"/>
+    <LinearLayout android:id="@+id/cal_grid" android:orientation="vertical"
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:gravity="center">
+        <ImageView android:layout_width="wrap_content" android:layout_height="match_parent"
+            android:src="@drawable/go_calendar" android:contentDescription="@string/go_calendar"/>
+    </LinearLayout>
+    <TextView android:id="@+id/cal_legend" android:gravity="center"
+        android:layout_width="match_parent" android:layout_height="18dp" android:textSize="11sp"
+        android:maxLines="1" android:ellipsize="end" android:visibility="gone"/>
+</LinearLayout>

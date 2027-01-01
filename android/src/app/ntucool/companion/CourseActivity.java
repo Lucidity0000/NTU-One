@@ -10,7 +10,6 @@ import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.view.Gravity;
 import android.view.View;
-import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -109,6 +108,7 @@ public final class CourseActivity extends Design {
         final Entry item;
         int offset, number = 1;
         Result data;
+        boolean saved;
 
         Visit(Entry item) {
             this.item = item;
@@ -117,6 +117,7 @@ public final class CourseActivity extends Design {
 
     private String course, owner, title;
     private CourseDemo sample;
+    CourseCache cache;
     private LinearLayout tabs, body;
     private ScrollView scroll;
     private View layout;
@@ -128,7 +129,6 @@ public final class CourseActivity extends Design {
     private CourseMedia media;
     private CourseDownload downloading;
     private MailAttachments documents;
-    private HomeworkView homework;
     private final ArrayList<String> confirmed = new ArrayList<>();
 
     @Override
@@ -146,6 +146,8 @@ public final class CourseActivity extends Design {
             return;
         }
         boolean demo = intent.getBooleanExtra("demo", false);
+        if (!demo && CoolApi.validId(owner))
+            cache = new CourseCache(getCacheDir(), owner, course, zh);
         if (demo) {
             sample =
                     new CourseDemo(
@@ -155,7 +157,7 @@ public final class CourseActivity extends Design {
                             intent.getStringExtra("teacher"),
                             intent.hasExtra("assignment"));
             if (intent.hasExtra("demoTask")) sample.task(intent);
-        } else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        }
         setupWindow();
         if (Build.VERSION.SDK_INT >= 29)
             shell.setImportantForContentCapture(
@@ -170,7 +172,15 @@ public final class CourseActivity extends Design {
                 finish();
                 return;
             }
-            showHomework(assignment);
+            // A direct session-renewal result has no previous module row to attach to.
+            scroll = place(shell, new ScrollView(this), MATCH, MATCH, Gravity.CENTER, 0, 0);
+            LinearLayout host = column();
+            scroll.addView(host, new FrameLayout.LayoutParams(MATCH, WRAP));
+            showHomework(assignment, host, null);
+            return;
+        }
+        if (intent.hasExtra("workFile")) {
+            openWorkFile(intent);
             return;
         }
         String file = intent.getStringExtra("previewFile");
@@ -201,7 +211,7 @@ public final class CourseActivity extends Design {
         scroll = add(page, new ScrollView(this), MATCH, 0, 1);
         scroll.setFillViewport(true);
         scroll.setSaveEnabled(false);
-        scroll.setBackgroundColor(FAINT);
+        scroll.setBackgroundColor(bg(FAINT));
         int margin = Math.max(gutter(), (width() - 750) / 2);
         body = pad(column(), margin, 18, margin, 30);
         scroll.addView(body, new FrameLayout.LayoutParams(MATCH, WRAP));
@@ -259,7 +269,9 @@ public final class CourseActivity extends Design {
         abort();
         int seq = generation;
         Visit page = current;
+        int number = page.number;
         page.data = null;
+        page.saved = false;
         body.removeAllViews();
         scroll.scrollTo(0, 0);
         LinearLayout loading = add(body, pad(row(), 5, 14));
@@ -269,6 +281,17 @@ public final class CourseActivity extends Design {
         worker.execute(
                 () -> {
                     if (seq != generation) return;
+                    Result stored = cache == null ? null : cache.read(page.item, number);
+                    if (stored != null)
+                        runOnUiThread(
+                                () -> {
+                                    if (!live(seq) || current != page || page.number != number)
+                                        return;
+                                    page.data = stored;
+                                    page.saved = true;
+                                    page.offset = 0;
+                                    display();
+                                });
                     try {
                         CourseTransfer token = null;
                         if (sample == null) {
@@ -281,22 +304,47 @@ public final class CourseActivity extends Design {
                         }
                         CourseApi api =
                                 new CourseApi(course, owner, zh, sample == null ? token : sample);
-                        Result data = api.read(page.item, page.number);
+                        Result data = api.read(page.item, number);
                         if (token != null) token.check();
+                        if (cache != null && generation == seq) cache.save(page.item, number, data);
                         runOnUiThread(
                                 () -> {
-                                    if (!live(seq)) return;
+                                    if (!live(seq) || current != page || page.number != number)
+                                        return;
                                     owner = api.account;
                                     transfer = null;
+                                    if (homework != null
+                                            || media != null
+                                            || downloading != null
+                                            || dialog != null) return;
+                                    page.offset = page.saved ? scroll.getScrollY() : 0;
+                                    page.saved = false;
                                     page.data = data;
-                                    page.offset = 0;
                                     display();
                                 });
                     } catch (Exception | LinkageError e) {
+                        boolean revoked =
+                                e instanceof CoolApi.AccountChanged || e instanceof CoolApi.Denied;
+                        if (revoked && cache != null) cache.revoke();
                         runOnUiThread(
                                 () -> {
-                                    if (!live(seq)) return;
+                                    if (!live(seq) || current != page || page.number != number)
+                                        return;
                                     transfer = null;
+                                    if (page.saved && !revoked) {
+                                        if (e instanceof CoolApi.SignIn && homework == null)
+                                            toast(
+                                                    t(
+                                                            "Saved copy. Sign in to refresh.",
+                                                            "已開啟儲存的副本，請登入以更新。"));
+                                        return;
+                                    }
+                                    if (revoked) {
+                                        history.clear();
+                                        if (homework != null
+                                                || media != null
+                                                || downloading != null) return;
+                                    }
                                     error(e);
                                 });
                     }
@@ -376,10 +424,44 @@ public final class CourseActivity extends Design {
         setResult(Activity.RESULT_OK, result());
     }
 
-    private void showHomework(String id) {
-        if (layout != null) layout.setVisibility(View.GONE);
-        homework = new HomeworkView(this, course, owner, title, id, sample);
+    private void showHomework(String id, LinearLayout slot, View anchor) {
+        if (homework != null) {
+            if (homework.anchoredTo(anchor)) homework.back();
+            return;
+        }
+        Intent info = new Intent(getIntent()).putExtra("assignment", id).putExtra("owner", owner);
+        homework = new HomeworkView(this, info, sample, slot, anchor, scroll);
         homework.start();
+    }
+
+    // The planner only sends identifiers and display metadata. Re-resolve the selected
+    // file against the active owner and attempt in the campus process before any transfer.
+    private void openWorkFile(Intent request) {
+        String file = request.getStringExtra("workFile");
+        String source = request.getStringExtra("workSource");
+        int attempt = request.getIntExtra("workAttempt", 0);
+        if (!CoolApi.validId(file)
+                || !CoolApi.validId(owner)
+                || source == null
+                || !source.isEmpty() && (!CoolApi.validId(source) || attempt < 1)) {
+            finish();
+            return;
+        }
+        Entry entry =
+                new Entry(FILE, file, WorkFile.safeName(request.getStringExtra("workName")), "");
+        entry.assignment = source;
+        entry.attempt = attempt;
+        entry.mime = WorkFile.mimeType(request.getStringExtra("workMime"));
+        entry.size = request.getLongExtra("workSize", -1L);
+        LinearLayout host = place(shell, column(), MATCH, MATCH, Gravity.CENTER, 0, 0);
+        layout = host;
+        LinearLayout top = add(host, pad(row(), 6, 4));
+        add(top, tool("ArrowLeft", t("Back", "返回"), INK, 20, 46, this::back), 46, 46);
+        fill(top, truncate(title(title, 17), 1));
+        rule(host);
+        fileRow(host, entry);
+        if (request.getBooleanExtra("download", false)) download(entry);
+        else open(entry);
     }
 
     void closeHomework() {
@@ -413,10 +495,6 @@ public final class CourseActivity extends Design {
             official(item);
             return;
         }
-        if (item.kind == ASSIGNMENT) {
-            showHomework(item.id);
-            return;
-        }
         if (item.kind == FILE) {
             if (!item.pdf() && !item.video()) {
                 if (item.size > MailClient.MAX_MESSAGE) offerDownload(item);
@@ -433,8 +511,8 @@ public final class CourseActivity extends Design {
     }
 
     void previewMedia(Entry item) {
-        if (homework != null) homework.visible(false);
-        else layout.setVisibility(View.GONE);
+        if (layout != null) layout.setVisibility(View.GONE);
+        else if (homework != null) homework.visible(false);
         media = new CourseMedia(this, course, owner, sample, item);
         media.start();
     }
@@ -499,29 +577,7 @@ public final class CourseActivity extends Design {
     }
 
     void fileRow(LinearLayout group, Entry file) {
-        if (file.locked) {
-            menu(group, "LockKeyhole", file.name, t("Locked", "尚未開放"), () -> open(file));
-            return;
-        }
-        if (group.getChildCount() > 0) rule(group);
-        LinearLayout line = add(group, pad(row(), 0, 0, 4, 0));
-        LinearLayout left = fill(line, pad(row(), 14, 13, 3, 13));
-        left.setMinimumHeight(dp(58));
-        add(left, icon(file.video() ? "PanelsTopLeft" : "FileText", BLUE), 20, 20);
-        space(left, 11);
-        LinearLayout info = fill(left, column());
-        String label = file.name.isEmpty() ? t("Attachment", "附件") : file.name;
-        add(info, text(label, 15, 660, INK));
-        if (!file.sub.isEmpty()) {
-            space(info, 3);
-            add(info, text(file.sub, 12, 510, MUTED));
-        }
-        hit(left, null, () -> open(file));
-        add(
-                line,
-                tool("Download", t("Download ", "下載 ") + label, BLUE, 20, 48, () -> download(file)),
-                48,
-                48);
+        courseFileRow(group, file, () -> open(file), () -> download(file));
     }
 
     private void back() {
@@ -537,9 +593,10 @@ public final class CourseActivity extends Design {
             if (media.exitFullscreen()) return;
             media.close();
             media = null;
-            if (homework != null) homework.visible(true);
-            else if (layout == null) finish();
-            else layout.setVisibility(View.VISIBLE);
+            if (getIntent().hasExtra("workFile")) finish();
+            else if (layout != null) layout.setVisibility(View.VISIBLE);
+            else if (homework != null) homework.visible(true);
+            else finish();
             return;
         }
         if (homework != null) {
@@ -607,6 +664,12 @@ public final class CourseActivity extends Design {
                 break;
         }
         add(body, title(heading, 21));
+        if (current.saved) {
+            space(body, 5);
+            add(
+                    body,
+                    note(t("Saved copy · Refresh for the latest version", "儲存的副本 · 重新整理以查看最新版本")));
+        }
         if (!page.by.isEmpty()) {
             space(body, 6);
             add(body, note(page.by));
@@ -803,7 +866,18 @@ public final class CourseActivity extends Design {
                 glyph = "LockKeyhole";
                 detail = CourseApi.join(t("Locked", "尚未開放"), detail);
             }
-            menu(group, glyph, item.name, detail, () -> open(item));
+            if (item.kind == ASSIGNMENT && !item.locked) {
+                if (group.getChildCount() > 0) rule(group);
+                LinearLayout anchor = add(group, pad(row(), 14, 12));
+                add(anchor, icon(glyph, BLUE), 20, 20);
+                space(anchor, 12);
+                LinearLayout label = fill(anchor, column());
+                add(label, text(item.name, 15, 650, INK));
+                if (!detail.isEmpty()) add(label, text(detail, 12, 520, MUTED));
+                add(anchor, icon("ChevronDown", BLUE), 17, 17).setId(R.id.submission_chevron);
+                LinearLayout slot = add(group, column());
+                hit(anchor, null, () -> showHomework(item.id, slot, anchor));
+            } else menu(group, glyph, item.name, detail, () -> open(item));
         }
     }
 }

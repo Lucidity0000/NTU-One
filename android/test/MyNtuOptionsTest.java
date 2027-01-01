@@ -16,8 +16,13 @@ public final class MyNtuOptionsTest {
         shown.add(PORTAL);
         for (Site site : options.favorites) check(shown.add(site.id));
         for (Site site : options.others()) check(shown.add(site.id));
-        check(shown.size() == CORE.length);
+        check(shown.size() == SERVICES.split(",").length);
+        check(
+                !shown.contains("records")
+                        && shown.containsAll(
+                                java.util.Arrays.asList("ntu428", "ntu429", "ntu445", "ntu108")));
         for (Site site : CORE) {
+            if (site.id.equals("records")) continue;
             check(!site.id.contains(",") && !site.id.isEmpty() && shown.contains(site.id));
             check(
                     !site.icon.isEmpty()
@@ -38,6 +43,24 @@ public final class MyNtuOptionsTest {
         check(options.visible && options.start == null && options.ids().equals(DEFAULTS));
         check(!options.chinese(false) && options.chinese(true));
         directory(options);
+        Site last = options.others().get(options.others().size() - 1);
+        options.reorder(false, options.others().size() - 1, 0);
+        check(options.others().get(0) == last && options.ids().equals(DEFAULTS));
+        check(
+                new MyNtuOptions(options.ids(), LIST, "", true, options.membership())
+                                .others()
+                                .get(0)
+                        == last);
+        check(matches("  ", "", false).size() == MyNtuSites.ALL.length);
+        for (Site service : MyNtuSites.ALL) {
+            check(matches(service.label(true), "", false).contains(service));
+            check(matches(service.label(false), "", true).contains(service));
+            check(matches(service.id, service.category(true), true).contains(service));
+        }
+        check(matches("unrelated.zz.invalid", "", true).isEmpty());
+        check(matches("course results", "", true).contains(find("ntu445")));
+        check(matches("選課 １", "", false).contains(find("ntu428")));
+        check(new MyNtuOptions("records", LIST, "", true).favorites.contains(find("records")));
         Site grades = find("grades"), leave = find("leave");
         options.move(grades, -1);
         options.move(grades, -1);

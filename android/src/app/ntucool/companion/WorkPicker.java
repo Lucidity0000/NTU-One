@@ -24,11 +24,11 @@ final class WorkPicker {
 
     static final class Duplicate extends IOException {}
 
-    private final CourseActivity a;
+    private final Design a;
     private final CancellationSignal signal = new CancellationSignal();
     private volatile InputStream active;
 
-    WorkPicker(CourseActivity a) {
+    WorkPicker(Design a) {
         this.a = a;
     }
 

@@ -11,16 +11,15 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.json.JSONObject;
 
 import java.io.IOException;
 import java.time.LocalDate;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 
 /** Secondary Android screens and local search. */
 final class Sections {
@@ -28,6 +27,7 @@ final class Sections {
 
     Sections(StudentActivity a) {
         this.a = a;
+        monthExpanded = defaultSpan() == 0;
     }
 
     private String t(String en, String tw) {
@@ -66,7 +66,7 @@ final class Sections {
                                 ? t("Demo · Sample courses", "範例模式 · 課程範例")
                                 : a.connected
                                         ? "NTU COOL · " + a.sync.stamp()
-                                        : t("Personal planner · On this device", "個人計畫 · 僅此裝置"),
+                                        : t("On this device", "僅此裝置"),
                         13,
                         500,
                         MUTED));
@@ -84,19 +84,23 @@ final class Sections {
                     44);
         a.rule(root);
         LinearLayout actions = a.add(root, a.pad(a.row(), 5, 4));
-        a.fill(
-                actions,
-                a.linkButton(
-                        a.demo || a.connected
-                                ? t("Use personal planner", "使用個人計畫")
-                                : t("View demo", "查看範例"),
-                        () -> a.workspace(!a.demo && !a.connected)));
-        a.add(actions, new View(a), 1, 20).setBackgroundColor(LINE);
+        if (!a.connected) {
+            a.fill(
+                    actions,
+                    a.linkButton(
+                            a.demo ? t("Exit demo", "離開範例") : t("View demo", "查看範例"),
+                            () -> a.workspace(!a.demo)));
+            a.add(actions, new View(a), 1, 20).setBackgroundColor(a.bg(LINE));
+        } else {
+            a.fill(actions, a.pad(a.text(t("Language", "語言"), 14, 610, INK), 10, 0));
+        }
         a.fit(actions, a.pad(a.linkButton(a.zh ? "English" : "繁體中文", this::language), 15, 9));
     }
 
     private void language() {
+        rememberProfile();
         a.zh = !a.zh;
+        a.academicCalendar.check(false);
         a.prefs.edit().putBoolean("zh", a.zh).apply();
         NextWidget.changed(a);
         a.closeSheet();
@@ -107,23 +111,83 @@ final class Sections {
         a.menu(root, "Upload", t("Import calendar", "匯入行事曆"), a.campus::calendar);
     }
 
+    // Rebuild the menu on returning from any nested setting, so changed values are current.
+    // Each sheet owns its own lifecycle and sensitive form contents.
+    private int profileOffset = -1;
+
+    boolean inProfile() {
+        return a.dialog != null && a.dialog.findViewById(R.id.profile_menu) != null;
+    }
+
+    void rememberProfile() {
+        if (!inProfile()) return;
+        View content = a.dialog.findViewById(R.id.profile_menu);
+        profileOffset = ((ScrollView) content.getParent()).getScrollY();
+    }
+
+    void forgetProfile() {
+        profileOffset = -1;
+    }
+
+    void returnToProfile() {
+        if (profileOffset < 0) return;
+        int y = profileOffset;
+        forgetProfile();
+        showProfile(y);
+    }
+
     void profile() {
         if (PROFILE.equals(a.page)) {
             a.scroll.smoothScrollTo(0, 0);
             return;
         }
+        showProfile(0);
+    }
+
+    private void showProfile(int y) {
         // A temporary menu must leave the current tab, scroll position and Mail draft intact.
         LinearLayout menu = a.sheet(a.navigation.name(PROFILE));
         menu.setId(R.id.profile_menu);
         profileContent(menu);
+        if (y > 0) {
+            ScrollView scroll = (ScrollView) menu.getParent();
+            scroll.post(() -> scroll.scrollTo(0, y));
+        }
     }
 
     void profileContent(LinearLayout root) {
         identity(a.add(root, a.card()));
-        a.space(root, 12);
-        a.navigation.shortcuts(a.add(root, a.card()));
-        a.campus.accountRows(group(root, t("University accounts", "臺大帳號")));
+        a.navigation.shortcuts(root);
         LinearLayout prefs = group(root, t("Personalize", "個人化"));
+        a.menu(
+                prefs,
+                a.dark ? "Moon" : "Sun",
+                t("Dark mode", "深色模式"),
+                a.dark
+                        ? t("On · Tap for light mode", "已開啟 · 點選切換淺色")
+                        : t("Off · Tap for dark mode", "已關閉 · 點選切換深色"),
+                () -> {
+                    boolean reopen = inProfile();
+                    int offset =
+                            reopen
+                                    ? ((ScrollView)
+                                                    a.dialog
+                                                            .findViewById(R.id.profile_menu)
+                                                            .getParent())
+                                            .getScrollY()
+                                    : 0;
+                    a.closeSheet();
+                    a.changeAppearance(!a.dark);
+                    a.render(true);
+                    NextWidget.changed(a);
+                    if (reopen) showProfile(offset);
+                });
+        a.menu(
+                prefs,
+                "SlidersHorizontal",
+                t("Customize Home", "自訂首頁"),
+                t("Sections and shortcuts", "區塊與捷徑"),
+                a.homeSettings::show);
         a.menu(
                 prefs,
                 "PanelsTopLeft",
@@ -134,8 +198,8 @@ final class Sections {
                 prefs,
                 "House",
                 t("Home screen widget", "主畫面小工具"),
-                t("Show the next deadline and a Mail shortcut", "顯示下一個截止時間和信箱捷徑"),
-                () -> NextWidget.pin(a));
+                t("Calendar and to-do widgets", "行事曆和待辦清單小工具"),
+                () -> NextWidget.manage(a));
         a.menu(
                 prefs,
                 "University",
@@ -143,6 +207,7 @@ final class Sections {
                 t("Home shortcut, favorites and website language", "首頁捷徑、常用服務與網站語言"),
                 a.myNtu::configure);
         LinearLayout planner = group(root, t("Calendar", "行事曆"));
+        calendarControls(planner);
         calendarButton(planner);
         a.menu(
                 planner,
@@ -162,8 +227,14 @@ final class Sections {
                 backup,
                 "RotateCcw",
                 t("Restore backup", "還原備份"),
-                t("Restore to the personal planner", "將備份還原至個人計畫"),
+                t("Restore data on this device", "還原此裝置上的資料"),
                 a.files::restore);
+        a.menu(
+                backup,
+                "FolderOpen",
+                t("Clear course cache", "清除課程快取"),
+                t("Opened course pages and temporary files", "已開啟的課程頁面和暫存檔"),
+                a.files::clearCourseCache);
         if (a.prefs.getBoolean("upgraded", false)) {
             a.menu(
                     backup,
@@ -180,6 +251,7 @@ final class Sections {
                                 "Saved on this device. Back up before uninstalling or switching"
                                         + " phones. Times use Asia/Taipei.",
                                 "資料儲存在此裝置，請在解除安裝或更換手機前先備份。時間以台北時區為準。")));
+        a.campus.accountRows(group(root, t("University accounts", "臺大帳號")));
         LinearLayout about = group(root, a.getString(R.string.app_name));
         a.menu(about, "CircleHelp", t("Help and support", "使用說明與支援"), this::help);
         a.menu(about, "FileText", t("Open-source licenses", "開放原始碼授權"), this::licenses);
@@ -191,10 +263,7 @@ final class Sections {
                     () ->
                             a.confirm(
                                     t("Reset demo?", "重設範例？"),
-                                    t(
-                                            "This resets sample data only. Your personal planner"
-                                                    + " stays intact.",
-                                            "只會重設範例，個人計畫不受影響。"),
+                                    t("This only resets the sample data.", "只會重設範例資料。"),
                                     t("Reset demo", "重設範例"),
                                     true,
                                     () -> {
@@ -219,10 +288,9 @@ final class Sections {
                 p,
                 a.note(
                         t(
-                                "Tap the profile picture and choose Use personal planner. Add"
-                                    + " courses and deadlines with +, or choose Import calendar and"
-                                    + " select an .ics file from NTU COOL.",
-                                "點選頭像後選擇「使用個人計畫」。可使用「＋」新增課程和待辦，或選擇「匯入行事曆」載入 NTU COOL 的 .ics 檔。")));
+                                "Sign in to NTU COOL from Home. You can also add courses and"
+                                        + " deadlines with + or import an .ics file from Tasks.",
+                                "從首頁登入 NTU COOL，也可以使用「＋」新增課程和待辦，或從「待辦」匯入 .ics 檔。")));
         a.space(p, 17);
         a.add(p, a.title(t("Grades by course", "各課程成績"), 17));
         a.space(p, 9);
@@ -322,149 +390,339 @@ final class Sections {
                         }));
     }
 
-    void calendar() {
-        LinearLayout actions = a.row();
-        a.fit(
-                actions,
-                a.tool(
-                        "Download",
-                        t("Export calendar", "匯出行事曆"),
-                        MUTED,
-                        20,
-                        40,
-                        a.files::calendar));
-        a.fit(actions, a.plus(t("Add event or task", "新增行程或待辦"), this::addOnDay));
-        a.pageTitle(t("Calendar", "行事曆"), actions);
-        LinearLayout month = a.add(a.main, a.pad(a.card(), 11, 10, 11, 14));
-        LinearLayout head = a.add(month, a.row());
-        a.fill(head, a.pad(a.title(a.date(a.selected, "MMMM uuuu", "uuuu年M月"), 17), 5, 0));
+    boolean daySelected, monthExpanded;
+    LocalDate weekAnchor;
+
+    private int defaultSpan() {
+        int n = a.prefs.getInt("calendarSpan", 2);
+        return n == 0 || n == 1 ? n : 2;
+    }
+
+    int weeks() {
+        return defaultSpan() == 1 ? 1 : 2;
+    }
+
+    private String spanTitle(int n) {
+        return n == 0 ? t("Month", "整月") : n == 1 ? t("One week", "一週") : t("Two weeks", "兩週");
+    }
+
+    private void calendarSettings() {
+        LinearLayout p = a.sheet(t("Calendar view", "行事曆檢視"));
+        a.add(p, a.title(t("Default view", "預設檢視"), 16));
+        a.space(p, 10);
+        LinearLayout list = a.add(p, a.card());
+        for (int n : new int[] {1, 2, 0})
+            a.menu(
+                    list,
+                    defaultSpan() == n ? "CheckCircle2" : "Circle",
+                    spanTitle(n),
+                    () -> {
+                        a.prefs.edit().putInt("calendarSpan", n).apply();
+                        monthExpanded = n == 0;
+                        weekAnchor = null;
+                        a.closeSheet();
+                        a.render(false);
+                    });
+        a.space(p, 14);
+        android.widget.CheckBox academic =
+                a.loginCheck(
+                        a.add(p, a.pad(a.card(), 10, 4)),
+                        t("Show NTU academic dates", "顯示臺大校行事曆"),
+                        a.academicCalendar.visible(),
+                        BLUE);
+        academic.setOnCheckedChangeListener(
+                (v, on) -> {
+                    a.prefs.edit().putBoolean("showAcademic", on).apply();
+                    CalendarWidget.changed(a);
+                    a.render(true);
+                });
+    }
+
+    private void calendarControls(LinearLayout p) {
+        a.menu(
+                p,
+                "CalendarRange",
+                t("Calendar view", "行事曆檢視"),
+                spanTitle(defaultSpan()),
+                this::calendarSettings);
+        a.menu(p, "CalendarCheck", t("Academic calendar", "校行事曆"), a.academicCalendar::show);
+        a.menu(p, "Cloud", t("Google Calendar", "Google 日曆"), a.google.summary(), a.google::show);
+    }
+
+    void resetCalendar(boolean openToday) {
+        a.selected = a.today();
+        daySelected = openToday;
+        monthExpanded = defaultSpan() == 0;
+        weekAnchor = null;
+    }
+
+    void day(LocalDate date) {
+        daySelected = true;
+        a.selected = date;
+        a.limit = 35;
+        a.render(false);
+    }
+
+    void allDates() {
+        daySelected = false;
+        a.limit = 35;
+        a.render(false);
+    }
+
+    void toggleMonth() {
+        monthExpanded = !monthExpanded;
+        weekAnchor = null;
+        a.render(false);
+    }
+
+    private void shift(int direction) {
+        a.selected =
+                monthExpanded
+                        ? a.selected.plusMonths(direction)
+                        : a.selected.plusWeeks(direction * weeks());
+        if (!monthExpanded && weekAnchor != null)
+            weekAnchor = weekAnchor.plusWeeks(direction * weeks());
+        a.limit = 35;
+        a.render(false);
+    }
+
+    void calendarFiles() {
+        LinearLayout menu = a.sheet(t("Calendar files", "行事曆檔案"));
+        calendarControls(menu);
+        a.menu(menu, "Upload", t("Import calendar", "匯入行事曆"), a.campus::calendar);
+        a.menu(
+                menu,
+                "Download",
+                t("Export calendar", "匯出行事曆"),
+                () -> {
+                    a.closeSheet();
+                    a.files.calendar();
+                });
+        a.menu(
+                menu,
+                "Download",
+                t("Export to-dos (.ics)", "匯出待辦 (.ics)"),
+                () -> {
+                    a.closeSheet();
+                    a.files.todos();
+                });
+    }
+
+    void taskCalendar() {
+        if (weekAnchor == null
+                || a.selected.isBefore(weekAnchor)
+                || !a.selected.isBefore(weekAnchor.plusWeeks(weeks())))
+            weekAnchor = a.selected.minusDays(a.selected.getDayOfWeek().getValue() - 1);
+        TaskCalendar calendar =
+                new TaskCalendar(
+                        a.board,
+                        monthExpanded ? a.selected : weekAnchor,
+                        monthExpanded ? 0 : weeks(),
+                        a.courseFilter,
+                        a.time);
+        a.google.range(calendar.first, calendar.weeks * 7);
+        boolean school = a.courseFilter.isEmpty() && a.academicCalendar.visible();
+        LinearLayout panel = a.add(a.main, a.pad(a.card(), 9, 3, 9, 9));
+        LinearLayout head = a.add(panel, a.row());
+        LinearLayout title = a.fill(head, a.pad(a.row(), 5, 0));
+        title.setMinimumHeight(a.dp(42));
+        boolean small =
+                a.contentWidth() < 355 || a.getResources().getConfiguration().fontScale > 1.1f;
+        String month = a.date(a.selected, small ? "MMM uuuu" : "MMMM uuuu", "uuuu年M月");
+        LocalDate end = calendar.first.plusWeeks(calendar.weeks).minusDays(1);
+        if (!monthExpanded && end.getMonth() != calendar.first.getMonth())
+            month = a.date(calendar.first, "MMM", "M月") + " – " + a.date(end, "MMM", "M月");
+        a.fit(title, a.text(month, 16, 730, INK));
+        a.space(title, 5);
+        a.add(title, a.icon(monthExpanded ? "ChevronUp" : "ChevronDown", BLUE), 16, 16);
+        a.hit(
+                title,
+                (monthExpanded ? t("Collapse calendar", "收合行事曆") : t("Expand calendar", "展開行事曆"))
+                        + " · "
+                        + month,
+                this::toggleMonth);
         a.fit(head, a.linkButton(t("Today", "今天"), () -> day(a.today())));
         a.fit(
                 head,
                 a.tool(
                         "ChevronLeft",
-                        t("Previous month", "上個月"),
+                        monthExpanded
+                                ? t("Previous month", "上個月")
+                                : weeks() == 2
+                                        ? t("Previous two weeks", "前兩週")
+                                        : t("Previous week", "上週"),
                         INK,
                         18,
-                        34,
-                        () -> day(a.selected.minusMonths(1))));
+                        40,
+                        () -> shift(-1)));
         a.fit(
                 head,
                 a.tool(
                         "ChevronRight",
-                        t("Next month", "下個月"),
+                        monthExpanded
+                                ? t("Next month", "下個月")
+                                : weeks() == 2 ? t("Next two weeks", "後兩週") : t("Next week", "下週"),
                         INK,
                         18,
-                        34,
-                        () -> day(a.selected.plusMonths(1))));
-        LocalDate d = a.selected.withDayOfMonth(1);
-        LocalDate start = d.minusDays(d.getDayOfWeek().getValue() - 1);
-        LocalDate last = d.plusMonths(1);
-        LinearLayout weekdays = a.add(month, a.row());
+                        40,
+                        () -> shift(1)));
+        LinearLayout weekdays = a.add(panel, a.row());
         for (int i = 0; i < 7; i++) {
-            TextView v = a.text(a.date(start.plusDays(i), "EEE", "EEEEE"), 11.4f, 650, MUTED);
+            TextView v =
+                    a.text(
+                            a.date(calendar.first.plusDays(i), small ? "EEEEE" : "EEE", "EEEEE"),
+                            11,
+                            640,
+                            MUTED);
             v.setGravity(Gravity.CENTER);
-            a.add(weekdays, v, 0, 33, 1);
+            a.add(weekdays, v, 0, WRAP, 1);
         }
-        Set<String> dates = new HashSet<>();
-        for (JSONObject task : a.board.tables.get(TASKS).values())
-            dates.add(Board.day(str(task, "due")));
-        LocalDate until = start.plusDays(42);
-        for (JSONObject e : a.board.tables.get(EVENTS).values()) {
-            LocalDate first = LocalDate.parse(Board.day(str(e, "start"))),
-                    finish = LocalDate.parse(Board.day(str(e, "end")));
-            if (first.isAfter(until)) continue;
-            String repeated = str(e, "weeklyUntil");
-            if (repeated.isEmpty()) {
-                if (finish.isBefore(start)) continue;
-                if (str(e, "end").endsWith("T00:00") && finish.isAfter(first))
-                    finish = finish.minusDays(1);
-                LocalDate where = first.isBefore(start) ? start : first;
-                for (; !where.isAfter(finish) && where.isBefore(until); where = where.plusDays(1))
-                    dates.add(where.toString());
-            } else {
-                for (LocalDate test = start; test.isBefore(until); test = test.plusDays(1)) {
-                    if (!Board.occurs(e, test).isEmpty()) dates.add(test.toString());
-                }
-            }
-        }
-        for (int week = 0; start.plusWeeks(week).isBefore(last); week++) {
-            LinearLayout row = a.add(month, a.row());
+        a.space(panel, 3);
+        for (int week = 0; week < calendar.weeks; week++) {
+            LinearLayout row = a.add(panel, a.row());
             for (int col = 0; col < 7; col++) {
-                LocalDate cell = start.plusDays(week * 7L + col);
-                boolean active = cell.equals(a.selected), today = cell.equals(a.today());
-                boolean marked = dates.contains(cell.toString());
-                LinearLayout date = a.column();
-                date.setGravity(Gravity.CENTER);
-                int color =
-                        active
-                                ? WHITE
-                                : today ? BLUE : cell.getMonth() == d.getMonth() ? INK : 0xff8793a5;
-                a.round(date, active ? BLUE : today ? LIGHT : CLEAR, 11, 0);
-                a.space(date, 5);
-                a.fit(
-                        date,
-                        a.text(
-                                Integer.toString(cell.getDayOfMonth()),
-                                14,
-                                active || today ? 730 : 520,
-                                color));
-                a.space(date, 3);
-                a.add(
-                        date,
-                        a.round(new View(a), marked ? (active ? WHITE : BLUE) : CLEAR, 4, 0),
-                        5,
-                        5);
-                date.setSelected(active);
-                a.hit(
-                        date,
-                        a.date(cell, "EEEE, MMMM d", "M月d日 EEEE")
-                                + (marked ? t(", scheduled", "，有行程") : ""),
-                        () -> day(cell));
-                a.add(row, date, 0, 43, 1);
+                LocalDate cell = calendar.first.plusDays(week * 7L + col);
+                if (school) calendar.get(cell).university = a.academicCalendar.on(cell).size();
+                if (a.courseFilter.isEmpty()) calendar.get(cell).events += a.google.on(cell).size();
+                dateCell(row, cell, calendar.get(cell));
             }
         }
-        a.space(a.main, 14);
-        a.section(
-                a.main,
-                a.date(a.selected, "EEE, MMMM d", "M月d日 EEEE"),
-                a.linkButton(t("Add event", "新增行程"), () -> a.edit.event(null, "", a.selected)));
-        List<JSONObject> events = a.board.on(EVENTS, a.selected),
-                tasks = a.board.on(TASKS, a.selected);
-        if (events.isEmpty() && tasks.isEmpty())
+        a.space(panel, 6);
+        LinearLayout legend = a.add(panel, a.row());
+        legend.setGravity(Gravity.CENTER);
+        legendItem(legend, BLUE, t("Tasks due", "到期待辦"));
+        a.space(legend, small ? 6 : 10);
+        legendItem(legend, RED, t("Late", "逾期"));
+        a.space(legend, small ? 6 : 10);
+        legendItem(legend, GREEN, t("Events", "行程"));
+        if (school) {
+            a.space(legend, 10);
+            legendItem(legend, 0xffe49a32, t("NTU", "校曆"));
+        }
+        a.space(a.main, 12);
+    }
+
+    private void legendItem(LinearLayout line, int color, String label) {
+        a.add(
+                line,
+                a.round(new View(a), color, 4, 0),
+                color == GREEN || color == 0xffe49a32 ? 6 : 11,
+                color == GREEN || color == 0xffe49a32 ? 6 : 8);
+        a.space(line, 5);
+        a.fit(line, a.text(label, 11.5f, 580, MUTED));
+    }
+
+    private void dateCell(LinearLayout row, LocalDate cell, TaskCalendar.Day marks) {
+        boolean active = daySelected && cell.equals(a.selected);
+        boolean today = cell.equals(a.today());
+        LinearLayout date = a.add(row, a.pad(a.column(), 0, 4), 0, WRAP, 1);
+        date.setGravity(Gravity.CENTER);
+        int ink =
+                active || today
+                        ? BLUE
+                        : !monthExpanded || cell.getMonth() == a.selected.getMonth() ? INK : MUTED;
+        a.round(date, active || today ? LIGHT : CLEAR, 10, active ? BLUE : 0);
+        a.fit(
+                date,
+                a.text(
+                        Integer.toString(cell.getDayOfMonth()),
+                        14.5f,
+                        active || today || marks.open > 0 ? 760 : 520,
+                        ink));
+        a.space(date, 3);
+        LinearLayout badges = a.add(date, a.row());
+        badges.setGravity(Gravity.CENTER);
+        badges.setMinimumHeight(a.dp(16));
+        int count = marks.count();
+        if (count > 0) {
+            int bg = marks.overdue ? RED : marks.open > 0 ? BLUE : MUTED;
+            TextView pill =
+                    a.fit(
+                            badges,
+                            a.round(
+                                    a.pad(
+                                            a.text(
+                                                    count > 99 ? "99+" : String.valueOf(count),
+                                                    11,
+                                                    750,
+                                                    WHITE),
+                                            4,
+                                            1),
+                                    bg,
+                                    8,
+                                    0));
+            pill.setMinWidth(a.dp(19));
+            pill.setGravity(Gravity.CENTER);
+            pill.setSingleLine();
+        }
+        if (marks.events > 0) {
+            if (count > 0) a.space(badges, 3);
+            a.add(badges, a.round(new View(a), GREEN, 4, 0), 6, 6);
+        }
+        if (marks.university > 0) {
+            if (marks.events > 0 || count > 0) a.space(badges, 2);
+            a.add(badges, a.round(new View(a), 0xffe49a32, 4, 0), 6, 6);
+        }
+        date.setSelected(active);
+        String description = a.date(cell, "EEEE, MMMM d", "M月d日 EEEE");
+        if (count > 0)
+            description +=
+                    t(", " + count + (count == 1 ? " task" : " tasks"), "，" + count + " 項待辦");
+        if (marks.university > 0) description += t(", academic calendar", "，校行事曆");
+        if (marks.overdue) description += t(", overdue", "，有逾期項目");
+        else if (marks.done > 0 && marks.open == 0) description += t(", all complete", "，已全數完成");
+        if (marks.events > 0)
+            description +=
+                    t(
+                            ", " + marks.events + (marks.events == 1 ? " event" : " events"),
+                            "，" + marks.events + " 個行程");
+        a.hit(
+                date,
+                description,
+                () -> {
+                    if (active) allDates();
+                    else day(cell);
+                });
+    }
+
+    void dayList(boolean latest) {
+        List<JSONObject> tasks = TaskCalendar.on(a.board, TASKS, a.selected, a.courseFilter);
+        List<JSONObject> events = TaskCalendar.on(a.board, EVENTS, a.selected, a.courseFilter);
+        if (latest) java.util.Collections.reverse(tasks);
+        boolean academic =
+                a.courseFilter.isEmpty()
+                        && a.academicCalendar.visible()
+                        && !a.academicCalendar.on(a.selected).isEmpty();
+        boolean google = a.courseFilter.isEmpty() && !a.google.on(a.selected).isEmpty();
+        if (tasks.isEmpty() && events.isEmpty() && !academic && !google) {
             a.empty(
                     a.main,
                     "CalendarDays",
                     t("Nothing scheduled", "沒有行程"),
                     t("Add a class, study session or deadline.", "可新增課程、讀書時間或待辦。"),
-                    t("Add to calendar", "加入行事曆"),
-                    this::addOnDay);
-        else {
-            a.eventList(a.main, events, a.selected, Math.min(a.limit, events.size()));
-            if (!tasks.isEmpty()) {
-                a.space(a.main, 12);
-                a.taskList(a.main, tasks, Math.min(a.limit, tasks.size()));
-            }
-            a.loadMore(Math.max(tasks.size(), events.size()));
+                    t("Add event", "新增行程"),
+                    () -> a.edit.event(null, a.courseFilter, a.selected));
+            return;
         }
-        a.space(a.main, 12);
-        a.add(a.main, a.linkButton(t("Import calendar", "匯入行事曆"), a.campus::calendar));
-    }
-
-    void day(LocalDate date) {
-        a.selected = date;
-        a.limit = 35;
-        a.render(true);
-    }
-
-    void addOnDay() {
-        LinearLayout list = a.sheet(a.date(a.selected, "EEEE, MMM d", "M月d日 EEEE"));
-        a.menu(
-                list,
-                "CalendarPlus",
-                t("Add event", "新增行程"),
-                () -> a.edit.event(null, "", a.selected));
-        a.menu(list, "ListChecks", t("Add task", "新增待辦"), () -> a.edit.task(null, "", a.selected));
+        if (!tasks.isEmpty()) {
+            a.add(
+                    a.main,
+                    a.pad(
+                            a.text(t("Tasks due", "到期待辦") + " · " + tasks.size(), 16, 730, BLUE),
+                            2,
+                            9));
+            a.taskList(a.main, tasks, Math.min(a.limit, tasks.size()));
+        }
+        if (!events.isEmpty()) {
+            if (!tasks.isEmpty()) a.space(a.main, 6);
+            a.add(
+                    a.main,
+                    a.pad(a.text(t("Events", "行程") + " · " + events.size(), 16, 730, GREEN), 2, 9));
+            a.eventList(a.main, events, a.selected, Math.min(a.limit, events.size()));
+        }
+        if (google) a.google.daily(a.selected, false);
+        if (academic) a.academicCalendar.daily(a.selected);
+        a.loadMore(Math.max(tasks.size(), events.size()));
     }
 
     void news() {

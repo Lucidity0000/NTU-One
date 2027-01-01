@@ -2,15 +2,7 @@ import { test, expect } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 
 const routes = ['dashboard', 'courses', 'course/ds', 'assignments', 'calendar', 'announcements', 'grades']
-const titles = [
-  'Dashboard',
-  'My courses',
-  'My courses',
-  'Assignments',
-  'Calendar',
-  'Announcements',
-  'Grades',
-]
+const titles = ['Dashboard', 'My courses', 'My courses', 'Tasks', 'Tasks', 'Announcements', 'Grades']
 test('key pages have accessible structure, labels and colors', async ({ page }) => {
   test.setTimeout(120000)
   await page.goto('/')
@@ -94,7 +86,6 @@ test('mobile menus, dialogs and forms remain usable by keyboard and assistive te
     ['more', '.mobile-nav button:last-child'],
     ['task editor', '.add-task'],
     ['search', '.search-btn'],
-    ['notifications', '.bell'],
     ['task', '.task-content'],
   ]) {
     await page.locator(selector).first().click()
@@ -129,7 +120,7 @@ test('the active assignment label and count fit narrow desktop sidebars with a l
   })
   await page.goto('/#/assignments')
   const selected = page.locator('.side-nav [aria-current=page]')
-  await expect(selected).toHaveAccessibleName('Assignments 120')
+  await expect(selected).toHaveAccessibleName('Tasks 120')
   await expect(selected.locator('.count [aria-hidden]')).toHaveText('99+')
   await page.evaluate(() => document.fonts.ready)
   for (const width of [1100, 1199, 1200, 1280, 1350, 1439, 1440, 1650]) {

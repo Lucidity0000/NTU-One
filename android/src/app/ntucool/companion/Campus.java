@@ -250,10 +250,16 @@ final class Campus {
     }
 
     private void action(
-            String icon, String label, String detail, int accent, int background, Runnable tap) {
+            LinearLayout parent,
+            String icon,
+            String label,
+            String detail,
+            int accent,
+            int background,
+            Runnable tap) {
         boolean blue = accent == WHITE;
         LinearLayout panel =
-                a.add(a.main, a.pad(a.round(a.row(), background, 16, blue ? 0 : LINE), 14, 13));
+                a.add(parent, a.pad(a.round(a.row(), background, 16, blue ? 0 : LINE), 14, 13));
         FrameLayout logo =
                 a.add(panel, a.round(new FrameLayout(a), blue ? 0x25ffffff : MINT, 12, 0), 40, 40);
         a.place(logo, a.icon(icon, accent), 22, 22, Gravity.CENTER, 0, 0);
@@ -276,6 +282,7 @@ final class Campus {
         a.space(a.main, 14);
         boolean saved = a.sync.exists();
         action(
+                a.main,
                 "BookOpen",
                 saved
                         ? t("Return to NTU COOL", "回到 NTU COOL")
@@ -284,17 +291,7 @@ final class Campus {
                 WHITE,
                 BLUE,
                 a.sync::account);
-        a.space(a.main, 10);
-        action(
-                "Mail",
-                t("NTU Mail", "臺大信箱"),
-                a.mailbox.active()
-                        ? t("Open your inbox", "開啟收件匣")
-                        : t("Read, reply and compose", "閱讀、回覆與撰寫郵件"),
-                TEAL,
-                WHITE,
-                () -> a.go(MAIL));
-        a.space(a.main, 16);
+        a.space(a.main, 14);
     }
 
     void syncLine() {
@@ -307,100 +304,6 @@ final class Campus {
                 a.tool("RefreshCw", t("Refresh courses", "更新課程"), BLUE, 18, 44, a.sync::refresh));
         a.fit(bar, a.tool("Ellipsis", t("COOL account", "COOL 帳號"), INK, 19, 44, a.sync::account));
         a.space(a.main, 6);
-    }
-
-    void shortcuts() {
-        int unread = 0;
-        for (JSONObject o : a.board.list(NEWS)) if (!o.optBoolean("read")) unread++;
-        if (a.demo) a.space(a.main, 14);
-        LinearLayout line = a.add(a.main, a.row());
-        line.setGravity(Gravity.TOP);
-        quick(line, "Megaphone", t("News", "公告"), 0xff6742b7, 0xfff1ecff, unread, () -> a.go(NEWS));
-        a.space(line, 9);
-        quick(line, "GraduationCap", t("Grades", "成績"), TEAL, MINT, 0, () -> a.go(GRADES));
-        a.space(line, 9);
-        quick(
-                line,
-                "CalendarPlus",
-                t("Add event", "新增行程"),
-                0xffb35c10,
-                0xfffff1da,
-                0,
-                () -> a.edit.event(null, "", a.today()));
-        a.space(a.main, 12);
-    }
-
-    private void quick(
-            LinearLayout parent,
-            String icon,
-            String title,
-            int color,
-            int bg,
-            int badge,
-            Runnable action) {
-        LinearLayout cell = a.add(parent, a.pad(a.card(), 4, 12), 0, WRAP, 1);
-        cell.setGravity(Gravity.CENTER);
-        FrameLayout place = a.add(cell, new FrameLayout(a), 56, 34);
-        FrameLayout token =
-                a.place(
-                        place,
-                        a.round(new FrameLayout(a), bg, 12, 0),
-                        34,
-                        34,
-                        Gravity.CENTER,
-                        0,
-                        0);
-        a.place(token, a.icon(icon, color), 20, 20, Gravity.CENTER, 0, 0);
-        if (badge > 0) {
-            android.widget.TextView count =
-                    a.round(
-                            a.pad(
-                                    a.text(
-                                            badge > 99 ? "99+" : String.valueOf(badge),
-                                            10,
-                                            760,
-                                            WHITE),
-                                    4,
-                                    1),
-                            0xffc43439,
-                            8,
-                            WHITE);
-            count.setGravity(Gravity.CENTER);
-            count.setMinWidth(a.dp(16));
-            a.place(place, count, WRAP, WRAP, Gravity.TOP | Gravity.RIGHT, 0, 0);
-        }
-        a.space(cell, 7);
-        android.widget.TextView caption = a.add(cell, a.text(title, 13, 660, INK));
-        caption.setGravity(Gravity.CENTER);
-        a.hit(cell, title + (badge > 0 ? " " + badge : ""), action);
-    }
-
-    void startPlanner() {
-        a.section(
-                a.main,
-                t("My planner", "我的計畫"),
-                a.linkButton(t("Try demo", "查看範例"), () -> a.workspace(true)));
-        LinearLayout row = a.add(a.main, a.row());
-        row.setGravity(Gravity.TOP);
-        quick(
-                row,
-                "BookMarked",
-                t("Add course", "新增課程"),
-                0xff6742b7,
-                0xfff1ecff,
-                0,
-                () -> a.edit.course(null));
-        a.space(row, 9);
-        quick(
-                row,
-                "ListChecks",
-                t("Add task", "新增待辦"),
-                TEAL,
-                MINT,
-                0,
-                () -> a.edit.task(null, "", a.today()));
-        a.space(row, 9);
-        quick(row, "CalendarPlus", t("Import", "匯入日曆"), 0xffb35c10, 0xfffff1da, 0, this::calendar);
     }
 
     void calendar() {
@@ -512,7 +415,7 @@ final class Campus {
                 a.sync.active()
                         ? t("COOL account", "COOL 帳號")
                         : a.sync.exists()
-                                ? t("Use COOL planner", "使用 COOL 計畫")
+                                ? t("Return to NTU COOL", "回到 NTU COOL")
                                 : t("Connect NTU COOL", "連結 NTU COOL"),
                 a.sync.exists() ? a.sync.stamp() : "cool.ntu.edu.tw",
                 a.sync::account);
@@ -537,15 +440,15 @@ final class Campus {
                                         "Remove the COOL copy on this phone, including any notes"
                                             + " and changes in that workspace. Back it up first if"
                                             + " needed. Remove saved logins, sign out of mail and"
-                                            + " clear website data. Your personal planner stays on"
-                                            + " this device.",
+                                            + " clear website data. Local-only data stays on this"
+                                            + " device.",
                                         "將移除此手機上的 COOL 資料與該空間的筆記及變更，請先備份。也會刪除已儲存的臺大及信箱帳密、登出信箱並清除"
-                                                + " App 網站資料，個人計畫保留。")
+                                                + " App 網站資料，本機資料保留。")
                                 : t(
                                         "Remove your saved login, sign out of native mail and clear"
                                             + " NTU website data in this app. Your planner and your"
                                             + " mailbox on the server stay intact.",
-                                        "移除已儲存的帳密、登出原生信箱，並清除 App 內的臺大網站資料。個人計畫與伺服器上的郵件會保留。")),
+                                        "移除已儲存的帳密、登出原生信箱，並清除 App 內的臺大網站資料。本機資料與伺服器上的郵件會保留。")),
                 t("Clear sign-ins", "清除登入紀錄"),
                 true,
                 this::clearSessions);
@@ -707,7 +610,7 @@ final class Campus {
     void addItem(String canonical, String suggested) {
         if (a.demo) {
             a.confirm(
-                    t("Use your personal planner?", "使用個人計畫？"),
+                    t("Exit demo?", "離開範例？"),
                     t(
                             "Leave the sample courses and review this item before saving it.",
                             "離開範例模式並在儲存前確認項目。"),
@@ -720,7 +623,7 @@ final class Campus {
             return;
         }
         if (a.localReadError) {
-            a.toast(t("Restore your planner first.", "請先還原個人計畫。"));
+            a.toast(t("Restore a backup first.", "請先還原本機資料。"));
             return;
         }
         String course = Board.courseUrl(canonical), id = "";

@@ -311,6 +311,14 @@ END:VCALENDAR`
   const before = mergeCalendar(emptyBoard(), imported)
   assert.equal(before.tasks[0].due, '')
   assert.equal(makeCalendar(before, 'en').includes('Read chapter 3'), false)
+  const todoCalendar = makeCalendar(before, 'en', new Date(), true)
+  assert.match(todoCalendar, /BEGIN:VTODO/)
+  assert.doesNotMatch(todoCalendar, /DTSTART|BEGIN:VEVENT/)
+  const copied = parseCalendar(todoCalendar, today)
+  assert.equal(copied.tasks[0].due, '')
+  assert.equal(copied.tasks.length, 1)
+  const completed = { ...before, tasks: [{ ...before.tasks[0], done: true }] }
+  assert.doesNotMatch(makeCalendar(completed, 'en', new Date(), true), /BEGIN:VTODO|BEGIN:VEVENT/)
   before.tasks[0] = planDue(before.tasks[0], '2027-01-04T18:30')
   const later = parseCalendar(
     source.replace('END:VTODO', 'DUE;TZID=America/New_York:20270103T110000\nEND:VTODO'),

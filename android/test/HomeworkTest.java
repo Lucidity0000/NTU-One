@@ -194,7 +194,15 @@ public final class HomeworkTest {
         details(rules, submission);
         Page page = api().load();
         check(expected.isEmpty());
-        return page;
+        String display = HomeworkData.encode(page, false);
+        check(!display.contains("verifier=private"));
+        Page restored = HomeworkData.decode(display, false);
+        check(restored.matches(page) && restored.reason() == page.reason());
+        check(restored.current.answer.equals(page.current.answer));
+        check(restored.previous.size() == page.previous.size());
+        Page approved = HomeworkData.decode(HomeworkData.encode(restored, true), true);
+        check(approved.matches(page) && approved.reason() == page.reason());
+        return restored;
     }
 
     static void pages() throws Exception {

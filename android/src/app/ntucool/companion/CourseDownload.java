@@ -101,7 +101,7 @@ final class CourseDownload {
                                                     CookieManager.getInstance()::getCookie);
                                     if (stopped) return;
                                     data = CourseApi.resolve(course, owner, a.zh, request, entry);
-                                } else data = CourseApi.resolve(course, owner, a.zh, demo, entry);
+                                } else data = demo.file(course, owner, entry);
                                 if (stopped) return;
                                 String label = str(data, "display_name");
                                 if (label.isEmpty()) label = str(data, "filename");
@@ -127,13 +127,19 @@ final class CourseDownload {
                                             });
                                     return;
                                 }
+                                long expected = data.optLong("size", -1);
+                                File cached =
+                                        a.cache == null ? null : a.cache.temporary(entry, expected);
                                 File path =
-                                        File.createTempFile("download-", ".tmp", a.getCacheDir());
+                                        cached != null
+                                                ? cached
+                                                : File.createTempFile(
+                                                        "download-", ".tmp", a.getCacheDir());
                                 try (FileOutputStream out = new FileOutputStream(path)) {
                                     buffer =
                                             ParcelFileDescriptor.open(
                                                     path, ParcelFileDescriptor.MODE_READ_ONLY);
-                                    if (!path.delete()) throw new IOException();
+                                    if (cached == null && !path.delete()) throw new IOException();
                                     if (demo != null) demo.write(a, entry.id, out);
                                     else
                                         request.save(
@@ -145,45 +151,48 @@ final class CourseDownload {
                                                 preview
                                                         ? MailClient.MAX_MESSAGE
                                                         : CourseTransfer.DOWNLOAD_LIMIT);
+                                    if (cached != null && !stopped) {
+                                        out.flush();
+                                        a.cache.store(entry, cached, name, mime, expected);
+                                    }
                                 } finally {
                                     if (path.exists()) path.delete();
                                 }
-                                long length = buffer.getStatSize();
-                                if (preview) {
-                                    if (length <= 0 || length > MailClient.MAX_MESSAGE)
-                                        throw new CoolApi.TooLarge();
-                                    byte[] bytes = new byte[(int) length];
-                                    for (int pos = 0; pos < bytes.length; ) {
-                                        if (stopped) return;
-                                        int n =
-                                                Os.pread(
-                                                        buffer.getFileDescriptor(),
-                                                        bytes,
-                                                        pos,
-                                                        bytes.length - pos,
-                                                        pos);
-                                        if (n <= 0) throw new IOException();
-                                        pos += n;
-                                    }
-                                    MailClient.Attachment attachment =
-                                            new MailClient.Attachment(
-                                                    WorkFile.safeName(name),
-                                                    str(data, "content-type"),
-                                                    bytes,
-                                                    null);
-                                    a.runOnUiThread(
-                                            () -> {
-                                                if (stopped) return;
-                                                close();
-                                                a.documentPreview(attachment);
-                                            });
-                                    return;
-                                }
-                                ParcelFileDescriptor result = buffer;
-                                a.runOnUiThread(
-                                        () -> choose(result, name, str(data, "content-type")));
-                                buffer = null;
+                                if (deliver(buffer, name, mime, preview)) buffer = null;
                             } catch (Exception | LinkageError error) {
+                                CourseCache.Saved copy =
+                                        stopped || a.cache == null
+                                                ? null
+                                                : a.cache.fallback(entry, error);
+                                if (copy != null && !stopped) {
+                                    dispose(buffer);
+                                    buffer = null;
+                                    try {
+                                        if (preview
+                                                && (CourseTransfer.pdf(copy.name, copy.mime)
+                                                        || CourseTransfer.video(
+                                                                copy.name, copy.mime))) {
+                                            a.runOnUiThread(
+                                                    () -> {
+                                                        if (stopped) return;
+                                                        close();
+                                                        a.previewMedia(entry);
+                                                    });
+                                            return;
+                                        }
+                                        buffer =
+                                                ParcelFileDescriptor.open(
+                                                        copy.file,
+                                                        ParcelFileDescriptor.MODE_READ_ONLY);
+                                        if (deliver(buffer, copy.name, copy.mime, preview))
+                                            buffer = null;
+                                        a.runOnUiThread(
+                                                () -> a.toast(a.t("Using saved copy", "使用儲存的副本")));
+                                        return;
+                                    } catch (Exception cannotRead) {
+                                        /* Report the original transfer failure. */
+                                    }
+                                }
                                 a.runOnUiThread(
                                         () -> {
                                             if (stopped) return;
@@ -199,6 +208,35 @@ final class CourseDownload {
                         },
                         "COOL download");
         worker.start();
+    }
+
+    // Return true when the system file picker takes ownership of the descriptor.
+    private boolean deliver(ParcelFileDescriptor buffer, String name, String mime, boolean preview)
+            throws Exception {
+        long length = buffer.getStatSize();
+        if (preview) {
+            if (length <= 0 || length > MailClient.MAX_MESSAGE) throw new CoolApi.TooLarge();
+            byte[] bytes = new byte[(int) length];
+            for (int pos = 0; pos < bytes.length; ) {
+                if (stopped) return false;
+                int n = Os.pread(buffer.getFileDescriptor(), bytes, pos, bytes.length - pos, pos);
+                if (n <= 0) throw new IOException();
+                pos += n;
+            }
+            MailClient.Attachment attachment =
+                    new MailClient.Attachment(WorkFile.safeName(name), mime, bytes, null);
+            a.runOnUiThread(
+                    () -> {
+                        if (stopped) return;
+                        close();
+                        a.documentPreview(attachment);
+                    });
+            return false;
+        }
+        ParcelFileDescriptor result = buffer;
+        a.runOnUiThread(() -> choose(result, name, mime));
+
+        return true;
     }
 
     // A completed preview can be saved without making a second network request.
@@ -230,7 +268,7 @@ final class CourseDownload {
         }
     }
 
-    static boolean document(CourseActivity activity, Uri uri) {
+    static boolean document(Design activity, Uri uri) {
         return uri != null
                 && "content".equals(uri.getScheme())
                 && uri.getAuthority() != null

@@ -3,8 +3,11 @@ package app.ntucool.companion;
 import android.Manifest;
 import android.app.Activity;
 import android.app.PendingIntent;
+import android.content.ClipData;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 
@@ -16,27 +19,148 @@ public final class PlannerUiTest extends NativeUiTest<Design> {
     private StudentActivity student;
 
     private void assignment(String label, String action) throws Exception {
-        ActivityMonitor opened = addMonitor(CourseActivity.class.getName(), null, false);
         click(label);
-        checkAssignment(opened, label, action);
+        checkAssignment(label, action);
     }
 
-    private void checkAssignment(ActivityMonitor opened, String label, String action)
-            throws Exception {
-        a = (CourseActivity) opened.waitForActivityWithTimeout(30000);
-        removeMonitor(opened);
-        require(a != null && ui(() -> student.dialog == null));
-        await(() -> find(label) != null && find(action) != null);
-        require(ui(() -> find("Submit or review work") == null && find("My notes") == null));
+    private void checkAssignment(String label, String action) throws Exception {
+        a = student;
+        await(() -> student.homework != null && find(label) != null && find(action) != null);
+        require(
+                ui(
+                        () ->
+                                student.dialog == null
+                                        && find("Collapse submission") != null
+                                        && find("Submit or review work") == null
+                                        && find("My notes") == null));
+        ordered(label, "Collapse submission");
+    }
+
+    private int position(String label) {
+        int[] xy = new int[2];
+        find(label).getLocationOnScreen(xy);
+        return xy[1];
+    }
+
+    private void stableDropdown() throws Exception {
+        stage("visible assignment stays put");
+        await(() -> find(TREES) != null && find(TREES).isLaidOut());
+        int y =
+                ui(
+                        () -> {
+                            int[] xy = new int[2];
+                            student.scroll.getLocationOnScreen(xy);
+                            student.scroll.scrollBy(
+                                    0, position(TREES) - xy[1] - student.scroll.getHeight() / 2);
+                            return position(TREES);
+                        });
+        int scroll = ui(() -> student.scroll.getScrollY());
+        require(
+                scroll > 0
+                        && ui(() -> find(TREES).getGlobalVisibleRect(new android.graphics.Rect())));
+        assignment(TREES, "Use sample ZIP");
+        require(ui(() -> student.scroll.getScrollY() == scroll && position(TREES) == y));
+        stage("switch visible assignments without jumping");
+        String second = "Problem Set 4";
+        int rowY =
+                ui(
+                        () -> {
+                            int[] xy = new int[2];
+                            student.scroll.getLocationOnScreen(xy);
+                            student.scroll.scrollBy(
+                                    0, position(second) - xy[1] - student.scroll.getHeight() / 2);
+                            return position(second);
+                        });
+        require(ui(() -> find(second).getGlobalVisibleRect(new android.graphics.Rect())));
+        assignment(second, "Use sample PDF");
+        require(ui(() -> position(second) == rowY));
+        back();
+        assignment(TREES, "Use sample ZIP");
+    }
+
+    private void layout() throws Exception {
+        stage("compact Home and language-aware Grades");
+        require(
+                ui(
+                        () ->
+                                find("Announcements") != null
+                                        && find("News") == null
+                                        && find("Add event") == null
+                                        && find("Grades") != null
+                                        && find("Search") != null
+                                        && find(student.main, "Grades") == null));
+        click("Grades");
+        JSONObject course = student.board.find("courses", "ds");
+        await(() -> find(Board.courseTitle(course, false)) != null);
+        require(ui(() -> find(Board.str(course, "code")) == null));
+        click(Board.courseTitle(course, false));
+        await(() -> find("Back") != null && find(Board.courseTitle(course, false)) != null);
+        require(ui(() -> find(Board.str(course, "code")) == null));
+        click("Back");
+        click("Profile");
+        click("繁體中文");
+        click("關閉");
+        await(() -> find(Board.courseTitle(course, true)) != null);
+        require(ui(() -> find(Board.courseTitle(course, false)) == null));
+        click("個人選單");
+        click("English");
+        click("Close");
+        click("Home");
+        click("Calendar");
+        await(
+                () ->
+                        !student.sections.monthExpanded
+                                && student.sections.weeks() == 2
+                                && student.sections.daySelected
+                                && StudentActivity.TASKS.equals(student.page)
+                                && find("All dates") != null);
+        click("All dates");
+        ui(
+                () -> {
+                    student.sections.toggleMonth();
+                    return null;
+                });
+        click("Next month");
+        click("Previous month");
+        ui(
+                () -> {
+                    student.sections.toggleMonth();
+                    return null;
+                });
+        click("Next two weeks");
+        click("Previous two weeks");
+        click("Home");
+    }
+
+    private void widgetAppearance() {
+        stage("widget theme and filter changes invalidate only that list");
+        WidgetTasks.Options pref = new WidgetTasks.Options("");
+        String key = student.boardKey();
+        Intent dark = NextWidget.listIntent(student, 17, key, "", pref, false, true);
+        Intent other = NextWidget.listIntent(student, 18, key, "", pref, false, true);
+        require(dark.filterEquals(NextWidget.listIntent(student, 17, key, "", pref, false, true)));
+        Intent light = NextWidget.listIntent(student, 17, key, "", pref, false, false);
+        Intent back = NextWidget.listIntent(student, 17, key, "", pref, false, true);
+        require(dark.getBooleanExtra(NextWidget.ROW_DARK, false));
+        require(!light.getBooleanExtra(NextWidget.ROW_DARK, true));
+        require(back.getBooleanExtra(NextWidget.ROW_DARK, false));
+        require(!dark.filterEquals(light) && !back.filterEquals(dark) && !back.filterEquals(light));
+        require(other.filterEquals(NextWidget.listIntent(student, 18, key, "", pref, false, true)));
+        require(
+                !back.filterEquals(
+                        NextWidget.listIntent(student, 17, "another", "", pref, false, true)));
+        pref.course = false;
+        require(!back.filterEquals(NextWidget.listIntent(student, 17, key, "", pref, false, true)));
     }
 
     private void widget() throws Exception {
+        widgetAppearance();
         click("Profile");
         stage("first widget tap after pinning from Profile");
         PendingIntent next = NextWidget.summary(student, student.boardKey(), "", "hw3");
-        ActivityMonitor opened = addMonitor(CourseActivity.class.getName(), null, false);
-        next.send();
-        checkAssignment(opened, TREES, "Use sample ZIP");
+        NextWidget.template(student, 17, student.boardKey(), "")
+                .send(student, 0, new Intent().putExtra("task", "hw3"));
+        checkAssignment(TREES, "Use sample ZIP");
         back();
         require(StudentActivity.TASKS.equals(student.page));
 
@@ -48,21 +172,20 @@ public final class PlannerUiTest extends NativeUiTest<Design> {
                 });
         await(() -> student.isDestroyed());
         ActivityMonitor started = addMonitor(StudentActivity.class.getName(), null, false);
-        opened = addMonitor(CourseActivity.class.getName(), null, false);
         next.send();
         student = (StudentActivity) started.waitForActivityWithTimeout(30000);
         removeMonitor(started);
         require(student != null);
-        checkAssignment(opened, TREES, "Use sample ZIP");
+        checkAssignment(TREES, "Use sample ZIP");
         back();
         require(StudentActivity.TASKS.equals(student.page));
         click("Home");
     }
 
     private void back() throws Exception {
-        click("Back");
+        click("Collapse submission");
         a = student;
-        await(() -> a.hasWindowFocus() && a.dialog == null);
+        await(() -> student.homework == null && a.hasWindowFocus() && a.dialog == null);
     }
 
     private void profile() throws Exception {
@@ -79,17 +202,35 @@ public final class PlannerUiTest extends NativeUiTest<Design> {
                                         && find("Help and support") != null
                                         && find("Customize myNTU") != null
                                         && find("Restore backup") != null
-                                        && find("Grades") != null
+                                        && find("Grades") == null
+                                        && find("myNTU") == null
+                                        && find("News") == null
+                                        && find("Use personal planner") == null
                                         && find("Mail") == null
                                         && find("NTU COOL website") == null));
+        ordered("Restore backup", "University accounts");
+        ordered("University accounts", "Help and support");
+        click("Help and support");
+        await(() -> find("Using your own courses") != null);
+        ui(
+                () -> {
+                    student.dialog.cancel();
+                    return null;
+                });
+        await(() -> student.sections.inProfile());
+        click("Bottom bar & start page");
+        click("Save layout");
+        await(() -> student.sections.inProfile());
         click("繁體中文");
-        click("個人選單");
-        require(ui(() -> find("設定") == null && find("自動登入") != null && find("自訂 myNTU") != null));
+        await(() -> find("設定") == null && find("自動登入") != null && find("自訂 myNTU") != null);
         click("English");
-        click("Profile");
+        await(() -> student.sections.inProfile() && find("Auto-login") != null);
+        click("Close");
+        await(() -> student.dialog == null && StudentActivity.HOME.equals(student.page));
         click("myNTU");
-        await(() -> student.dialog == null && StudentActivity.MYNTU.equals(student.page));
-        click("Home");
+        await(() -> student.dialog != null);
+        click("Close");
+        await(() -> student.dialog == null);
     }
 
     private void ordered(String first, String second) throws Exception {
@@ -157,8 +298,22 @@ public final class PlannerUiTest extends NativeUiTest<Design> {
         click("No due date");
         click("Save planner date");
         require(Board.str(task, "due").isEmpty() && original.equals(Board.originalDue(task)));
+        int events = student.board.size("events");
+        require(
+                ui(
+                        () ->
+                                find("Calendar files") != null
+                                        && find("Problem Set 4") != null
+                                        && find("HW 2 – Linked Lists") == null
+                                        && find("Set due date for " + TREES) != null));
+        click("Calendar files");
+        require(ui(() -> find("Export to-dos (.ics)") != null && find("Import calendar") != null));
+        click("Close");
+        require(student.board.size("events") == events);
         click("Set due date for " + TREES);
         click("Restore original date");
+        click("Today");
+        click("All dates");
         require(!task.has("sourceDue") && original.equals(Board.str(task, "due")));
         click("Change due date for Problem Set 4");
         click("No due date");
@@ -167,28 +322,27 @@ public final class PlannerUiTest extends NativeUiTest<Design> {
         click("Save planner date");
         JSONObject ps = student.board.find("tasks", "ps4");
         require(Board.str(ps, "due").equals(student.today() + "T23:59"));
-        // The agenda uses this same task. Restoring follows the official date into
+        // The day view uses this same task. Restoring follows the official date into
         // the next day and both views see the same completion status.
-        click("Calendar");
+        click("Today");
         await(() -> find("Change due date for Problem Set 4") != null);
         assignment("Problem Set 4", "Use sample PDF");
-        require(a.getIntent().hasExtra("plannerDue"));
+        require(student.homework.request.hasExtra("plannerDue"));
         back();
         click("Change due date for Problem Set 4");
         click("Restore original date");
         require(!ps.has("sourceDue"));
         require(student.selected.toString().equals(Board.day(Board.str(ps, "due"))));
         click("Complete Problem Set 4");
-        click("Tasks");
+        click("All dates");
         require(ui(() -> find("Problem Set 4") == null));
         click("Done");
         click("Mark incomplete Problem Set 4");
         click("To do");
         require(ui(() -> find("Problem Set 4") != null));
-        click("Calendar");
         click("Today");
         require(ui(() -> find("Problem Set 4") == null && find(TREES) != null));
-        click("Tasks");
+        click("All dates");
     }
 
     private void pinnedProfile() throws Exception {
@@ -275,17 +429,60 @@ public final class PlannerUiTest extends NativeUiTest<Design> {
         click("Save planner date");
         require(Board.originalDue(linked).isEmpty() && !Board.str(linked, "due").isEmpty());
         assignment("Lab report", "Choose files");
-        require(a.getIntent().hasExtra("plannerDue"));
+        require(student.homework.request.hasExtra("plannerDue"));
         require(
-                !a.getIntent().getExtras().containsKey("memo")
-                        && !a.getIntent().hasExtra("demoBody"));
+                !student.homework.request.getExtras().containsKey("memo")
+                        && !student.homework.request.hasExtra("demoBody"));
+        require(HomeworkTest.writes() == 0 && !linked.optBoolean("done"));
+        try (java.io.FileOutputStream out = getTargetContext().openFileOutput("sample.pdf", 0)) {
+            out.write(new byte[1200]);
+        }
+        IntentFilter filter = new IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
+        filter.addCategory(Intent.CATEGORY_OPENABLE);
+        filter.addDataType("*/*");
+        ClipData files =
+                ClipData.newRawUri("Sample", Uri.parse("content://app.ntucool.testdocs/1"));
+        files.addItem(new ClipData.Item(Uri.parse("content://app.ntucool.testdocs/2")));
+        Intent chosen = new Intent().addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        chosen.setClipData(files);
+        ActivityMonitor pick =
+                addMonitor(filter, new ActivityResult(Activity.RESULT_OK, chosen), true);
+        click("Choose files");
+        await(() -> pick.getHits() == 1 && find("Sample.pdf") != null && find("Notes.pdf") != null);
+        removeMonitor(pick);
+        click("Review submission");
+        await(() -> find("Submit to COOL") != null);
         require(HomeworkTest.writes() == 0);
-        back();
-        require(!linked.optBoolean("done"));
+        click("Submit to COOL");
+        await(
+                () ->
+                        find("Submission confirmed by COOL") != null
+                                && find("Attempt 1") != null
+                                && find("Download Sample.pdf") != null
+                                && find("Download Notes.pdf") != null);
+        require(linked.optBoolean("done") && HomeworkTest.writes() == 5);
+        click("Start another attempt");
+        click("Text");
+        ui(
+                () -> {
+                    ((android.widget.EditText) find((String) null)).setText("Revision");
+                    return null;
+                });
+        click("Review submission");
+        click("Submit to COOL");
+        await(() -> find("Submission unconfirmed") != null);
+        click("Check submission");
+        await(() -> find("Attempt 2") != null && find("Revision") != null);
+        require(HomeworkTest.writes() == 6 && HomeworkTest.complete());
+        // A fresh check is not proof that a lost response belonged to our draft.
+        click("Collapse submission");
+        click("Discard draft");
+        await(() -> student.homework == null && student.dialog == null);
+        click("Done");
         click("Notes and grades for Lab report");
         require(ui(() -> find("private note") != null));
-        click("Mark complete");
-        require(linked.optBoolean("done") && HomeworkTest.writes() == 0);
+        click("Mark incomplete");
+        require(!linked.optBoolean("done") && HomeworkTest.writes() == 6);
     }
 
     @Override
@@ -310,14 +507,24 @@ public final class PlannerUiTest extends NativeUiTest<Design> {
                                     startActivitySync(
                                             new Intent(getTargetContext(), StudentActivity.class)
                                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            layout();
+            result.putString("layout", "PASS");
             profile();
             result.putString("profile", "PASS");
             courses();
             result.putString("courses", "PASS");
             widget();
             result.putString("widget", "PASS");
+            stableDropdown();
+            result.putString("scroll", "PASS");
+            click(TREES);
+            await(() -> student.homework == null && find("Collapse submission") == null);
             assignment(TREES, "Use sample ZIP");
             click("Use sample ZIP");
+            await(() -> find(TREES + ".zip") != null);
+            click("Tasks");
+            await(() -> find("Discard this draft?") != null);
+            click("Cancel");
             await(() -> find(TREES + ".zip") != null);
             click("Review submission");
             click("Practice submission");
@@ -336,11 +543,11 @@ public final class PlannerUiTest extends NativeUiTest<Design> {
             result.putString("sort", "PASS");
             dates();
             result.putString("dates", "PASS");
-            result.putString("agenda", "PASS");
+            result.putString("combinedCalendar", "PASS");
             click("Done");
             assignment("HW 2 – Linked Lists", "Attempt 1");
             back();
-            click("Calendar");
+            click("Today");
             assignment(TREES, "Use sample ZIP");
             back();
             click("Search");

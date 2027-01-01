@@ -2,13 +2,11 @@ import { asset } from './lib/assets'
 import {
   ArrowUpRight,
   BadgeHelp,
-  Bell,
   BookOpen,
   CalendarDays,
   ChartNoAxesColumn,
   ChevronDown,
   CircleCheck,
-  ClipboardList,
   CloudOff,
   LayoutDashboard,
   Megaphone,
@@ -28,10 +26,9 @@ import { Dialogs } from './components/Dialogs'
 const navItems: [Page, LucideIcon][] = [
   ['dashboard', LayoutDashboard],
   ['courses', BookOpen],
-  ['assignments', ClipboardList],
-  ['calendar', CalendarDays],
-  ['announcements', Megaphone],
+  ['assignments', CalendarDays],
   ['grades', ChartNoAxesColumn],
+  ['announcements', Megaphone],
 ]
 export function Logo() {
   const { navigate } = useApp()
@@ -63,7 +60,8 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
   const { route, navigate, pageTitle, t, board, title, open, dismiss } = useApp()
   const favorites = board.courses.filter((c) => c.pinned)
   const todo = board.tasks.filter((task) => !task.done).length
-  const active = route.page === 'course' ? 'courses' : route.page
+  const active =
+    route.page === 'course' ? 'courses' : route.page === 'calendar' ? 'assignments' : route.page
   return (
     <div className="side-content">
       <div className="brand-row">
@@ -119,7 +117,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
   )
 }
 function Header() {
-  const { pageTitle, route, t, open, unread, name, workspace } = useApp()
+  const { pageTitle, route, t, open, name, workspace } = useApp()
   return (
     <header className="topbar">
       <div className="topbar-inner">
@@ -149,14 +147,6 @@ function Header() {
             <span>{t('Search anything...', '搜尋課程、作業…')}</span>
             <kbd>{navigator.platform.toLowerCase().includes('mac') ? '⌘ K' : 'Ctrl K'}</kbd>
           </button>
-          <button
-            className="icon-btn bell"
-            aria-label={t('Notifications', '通知') + (unread.length ? ' (' + unread.length + ')' : '')}
-            onClick={() => open({ kind: 'notifications' })}
-          >
-            <Bell size={21} />
-            {unread.length > 0 && <i />}
-          </button>
           <button className="profile" aria-haspopup="dialog" onClick={() => open({ kind: 'profile' })}>
             <span className="sr-only">{t('Account menu', '帳號選單')}</span>
             <Avatar />
@@ -167,7 +157,7 @@ function Header() {
                   ? t('Demo student', '示範學生')
                   : workspace === 'connected'
                     ? t('Connected', '已連線')
-                    : t('Personal planner', '個人計畫')}
+                    : t('Local data', '本機資料')}
               </span>
             </span>
             <ChevronDown size={16} />
@@ -179,14 +169,18 @@ function Header() {
 }
 function MobileNav() {
   const { t, route, navigate, open } = useApp()
-  const names = [t('Home', '首頁'), t('Courses', '課程'), t('Tasks', '作業'), t('Calendar', '行事曆')]
+  const names = [t('Home', '首頁'), t('Courses', '課程'), t('Tasks', '待辦'), t('Grades', '成績')]
   return (
     <nav className="mobile-nav" aria-label={t('Main navigation', '主要導覽')}>
       {navItems.slice(0, 4).map(([page, Icon], i) => (
         <button
           key={page}
           aria-current={
-            route.page === page || (route.page === 'course' && page === 'courses') ? 'page' : undefined
+            route.page === page ||
+            (route.page === 'course' && page === 'courses') ||
+            (route.page === 'calendar' && page === 'assignments')
+              ? 'page'
+              : undefined
           }
           onClick={() => navigate(page)}
         >
@@ -282,7 +276,13 @@ export default function App() {
           {route.page === 'dashboard' ? (
             <Home />
           ) : (
-            <Pages key={route.page === 'calendar' ? 'calendar' : route.page + route.param} />
+            <Pages
+              key={
+                route.page === 'calendar' || route.page === 'assignments'
+                  ? 'tasks'
+                  : route.page + route.param
+              }
+            />
           )}
         </main>
       </div>

@@ -70,14 +70,14 @@ final class PdfSearch implements ServiceConnection {
         this.viewer = viewer;
         a.fit(bar, a.tool("Search", a.t("Find in PDF", "搜尋 PDF"), BLUE, 20, 44, this::toggle));
         row = a.add(panel, a.pad(a.row(), 12, 1, 5, 6));
-        row.setBackgroundColor(WHITE);
+        row.setBackgroundColor(a.bg(WHITE));
         row.setVisibility(View.GONE);
         input = a.fill(row, new EditText(a));
         input.setSingleLine(true);
-        input.setTextColor(INK);
+        input.setTextColor(a.fg(INK));
         input.setTextSize(15);
         input.setHint(a.t("Find in PDF", "搜尋 PDF"));
-        input.setHintTextColor(MUTED);
+        input.setHintTextColor(a.fg(MUTED));
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         input.setImeOptions(
                 EditorInfo.IME_ACTION_SEARCH

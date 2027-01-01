@@ -5,7 +5,7 @@ const row = (page) => page.locator('.task-row')
 const openPersonal = async (page) => {
   await page.goto('/')
   await page.getByRole('button', { name: /Account menu/ }).click()
-  await button(page, 'Use personal planner').click()
+  await button(page, 'Exit demo').click()
 }
 async function add(page, title) {
   await button(page, 'Add task').click()
@@ -46,7 +46,7 @@ test('personal backups work across devices, require confirmation, and leave the 
     await expect(mobile.getByRole('alert')).toBeVisible()
     await expect(button(mobile, 'Replace planner')).toBeDisabled()
     await select.setInputFiles(file)
-    await expect(mobile.getByRole('dialog')).toContainText('replace your current personal planner')
+    await expect(mobile.getByRole('dialog')).toContainText('replace your local data')
     await button(mobile, 'Cancel').click()
     await expect(button(mobile, 'Restore backup')).toBeVisible()
     await button(mobile, 'Close').click()

@@ -114,7 +114,7 @@ final class AcademicPanel {
                 if (!(item instanceof TextView)) continue;
                 boolean active = Integer.valueOf(selected).equals(item.getTag());
                 a.round(item, active ? BLUE : FAINT, 12, active ? 0 : LINE);
-                ((TextView) item).setTextColor(active ? WHITE : INK);
+                ((TextView) item).setTextColor(a.fg(active ? WHITE : INK));
                 item.setSelected(active);
             }
         content.removeAllViews();
@@ -157,26 +157,52 @@ final class AcademicPanel {
     }
 
     private void record(LinearLayout card, AcademicRecords.Group group, List<String> fields) {
-        int title = group.primary(fields), value = group.highlight(fields, title);
-        boolean pending = "grades".equals(data.kind) && group.pending(fields);
+        int title = group.primary(fields, a.zh), value = group.highlight(fields, title);
+        boolean grades = "grades".equals(data.kind);
+        boolean pending = grades && group.pending(fields);
+        int status = grades ? group.status(fields, title) : -1;
         LinearLayout line = a.add(card, a.pad(a.row(), 14, 12));
         LinearLayout labels = a.fill(line, a.column());
-        a.add(labels, a.text(fields.get(title), 15, 670, INK));
+        String name = group.title(fields, title);
+        boolean course = "grades".equals(data.kind) && group.courseName(title);
+        a.add(
+                labels,
+                a.text(
+                        course ? Board.displayTitle(name, a.zh) : name,
+                        15,
+                        670,
+                        course ? BLUE : INK));
+        if (status >= 0) {
+            a.space(labels, 4);
+            a.add(labels, a.text(group.statusText(fields, status), 13, 600, MUTED));
+        }
         StringBuilder subtitle = new StringBuilder();
         for (int j = 0; j < fields.size(); j++) {
-            if (j == title || j == value || fields.get(j).isEmpty()) continue;
+            if (j == value || j == status || group.repeated(fields, title, j)) continue;
             if (subtitle.length() > 0) subtitle.append("   ·   ");
             subtitle.append(group.detail(fields, j));
         }
-        if (subtitle.length() > 0) {
-            a.space(labels, 4);
-            a.add(labels, a.truncate(a.text(subtitle.toString(), 13, 510, MUTED), 2));
+        TextView summary = null;
+        // Grades already have the course title and result. Extra columns belong in details.
+        if ("portfolio".equals(data.kind) && subtitle.length() > 0) {
+            summary =
+                    a.add(
+                            labels,
+                            a.pad(
+                                    a.truncate(a.text(subtitle.toString(), 13, 510, MUTED), 2),
+                                    0,
+                                    4,
+                                    0,
+                                    0));
         }
-        if (pending) {
+        if (pending && status < 0) {
             a.space(line, 6);
             TextView missing = a.fit(line, a.pill(a.t("Unavailable", "尚無成績"), MUTED, FAINT));
             missing.setMaxWidth(a.dp(Math.max(110, a.contentWidth() / 3)));
-        } else if (value >= 0) {
+        } else if (value >= 0
+                && !pending
+                && value != status
+                && (status < 0 || !fields.get(value).equals(fields.get(status)))) {
             a.space(line, 10);
             TextView score =
                     a.fit(
@@ -195,28 +221,29 @@ final class AcademicPanel {
                                     0));
             score.setMaxWidth(a.dp(Math.max(94, a.contentWidth() / 3)));
         }
-        if (!group.keys.isEmpty() || subtitle.length() > 0) {
-            a.space(line, 7);
-            a.add(line, a.icon("ChevronDown", MUTED), 15, 15);
-            LinearLayout details = a.add(card, a.pad(a.column(), 14, 0, 14, 12));
-            details.setVisibility(View.GONE);
-            a.hit(
-                    line,
-                    null,
-                    () -> {
-                        if (details.getVisibility() == View.VISIBLE) {
-                            details.setVisibility(View.GONE);
-                            return;
+        if (subtitle.length() == 0) return;
+        a.space(line, 7);
+        View arrow = a.add(line, a.icon("ChevronDown", MUTED), 15, 15);
+        LinearLayout details = a.add(card, a.pad(a.column(), 14, 0, 14, 12));
+        details.setVisibility(View.GONE);
+        TextView collapsed = summary;
+        a.hit(
+                line,
+                null,
+                () -> {
+                    boolean open = details.getVisibility() != View.VISIBLE;
+                    if (open && details.getChildCount() == 0)
+                        for (int j = 0; j < fields.size(); j++) {
+                            if (j == value || j == status || group.repeated(fields, title, j))
+                                continue;
+                            a.add(
+                                    details,
+                                    a.pad(a.text(group.detail(fields, j), 14, 540, INK), 0, 4));
                         }
-                        if (details.getChildCount() == 0)
-                            for (int j = 0; j < fields.size(); j++) {
-                                if (fields.get(j).isEmpty()) continue;
-                                a.add(
-                                        details,
-                                        a.pad(a.text(group.detail(fields, j), 14, 540, INK), 0, 4));
-                            }
-                        details.setVisibility(View.VISIBLE);
-                    });
-        }
+                    if (collapsed != null) collapsed.setVisibility(open ? View.GONE : View.VISIBLE);
+                    details.setVisibility(open ? View.VISIBLE : View.GONE);
+                    arrow.setRotation(open ? 180f : 0f);
+                    line.setSelected(open);
+                });
     }
 }

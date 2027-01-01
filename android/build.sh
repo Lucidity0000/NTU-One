@@ -48,7 +48,14 @@ if command -v javac >/dev/null; then
 else
   compiler=(java -m jdk.compiler/com.sun.tools.javac.Main)
 fi
-mapfile -d '' -t sources < <(find android/src "$work/generated" -name '*.java' -print0)
+# Keep the installed package, widgets, task intents and private provider from builds
+# through code 30. The production namespace differs from the host-test source tree.
+mkdir -p "$work/src/app/ntucool/preview"
+for source in android/src/app/ntucool/companion/*.java; do
+  sed 's/app\.ntucool\.companion/app.ntucool.preview/g' "$source" \
+    > "$work/src/app/ntucool/preview/$(basename "$source")"
+done
+mapfile -d '' -t sources < <(find "$work/src" "$work/generated" -name '*.java' -print0)
 "${compiler[@]}" -source 8 -target 8 -encoding UTF-8 -Xlint:-options -classpath "$platform:$mail:$activation:$records:$pdf" \
     -g:none -d "$work/classes" "${sources[@]}"
 mapfile -d '' -t classes < <(find "$work/classes" -name '*.class' -print0)

@@ -21,7 +21,7 @@ import {
 import { useApp } from '../state'
 import { courseRoot, portal } from '../lib/model'
 import type { Course, Grade, TaskFilter } from '../lib/model'
-import { byDeadline, formatDay, nextEvent, taskSort } from '../lib/time'
+import { byDeadline, dayOf, eventsOn, formatDay, nextEvent, taskSort } from '../lib/time'
 import {
   CourseFilter,
   Empty,
@@ -33,7 +33,7 @@ import {
   SectionTitle,
   TaskRow,
 } from './Common'
-import { CalendarPage } from './Calendar'
+import { calendarDate, TaskCalendar } from './Calendar'
 import { CourseGrid } from './CourseGrid'
 
 function CourseList() {
@@ -111,14 +111,27 @@ function CourseList() {
 }
 
 function Assignments({ course }: { course?: Course }) {
-  const { board, t, open, now, profile, setProfile } = useApp()
+  const { board, t, open, now, profile, setProfile, route, today, lang, navigate } = useApp()
+  const selected = !course && route.page === 'calendar' ? calendarDate(route.param, today) : ''
   const [filter, setFilter] = useState(course?.id || '')
   const [status, setStatus] = useState<TaskFilter>('todo')
-  const latest = profile.latestFirst?.[status] ?? (status === 'past' || status === 'done')
+  const sort = selected ? 'day' : status
+  const latest = profile.latestFirst?.[sort] ?? (sort === 'past' || sort === 'done')
   const tasks = board.tasks.filter((it) => !filter || it.courseId === filter).sort(byDeadline(latest))
   const todo = tasks.filter((it) => !it.done)
   const complete = tasks.filter((it) => it.done)
+  const due = selected ? tasks.filter((task) => dayOf(task.due) === selected) : []
+  const events = selected
+    ? eventsOn(
+        board.events.filter((event) => !filter || filter === event.courseId),
+        selected,
+      )
+    : []
   const active = status === 'todo' ? todo : tasks
+  function addTask() {
+    setStatus('todo')
+    open({ kind: 'edit-task', date: selected || undefined, courseId: filter })
+  }
   const past = {
     key: 'past',
     title: status === 'todo' ? t('Overdue', '已逾期') : t('Past deadlines', '已截止'),
@@ -145,81 +158,122 @@ function Assignments({ course }: { course?: Course }) {
   ).filter((g) => g.tasks.length)
   return (
     <>
+      {!course && <TaskCalendar filter={filter} change={setFilter} selected={selected} addTask={addTask} />}
       <div className="toolbar">
-        <FilterTabs<TaskFilter>
-          label={t('Assignment status', '作業狀態')}
-          tabs={[
-            ['todo', t('To do', '待辦'), todo.length],
-            ['past', t('Past', '已截止')],
-            ['done', t('Completed', '已完成'), complete.length],
-            ['all', t('All', '全部')],
-          ]}
-          value={status}
-          set={setStatus}
-        />
+        {selected ? (
+          <div className="selected-day">
+            <h2>{formatDay(selected, lang, 'medium')}</h2>
+            <button className="link" onClick={() => navigate('assignments')}>
+              {t('All dates', '全部日期')}
+            </button>
+          </div>
+        ) : (
+          <FilterTabs<TaskFilter>
+            label={t('Assignment status', '作業狀態')}
+            tabs={[
+              ['todo', t('To do', '待辦'), todo.length],
+              ['past', t('Past', '已截止')],
+              ['done', t('Completed', '已完成'), complete.length],
+              ['all', t('All', '全部')],
+            ]}
+            value={status}
+            set={setStatus}
+          />
+        )}
         <div className="tool-actions task-actions">
-          {!course && <CourseFilter value={filter} onChange={setFilter} />}
           <button
             className="btn secondary"
             title={t('Sort by due time', '依截止時間排序')}
+            aria-label={latest ? t('Latest first', '由晚到早') : t('Earliest first', '由早到晚')}
             onClick={() =>
               setProfile((p) => ({
                 ...p,
-                latestFirst: { ...p.latestFirst, [status]: !latest },
+                latestFirst: { ...p.latestFirst, [sort]: !latest },
               }))
             }
           >
             {latest ? <ArrowDown size={17} /> : <ArrowUp size={17} />}
-            {latest ? t('Latest first', '由晚到早') : t('Earliest first', '由早到晚')}
+            <span>{latest ? t('Latest first', '由晚到早') : t('Earliest first', '由早到晚')}</span>
           </button>
-          <button
-            className="btn primary"
-            onClick={() => {
-              setStatus('todo')
-              open({ kind: 'edit-task', courseId: filter })
-            }}
-          >
-            <Plus size={17} />
-            {t('Add task', '新增待辦事項')}
-          </button>
+          {course && (
+            <button className="btn primary" onClick={addTask}>
+              <Plus size={17} />
+              {t('Add task', '新增待辦事項')}
+            </button>
+          )}
         </div>
       </div>
-      {groups.map((g) => (
-        <section key={g.key} className="task-section">
-          <SectionTitle heading={g.title}>
-            <span className="count">{g.tasks.length}</span>
-          </SectionTitle>
-          <div className="panel list-panel">
-            {g.tasks.map((task) => (
-              <TaskRow task={task} key={task.id} />
-            ))}
-          </div>
+      {selected ? (
+        <section className="panel agenda">
+          {!!due.length && (
+            <>
+              <SectionTitle heading={t('Tasks due', '到期待辦')}>
+                <span className="count">{due.length}</span>
+              </SectionTitle>
+              {due.map((task) => (
+                <TaskRow task={task} key={task.id} />
+              ))}
+            </>
+          )}
+          {!!events.length && (
+            <>
+              <SectionTitle heading={t('Events', '行程')}>
+                <span className="count">{events.length}</span>
+              </SectionTitle>
+              {events.map((event) => (
+                <EventRow event={event} key={event.id} />
+              ))}
+            </>
+          )}
+          {!events.length && !due.length && (
+            <Empty icon={CalendarDays} heading={t('Nothing scheduled', '今天沒有行程')} />
+          )}
         </section>
-      ))}
-      {!groups.length && (
-        <div className="panel">
-          <Empty
-            icon={CircleCheck}
-            heading={
-              status === 'past'
-                ? t('No past deadlines', '沒有已截止的待辦')
-                : status === 'done'
-                  ? t('No completed tasks', '尚未完成任何事項')
-                  : t('No open tasks', '沒有待辦事項')
-            }
-          >
-            <p>
-              {status === 'past'
-                ? t(
-                    'Includes open and completed tasks with past deadlines.',
-                    '包含已截止的待辦與已完成事項。',
-                  )
-                : status === 'todo'
-                  ? t('New deadlines will appear here.', '新的截止日期將顯示於此。')
-                  : t('Tasks you finish will appear here.', '已完成的事項將顯示於此。')}
-            </p>
-          </Empty>
-        </div>
+      ) : (
+        <>
+          {groups.map((g) => (
+            <section key={g.key} className="task-section">
+              <SectionTitle heading={g.title}>
+                <span className="count">{g.tasks.length}</span>
+              </SectionTitle>
+              <div className="panel list-panel">
+                {g.tasks.map((task) => (
+                  <TaskRow task={task} key={task.id} />
+                ))}
+              </div>
+            </section>
+          ))}
+          {!groups.length && (
+            <div className="panel">
+              <Empty
+                icon={CircleCheck}
+                heading={
+                  status === 'past'
+                    ? t('No past deadlines', '沒有已截止的待辦')
+                    : status === 'done'
+                      ? t('No completed tasks', '尚未完成任何事項')
+                      : t('No open tasks', '沒有待辦事項')
+                }
+              >
+                <p>
+                  {status === 'past'
+                    ? t(
+                        'Includes open and completed tasks with past deadlines.',
+                        '包含已截止的待辦與已完成事項。',
+                      )
+                    : status === 'todo'
+                      ? t('New deadlines will appear here.', '新的截止日期將顯示於此。')
+                      : t('Tasks you finish will appear here.', '已完成的事項將顯示於此。')}
+                </p>
+              </Empty>
+            </div>
+          )}
+        </>
+      )}
+      {selected && (
+        <p className="timezone-note">
+          {t('All times are in Taipei (UTC+8).', '所有時間皆為臺北時間 (UTC+8)。')}
+        </p>
       )}
       <p className="footnote">
         {t(
@@ -313,14 +367,23 @@ function Announcements({ course }: { course?: Course }) {
 
 function GradeSummary({ course, items }: { course: Course; items: Grade[] }) {
   const { title, t, lang, open, navigate } = useApp()
+  const name = title(course) || course.titleZh || course.code
+  const parts = name.split(/\s*(?:[/／|｜]|[\r\n]+)\s*/)
+  const han = (text: string) => /\p{Script=Han}/u.test(text)
+  const bilingual =
+    parts.length === 2 && han(parts[0]) !== han(parts[1]) && /[a-z]{3,}/i.test(parts[han(parts[0]) ? 1 : 0])
+  const gradeName = bilingual
+    ? parts[han(parts[0]) === (lang === 'zh') ? 0 : 1]
+    : parts.length === 2 && parts[0] === parts[1]
+      ? parts[0]
+      : name
   const score = items.reduce((sum, it) => sum + it.score, 0)
   const total = items.reduce((sum, it) => sum + it.total, 0)
   return (
     <section className={'panel grade-panel ' + course.cover}>
       <div className="grade-top">
         <button className="grade-course" onClick={() => navigate('course', course.id)}>
-          <i className="color-dot" />
-          <strong>{title(course)}</strong>
+          <strong>{gradeName}</strong>
           <ArrowUpRight size={16} />
         </button>
         <span>
@@ -362,8 +425,8 @@ function Grades({ course }: { course?: Course }) {
   return (
     <>
       <div className="toolbar">
-        <h2>{t('Grade overview', '成績總覽')}</h2>
-        <div className="tool-actions">
+        <h2 className="sr-only">{t('Grade overview', '成績總覽')}</h2>
+        <div className="tool-actions grade-actions">
           {!course && <CourseFilter value={filter} onChange={setFilter} />}
           <button
             className="btn primary"
@@ -577,7 +640,7 @@ export function Pages() {
     assignments: <Assignments />,
     announcements: <Announcements />,
     grades: <Grades />,
-    calendar: <CalendarPage />,
+    calendar: <Assignments />,
   }
   return (
     <div className={'inner-page page-' + route.page}>

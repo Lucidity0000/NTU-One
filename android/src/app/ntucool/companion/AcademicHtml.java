@@ -26,7 +26,7 @@ final class AcademicHtml {
                     Pattern.CASE_INSENSITIVE);
     private static final Pattern PORTFOLIO =
             Pattern.compile(
-                    "學習|學分|課程|導師|學籍|歷程|活動|修課|競賽|服務學習|社團|基本資料|學術|畢業|credit|advisor|course|learning|activit|club|competition|achievement|basic"
+                    "個人資訊|經歷|成果|足跡|競賽|社團|服務|教師|學習|學分|課程|導師|學籍|歷程|活動|修課|競賽|服務學習|社團|基本資料|學術|畢業|credit|advisor|course|learning|activit|club|competition|achievement|basic"
                         + " info|graduation",
                     Pattern.CASE_INSENSITIVE);
     private static final Pattern BLOCK =
@@ -35,7 +35,19 @@ final class AcademicHtml {
                     Pattern.CASE_INSENSITIVE);
     private static final Pattern SPACE = Pattern.compile("[\\s\\p{Cc}\\p{Cf}\\u00a0]+");
     private static final String HEADING =
-            "h1,h2,h3,h4,h5,h6,strong,legend,.card-header,.title,.section-title";
+            "h1,h2,h3,h4,h5,h6,strong,legend,.card-header,.title,.section-title,.block-title,.box-title";
+    private static final String FIELDS =
+            "dt,[data-i18n],.label,.info-label,.field-label,.stat-label,.item-title,label";
+    private static final String ITEMS =
+            ".activity-item,.course-item,.timeline-item,.record,.list-group-item,.portfolio-item,[role=listitem]";
+    private static final Pattern PROFILE_KEY =
+            Pattern.compile(
+                    "^(basic-info|teacher-info|graduate|learning-footprint|club|competition|academic-achievement|service|course-overview)-.+");
+    private static final Pattern SECTION = Pattern.compile("^menu-(?:[123]-[1-4]|4-1)$");
+    private static final Pattern HEADER =
+            Pattern.compile(
+                    "(?i)課程名稱|科目名稱|課名|課號|course (?:name|title|code)|activity"
+                        + " name|學年期|學期別|科目代號|社團名稱|活動名稱|導師姓名|職稱|服務學習名稱|club name|advisor name|學年度");
     final AcademicRecords records;
     final List<String> destinations;
     final String address;
@@ -78,11 +90,83 @@ final class AcademicHtml {
                     k < 3 && before != null;
                     k++, before = before.previousElementSibling()) {
                 if (before.is("table")) break;
+                if (before.is(ITEMS + ",li,.card-body")) continue;
                 text = label(before.is(HEADING) ? before : before.selectFirst(HEADING), 96);
                 if (!text.isEmpty()) return text;
             }
         }
         return "";
+    }
+
+    // A field can be a sibling, a wrapped label or text following a span. Never
+    // use the next label, an entire neighbouring record or an edit control as a value.
+    private static String fieldValue(Element key) {
+        Element next = key.nextElementSibling(), parent = key.parent();
+        if (next == null && parent != null && parent.childrenSize() == 1) {
+            String inline =
+                    SPACE.matcher(parent.ownText())
+                            .replaceAll(" ")
+                            .trim()
+                            .replaceFirst("^[：:]\\s*", "");
+            if (!inline.isEmpty()) return inline;
+            if (!parent.is("p,li,dt,dd,h1,h2,h3,h4,h5,section,article,main") && !parent.is(ITEMS))
+                next = parent.nextElementSibling();
+        }
+        if (next == null
+                || next.is("form,table,button,nav,aside,header,section,article,ul,ol," + FIELDS)
+                || next.is(ITEMS)
+                || next.selectFirst("table,form,dt,label,li,[data-i18n],.field-label,.info-label")
+                        != null) return "";
+        return label(next, 351);
+    }
+
+    private static int span(Element cell, String attribute, int max) {
+        if (!cell.hasAttr(attribute)) return 1;
+        try {
+            return Math.min(max, Math.max(1, Integer.parseInt(cell.attr(attribute))));
+        } catch (NumberFormatException e) {
+            return 1;
+        }
+    }
+
+    // Carry row headings into the following rows, e.g. a term spanning several entries.
+    private static final class Grid {
+        final int[] left = new int[20];
+        final String[] carry = new String[20];
+        boolean overflow;
+
+        JSONArray row(Elements cells) {
+            JSONArray values = new JSONArray();
+            int at = 0;
+            for (Element cell : cells) {
+                while (at < 20 && left[at] > 0) {
+                    left[at]--;
+                    values.put(carry[at++]);
+                }
+                if (at >= 20) {
+                    overflow = true;
+                    break;
+                }
+                String text = label(cell, 361);
+                if (text.length() > 360) {
+                    overflow = true;
+                    text = text.substring(0, 360);
+                }
+                int width = span(cell, "colspan", 20);
+                if (at + width > 20) overflow = true;
+                for (int j = 0; at < 20 && j < width; j++, at++) {
+                    String value = j == 0 ? text : "";
+                    values.put(value);
+                    left[at] = span(cell, "rowspan", 380) - 1;
+                    carry[at] = value;
+                }
+            }
+            while (at < 20 && left[at] > 0) {
+                left[at]--;
+                values.put(carry[at++]);
+            }
+            return values;
+        }
     }
 
     private static JSONObject group(String title, JSONArray keys, JSONArray rows) throws Exception {
@@ -102,8 +186,13 @@ final class AcademicHtml {
             String name = select.id() + " " + select.attr("name") + " " + select.attr("aria-label");
             if (name.toLowerCase(Locale.ROOT).matches(".*(year|sem|term|學期|學年).*")) dynamic = true;
         }
+        if (portfolio
+                && d.selectFirst(
+                                "[aria-busy=true], [data-i18n]:empty, .loading, .skeleton,"
+                                    + " .customize-grade, .dataTables_wrapper")
+                        != null) dynamic = true;
         d.select(
-                        "script,style,noscript,template,object,embed,iframe,footer,textarea,button,select,input,[hidden],[aria-hidden=true],.modal,.d-none,.hidden")
+                        "script,style,noscript,template,object,embed,iframe,footer,textarea,button,select,input,[hidden],[aria-hidden=true],.modal,.overlay,[role=dialog],.d-none,.hidden,.sr-only,.visually-hidden")
                 .remove();
         for (Element el : d.select("[style]")) {
             String style = el.attr("style").toLowerCase(Locale.ROOT).replace(" ", "");
@@ -115,9 +204,9 @@ final class AcademicHtml {
         for (Element link : d.select("a[href]:not([download])")) {
             if (links.size() >= 80) break;
             String url = link.absUrl("href"), title = label(link, 72);
-            Element item = link.selectFirst("[data-i18n]");
+            Element item = link.hasAttr("data-i18n") ? link : link.selectFirst("[data-i18n]");
             boolean menu =
-                    portfolio && item != null && item.attr("data-i18n").matches("menu-[123]-[1-4]");
+                    portfolio && item != null && SECTION.matcher(item.attr("data-i18n")).matches();
             if (!safe(kind, url)
                     || url.equals(address)
                     || title.isEmpty()
@@ -127,42 +216,41 @@ final class AcademicHtml {
             links.add(url);
             actions.put(title);
         }
-        d.select("header,nav,aside").remove();
+        d.select(
+                        "header,nav,aside,.sidebar,.menu,[role=navigation],.pagination,.breadcrumb,[data-i18n^=menu-]")
+                .remove();
         JSONArray groups = new JSONArray(), facts = new JSONArray();
         Set<String> seen = new HashSet<>();
-        for (Element key :
-                d.select(
-                        "dt,[data-i18n],.label,.info-label,.field-label,.stat-label,.item-title,label")) {
-            if (key.closest("table,form,a") != null) continue;
-            String k = label(key, 76);
+        Set<Element> captured = new HashSet<>();
+        for (Element key : d.select(FIELDS)) {
+            if (key.closest("table,form,a,[role=table],[role=grid]") != null) continue;
+            if (portfolio && key.closest(ITEMS) != null) continue;
+            String k = label(key, 76).replaceFirst("[：:]$", "").trim();
             if (k.isEmpty()
                     || (!key.is("dt")
                             && !relevant.matcher(k).find()
-                            && !key.attr("data-i18n")
-                                    .matches(
-                                            "^(basic-info|teacher-info|graduate|learning-footprint)-.*")))
+                            && !PROFILE_KEY.matcher(key.attr("data-i18n")).matches()
+                            && !k.matches(
+                                    "(?i)平均|總計|科系|學系|院系|系所|年級|類別|狀態|average|department|status")))
                 continue;
-            Element val = key.nextElementSibling();
-            if (val == null && key.parent() != null && key.parent().childrenSize() == 1)
-                val = key.parent().nextElementSibling();
-            if (val == null
-                    || val.is("dt,label,a,form,table")
-                    || val.selectFirst("table,form") != null) continue;
-            String value = label(val, 351);
-            if (!value.isEmpty()
-                    && !k.equals(value)
-                    && value.length() <= 350
-                    && seen.add(k + "\n" + value)) facts.put(new JSONArray().put(k).put(value));
+            String value = fieldValue(key);
+            if (value.isEmpty() || value.length() > 350 || k.equals(value)) continue;
+            if (seen.add(k + "\n" + value)) facts.put(new JSONArray().put(k).put(value));
+            Element card = key.closest(".card-body,li");
+            if (card != null) captured.add(card);
             if (facts.length() >= 60) break;
         }
         for (Element el : d.select("p,li,.summary,.stat,span,strong")) {
             if (facts.length() >= 60) break;
-            if (el.closest("table,a,form") != null || el.childrenSize() > 3) continue;
+            if (el.closest("table,a,form,[role=table],[role=grid]") != null
+                    || el.childrenSize() > 3
+                    || (portfolio && el.closest(ITEMS) != null)) continue;
             String[] pair = label(el, 120).split("[:：]", 2);
             if (pair.length == 2
                     && pair[0].length() <= 42
                     && relevant.matcher(pair[0]).find()
-                    && pair[1].trim().matches(".*[0-9A-F].*")
+                    && !pair[1].trim().isEmpty()
+                    && (portfolio || pair[1].trim().matches(".*[0-9A-F].*"))
                     && seen.add(pair[0].trim() + "\n" + pair[1].trim()))
                 facts.put(new JSONArray().put(pair[0].trim()).put(pair[1].trim()));
         }
@@ -180,46 +268,55 @@ final class AcademicHtml {
                 break;
             }
             JSONArray keys = new JSONArray(), rows = new JSONArray();
+            Grid grid = new Grid();
             for (Element row : table.select("tr,[role=row]")) {
                 if (total >= 380) {
                     cut = true;
                     break;
                 }
                 Elements cells =
-                        row.select("td,th,[role=cell],[role=columnheader],[role=gridcell]");
+                        row.select(
+                                "td,th,[role=cell],[role=columnheader],[role=rowheader],[role=gridcell]");
                 if (cells.isEmpty()) continue;
-                JSONArray fields = new JSONArray();
-                boolean header = true, paired = cells.size() % 2 == 0, hasText = false;
-                for (int j = 0; j < cells.size(); j++) {
-                    if (j == 20) {
-                        cut = true;
-                        break;
-                    }
+                JSONArray fields = grid.row(cells);
+                cut |= grid.overflow;
+                boolean header = true,
+                        paired = cells.size() % 2 == 0 && fields.length() == cells.size(),
+                        hasText = false;
+                for (int j = 0; j < cells.size() && j < 20; j++) {
                     Element c = cells.get(j);
-                    boolean h = c.is("th,[role=columnheader]");
+                    boolean h = c.is("th,[role=columnheader]") && !c.is("[scope=row]");
                     header &= h;
-                    paired &= h == (j % 2 == 0);
-                    String v = label(c, 361);
-                    if (v.length() > 360) {
-                        cut = true;
-                        v = v.substring(0, 360);
-                    }
-                    hasText |= !v.isEmpty();
-                    fields.put(v);
+                    paired &= (h || c.is("[scope=row],[role=rowheader]")) == (j % 2 == 0);
                 }
+                for (int j = 0; j < fields.length(); j++) hasText |= !fields.getString(j).isEmpty();
                 if (!hasText) continue;
                 if (header
                         || row.closest("thead") != null
                         || (keys.length() == 0
                                 && rows.length() == 0
                                 && fields.length() > 1
-                                && row.text()
-                                        .matches(
-                                                "(?i).*(課程名稱|科目名稱|course (name|title)|activity"
-                                                    + " name|學期別|科目代號).*")
+                                && HEADER.matcher(row.text()).find()
                                 && !row.text().matches(".*[0-9].*"))) {
+                    if (rows.length() > 0 && !keys.toString().equals(fields.toString())) {
+                        if (groups.length() >= 39) {
+                            cut = true;
+                            break;
+                        }
+                        groups.put(group(heading(table), keys, rows));
+                        rows = new JSONArray();
+                    }
                     keys = fields;
                     continue;
+                }
+                if (keys.length() == 0
+                        && !paired
+                        && cells.select("[data-label],[data-title]").size() > 0) {
+                    for (Element cell : cells)
+                        keys.put(
+                                cell.hasAttr("data-label")
+                                        ? cell.attr("data-label")
+                                        : cell.attr("data-title"));
                 }
                 if (paired && keys.length() == 0) {
                     for (int j = 1; j < fields.length(); j += 2) {
@@ -240,30 +337,46 @@ final class AcademicHtml {
             }
             if (rows.length() > 0) groups.put(group(heading(table), keys, rows));
         }
-        JSONArray cards = new JSONArray();
-        for (Element item :
-                d.select(
-                        ".card-body,.record,.list-group-item,.activity-item,.course-item,main"
-                            + " li,article li,section li")) {
-            if (total >= 380 || groups.length() >= 40) {
+        java.util.Map<String, JSONArray> sections = new java.util.LinkedHashMap<>();
+        for (Element item : d.select(ITEMS + ",.card-body,main li,article li,section li")) {
+            if (total >= 380 || groups.length() + sections.size() >= 40) {
                 cut = true;
                 break;
             }
-            if (item.closest("form,table") != null || item.selectFirst("a,li,table") != null)
+            if (item.closest("form,table,[role=grid],[role=table]") != null
+                    || captured.contains(item)
+                    || !item.children().select("table,li," + ITEMS).isEmpty()) continue;
+            if (item.parent() != null && item.parent().closest(ITEMS) != null && !item.is(ITEMS))
                 continue;
+            if (!portfolio && item.selectFirst("a") != null) continue;
+            String name = heading(item);
+            Element area = item.closest("section,article,main,[role=main],.card");
+            if (name.isEmpty() && area != null)
+                name = label(area.selectFirst("h1,h2,h3,h4,.card-header,.title"), 80);
             String value = label(item, 360);
             if (value.isEmpty()
+                    || BLOCK.matcher(value).find()
                     || (!portfolio && !relevant.matcher(value).find())
-                    || !seen.add(value)) continue;
-            cards.put(new JSONArray().put(value));
+                    || !seen.add(name + "\n" + value)) continue;
+            JSONArray record = new JSONArray();
+            if (portfolio) {
+                Element title =
+                        item.selectFirst(
+                                ".item-title,.record-title,.card-title,.title,h3,h4,h5,h6,strong");
+                if (title != null) {
+                    String first = label(title, 160);
+                    if (!first.isEmpty() && value.startsWith(first)) {
+                        record.put(first);
+                        value = value.substring(first.length()).trim();
+                    }
+                }
+            }
+            if (!value.isEmpty()) record.put(value);
+            sections.computeIfAbsent(name, k -> new JSONArray()).put(record);
             total++;
         }
-        if (cards.length() > 0)
-            groups.put(
-                    group(
-                            label(d.selectFirst("main h1,article h1,section h2"), 80),
-                            new JSONArray(),
-                            cards));
+        for (java.util.Map.Entry<String, JSONArray> entry : sections.entrySet())
+            groups.put(group(entry.getKey(), new JSONArray(), entry.getValue()));
         if (total == 0 && links.isEmpty()) return null;
         String payload =
                 new JSONObject()

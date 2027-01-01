@@ -258,7 +258,8 @@ final class AcademicReader {
                         if (round < 7
                                 && (records == null
                                         || !payload.equals(prior)
-                                        || records.groups.isEmpty() && round < 3)) {
+                                        || records.groups.isEmpty() && round < 3
+                                        || "portfolio".equals(kind) && round < 2)) {
                             ui.postDelayed(
                                     () -> read(v, url, token, round + 1, payload),
                                     round < 2 ? 350 : 1000);

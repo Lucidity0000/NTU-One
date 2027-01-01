@@ -11,7 +11,6 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
@@ -111,7 +110,7 @@ public final class AcademicActivity extends SignInHost {
                 46);
         rule(base);
         viewport = add(base, new FrameLayout(this), MATCH, 0, 1);
-        viewport.setBackgroundColor(FAINT);
+        viewport.setBackgroundColor(bg(FAINT));
         scroll = place(viewport, new ScrollView(this), MATCH, MATCH, Gravity.CENTER, 0, 0);
         scroll.setFillViewport(true);
         scroll.setSaveEnabled(false);
@@ -127,7 +126,6 @@ public final class AcademicActivity extends SignInHost {
     }
 
     private void protect() {
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         if (Build.VERSION.SDK_INT >= 29)
             shell.setImportantForContentCapture(
                     View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS);
@@ -263,7 +261,10 @@ public final class AcademicActivity extends SignInHost {
                                             && !result.records.groups.isEmpty()) showStatic(result);
                                     else {
                                         standby = result;
-                                        sync(url);
+                                        sync(
+                                                portfolio() && result != null && result.interactive
+                                                        ? result.address
+                                                        : url);
                                     }
                                 });
                     } catch (Exception | LinkageError e) {
@@ -333,8 +334,8 @@ public final class AcademicActivity extends SignInHost {
                         note(
                                 t(
                                         "No matching entry in this NTU report. Tap a course to"
-                                            + " check assignments or estimate a grade on this"
-                                            + " phone.",
+                                                + " check assignments or estimate a grade on this"
+                                                + " phone.",
                                         "此份校方報表中找不到對應紀錄。點選課程可查看作業或在手機上試算成績。")));
                 space(body, 10);
                 rows = add(body, card());
@@ -342,9 +343,8 @@ public final class AcademicActivity extends SignInHost {
             menu(
                     rows,
                     "BookOpen",
-                    name,
-                    t("Official grade unavailable", "無可用的校方成績")
-                            + (code.isEmpty() ? "" : " · " + code),
+                    Board.displayTitle(name, zh),
+                    t("Official grade unavailable", "無可用的校方成績"),
                     () -> {
                         setResult(
                                 RESULT_OK,
@@ -404,7 +404,7 @@ public final class AcademicActivity extends SignInHost {
         protect();
         hideForm();
         signIn = place(viewport, column(), MATCH, MATCH, Gravity.CENTER, 0, 0);
-        signIn.setBackgroundColor(WHITE);
+        signIn.setBackgroundColor(bg(WHITE));
         LinearLayout banner = add(signIn, pad(row(), 16, 10));
         add(banner, icon("LockKeyhole", GREEN), 16, 16);
         space(banner, 8);

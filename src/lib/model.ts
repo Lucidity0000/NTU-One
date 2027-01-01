@@ -70,7 +70,7 @@ export interface Profile {
   name: string
   language: Language
   workspace: Workspace
-  latestFirst?: Partial<Record<TaskFilter, boolean>>
+  latestFirst?: Partial<Record<TaskFilter | 'day', boolean>>
 }
 export type ModalState =
   | { kind: 'task' | 'event' | 'news'; id: string; date?: string }
@@ -80,7 +80,7 @@ export type ModalState =
       courseId?: string
       date?: string
     }
-  | { kind: 'search' | 'notifications' | 'profile' | 'menu' | 'help' | 'import' | 'install' | 'restore' }
+  | { kind: 'search' | 'profile' | 'menu' | 'help' | 'import' | 'install' | 'restore' }
 export const portal = 'https://cool.ntu.edu.tw'
 export const support = 'https://www.dlc.ntu.edu.tw/'
 export function emptyBoard(): Board {

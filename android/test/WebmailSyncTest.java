@@ -39,6 +39,7 @@ public final class WebmailSyncTest extends Instrumentation {
     private Mailbox mail;
     private WebmailInbox inbox;
     private String stage = "launch";
+    private boolean homeOnly;
     private static final int NORMAL = 0, LOGIN = 1, WRONG = 2, STALL = 3, PROMPT = 4;
 
     private static void offline(Context context) {
@@ -223,9 +224,166 @@ public final class WebmailSyncTest extends Instrumentation {
         a.render(false);
     }
 
+    @SuppressWarnings("unchecked")
+    private void homeMail() throws Exception {
+        stage("new mail on Home");
+        ui(
+                () -> {
+                    a.demo = false;
+                    a.prefs.edit().remove("mailHome").remove("mailProvider").apply();
+                    MailClient client = (MailClient) get(mail, "connection");
+                    long now = System.currentTimeMillis();
+                    field(mail, "since").setLong(mail, now - 70000);
+                    MailClient.Batch batch = new MailClient.Batch(2);
+                    MailClient.Letter recent =
+                            new MailClient.Letter(
+                                    2,
+                                    "id",
+                                    "Teaching Team",
+                                    "ta@example.org",
+                                    "",
+                                    "A room change",
+                                    now - 5000,
+                                    "",
+                                    client.owner,
+                                    "uid",
+                                    MailClient.Box.INBOX,
+                                    MailClient.Box.INBOX);
+                    batch.letters.add(recent);
+                    batch.letters.add(
+                            new MailClient.Letter(
+                                    1,
+                                    "old",
+                                    "University",
+                                    "old@example.org",
+                                    "",
+                                    "Earlier message",
+                                    now - 80000,
+                                    "",
+                                    client.owner,
+                                    "older",
+                                    MailClient.Box.INBOX,
+                                    MailClient.Box.INBOX));
+                    java.lang.reflect.Method apply =
+                            Mailbox.class.getDeclaredMethod(
+                                    "applyBatch",
+                                    MailClient.class,
+                                    MailClient.Batch.class,
+                                    boolean.class);
+                    apply.setAccessible(true);
+                    java.lang.reflect.Method publish =
+                            Mailbox.class.getDeclaredMethod(
+                                    "publishHeadlines", MailClient.class, MailClient.Batch.class);
+                    publish.setAccessible(true);
+                    MailClient.Batch earlier = new MailClient.Batch(1);
+                    earlier.letters.add(batch.letters.get(1));
+                    apply.invoke(mail, client, earlier, false);
+                    publish.invoke(mail, client, batch);
+                    require((boolean) get(mail, "abbreviated"));
+                    require(((java.util.List<?>) get(mail, "letters")).get(0) == recent);
+                    apply.invoke(mail, client, batch, false);
+                    MailClient.Body body = new MailClient.Body();
+                    body.plain = "Our next class is in Room 203.";
+                    ((android.util.LruCache<MailClient.Letter, MailClient.Body>)
+                                    get(mail, "bodies"))
+                            .put(recent, body);
+                    MailClient.Batch unchanged = new MailClient.Batch(2);
+                    unchanged.letters.add(recent.in(2, MailClient.Box.INBOX));
+                    publish.invoke(mail, client, unchanged);
+                    require(
+                            !(boolean) get(mail, "abbreviated")
+                                    && unchanged.letters.get(0) == recent);
+                    a.go(StudentActivity.HOME);
+                    require(status("New mail") != null && status("A room change") != null);
+                    require(status("Earlier message") == null && status("Our next class") == null);
+                    require(status("Open your inbox") == null);
+                    require(((Map<?, ?>) get(mail, "opened")).isEmpty());
+                    click(status("A room change"));
+                    require(StudentActivity.MAIL.equals(a.page));
+                    return null;
+                });
+        await(() -> status("Our next class") != null);
+        ui(
+                () -> {
+                    require(mail.back());
+                    a.go(StudentActivity.HOME);
+                    require(status("New mail") != null);
+                    click(status("Inbox"));
+                    require(status("Earlier message") != null);
+                    mail.options();
+                    click(dialog("Hide new mail on Home"));
+                    a.go(StudentActivity.HOME);
+                    require(status("New mail") == null);
+                    a.go(StudentActivity.MAIL);
+                    mail.options();
+                    click(dialog("Show new mail on Home"));
+                    mail.leftApp();
+                    require(a.prefs.getLong("mailHomeLastExit", 0) > 0);
+                    field(mail, "nextHomeCheck").setLong(mail, Long.MAX_VALUE);
+                    a.go(StudentActivity.HOME);
+                    require(status("A room change") == null && status("New mail") != null);
+                    MailClient client = (MailClient) get(mail, "connection");
+                    MailClient.Batch updates = new MailClient.Batch(6);
+                    long received = System.currentTimeMillis() - 50;
+                    field(mail, "since").setLong(mail, received - 1000);
+                    for (int i = 0; i < 6; i++)
+                        updates.letters.add(
+                                new MailClient.Letter(
+                                        i + 1,
+                                        "id" + i,
+                                        "Teaching Team",
+                                        "ta@example.org",
+                                        "",
+                                        "Announcement " + (i + 1),
+                                        received + i,
+                                        "",
+                                        client.owner,
+                                        "item" + i,
+                                        MailClient.Box.INBOX,
+                                        MailClient.Box.INBOX));
+                    field(mail, "headlines").set(mail, updates);
+                    stage("adjustable mail rows");
+                    a.prefs.edit().putInt("homeMailRows", 4).apply();
+                    a.render(true);
+                    require(status("Announcement 6") != null && status("Announcement 1") != null);
+                    android.view.ViewParent parent = status("Announcement 6").getParent();
+                    while (parent != null && !(parent instanceof android.widget.ScrollView))
+                        parent = parent.getParent();
+                    require(parent != null && parent != a.scroll);
+                    return null;
+                });
+        await(() -> status("Announcement 6") != null && status("Announcement 6").isLaidOut());
+        ui(
+                () -> {
+                    android.view.ViewParent ancestor = status("Announcement 6").getParent();
+                    while (!(ancestor instanceof android.widget.ScrollView))
+                        ancestor = ancestor.getParent();
+                    android.widget.ScrollView inner = (android.widget.ScrollView) ancestor;
+                    ViewGroup rows = (ViewGroup) inner.getChildAt(0);
+                    require(
+                            rows.getChildCount() == 11
+                                    && inner.getHeight() == rows.getChildAt(6).getBottom()
+                                    && inner.canScrollVertically(1));
+                    a.prefs.edit().putInt("homeMailRows", 9).apply();
+                    a.render(true);
+                    require(status("Announcement 6") != null);
+                    ancestor = status("Announcement 6").getParent();
+                    while (!(ancestor instanceof android.widget.ScrollView))
+                        ancestor = ancestor.getParent();
+                    require(ancestor == a.scroll);
+                    a.prefs.edit().remove("homeMailRows").apply();
+                    field(mail, "since").setLong(mail, System.currentTimeMillis());
+                    a.render(true);
+                    require(status("No new mail") != null && status("Announcement 6") == null);
+                    a.go(StudentActivity.MAIL);
+                    return null;
+                });
+    }
+
     @Override
     public void onCreate(Bundle args) {
         super.onCreate(args);
+        homeOnly = args != null && "home".equals(args.getString("scope"));
         start();
     }
 
@@ -249,7 +407,18 @@ public final class WebmailSyncTest extends Instrumentation {
                         field(mail, "signedIn").set(mail, true);
                         field(mail, "connection")
                                 .set(mail, new MailClient("fixture", "test-only".toCharArray(), 0));
-                        a.go(StudentActivity.MAIL);
+                        return null;
+                    });
+            homeMail();
+            result.putString("homeMail", "PASS");
+            if (homeOnly) {
+                require(browser.getHits() == 0);
+                removeMonitor(browser);
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
+            ui(
+                    () -> {
                         seed();
                         return null;
                     });

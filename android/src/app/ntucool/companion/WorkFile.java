@@ -2,10 +2,14 @@ package app.ntucool.companion;
 
 import java.io.Closeable;
 import java.io.File;
+import java.io.FileDescriptor;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.util.Locale;
 
 /**
@@ -16,13 +20,30 @@ final class WorkFile implements Closeable {
     static final int MAX_FILES = 10, PER_FILE = 100 * 1024 * 1024, TOTAL = 200 * 1024 * 1024;
     final String name, mime;
     final int size;
-    private final RandomAccessFile data;
+    private final Closeable data;
+    private final FileChannel channel;
 
     private WorkFile(String name, String mime, int size, RandomAccessFile data) {
         this.name = name;
         this.mime = mime;
         this.size = size;
         this.data = data;
+        this.channel = data.getChannel();
+    }
+
+    /** Borrow the exact unlinked picker copy in :campus without staging a second copy. */
+    WorkFile(String name, String type, int size, FileInputStream input) throws IOException {
+        if (!validName(name) || size < 1 || size > PER_FILE || input.getChannel().size() != size)
+            throw new IOException();
+        this.name = name;
+        this.mime = mimeType(type);
+        this.size = size;
+        data = input;
+        channel = input.getChannel();
+    }
+
+    FileDescriptor descriptor() throws IOException {
+        return ((RandomAccessFile) data).getFD();
     }
 
     static boolean validName(String name) {
@@ -79,13 +100,15 @@ final class WorkFile implements Closeable {
 
     synchronized void writeTo(OutputStream out, CourseTransfer.Progress progress)
             throws IOException {
-        data.seek(0);
+
         byte[] block = new byte[65536];
         int count = 0;
         while (count < size) {
             if (Thread.currentThread().isInterrupted()) throw new IOException();
-            int n = data.read(block, 0, Math.min(size - count, block.length));
-            if (n < 0) throw new IOException();
+            int n =
+                    channel.read(
+                            ByteBuffer.wrap(block, 0, Math.min(size - count, block.length)), count);
+            if (n <= 0) throw new IOException();
             out.write(block, 0, n);
             count += n;
             progress.update(count, size);

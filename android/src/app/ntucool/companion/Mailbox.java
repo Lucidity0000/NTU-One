@@ -17,7 +17,6 @@ import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.CheckBox;
@@ -93,6 +92,10 @@ final class Mailbox {
 
     Mailbox(StudentActivity student) {
         a = student;
+        long now = System.currentTimeMillis();
+        since = a.prefs.getLong(LAST_EXIT, 0);
+        firstVisit = since <= 0 || since > now;
+        if (firstVisit) since = now - 24 * 60 * 60 * 1000L;
         saved = new SavedMail(student);
         links = new MailLinks(student, this::composeAddress);
         preview = new MailAttachments(student, links);
@@ -103,12 +106,363 @@ final class Mailbox {
         return a.t(en, tw);
     }
 
+    private static final String LAST_EXIT = "mailHomeLastExit";
+    private long since, nextHomeCheck;
+    private volatile boolean homeOpen;
+    private boolean firstVisit, homeFailed, abbreviated;
+    private int homeY;
+    private MailClient.Batch headlines;
+    private LinearLayout homeCard;
+
+    void leftApp() {
+        firstVisit = false;
+        homeFailed = false;
+        homeY = 0;
+        since = System.currentTimeMillis();
+        a.prefs.edit().putLong(LAST_EXIT, since).apply();
+        nextHomeCheck = 0;
+        headlines = null;
+        if (homeCard != null) homeCard.removeAllViews();
+    }
+
+    private boolean homeEnabled() {
+        return a.prefs.getBoolean("mailHome", true);
+    }
+
+    private boolean homeVisible() {
+        return homeOpen && HOME.equals(a.page) && !a.isDestroyed() && !a.isFinishing();
+    }
+
+    private int visibleRows = HomeLayout.DEFAULT_MAIL;
+
+    void home(LinearLayout parent, int maxRows) {
+        visibleRows = maxRows;
+        if (!homeEnabled()) return;
+        homeCard = a.add(parent, a.column());
+        showHeadlines();
+        // Never start another render in the middle of building Home.
+        if (homeOpen && foreground) a.shell.post(this::checkHome);
+    }
+
+    private void showHeadlines() {
+        if (homeCard == null) return;
+        homeCard.removeAllViews();
+        List<MailClient.Letter> rows =
+                homeVisible() && headlines != null && serverOwner(connection)
+                        ? headlines.since(since, System.currentTimeMillis(), connection.owner)
+                        : Collections.emptyList();
+        LinearLayout controls = a.row();
+        if (!rows.isEmpty()) a.fit(controls, a.pill(Integer.toString(rows.size()), TEAL, MINT));
+        a.space(controls, 6);
+        a.fit(controls, a.linkButton(t("Inbox", "收件匣"), this::homeInbox));
+        if (busy && homeOpen) a.add(controls, new ProgressBar(a), 29, 29);
+        else
+            a.fit(
+                    controls,
+                    a.tool(
+                            "RefreshCw",
+                            t("Refresh new mail", "更新新郵件"),
+                            BLUE,
+                            18,
+                            42,
+                            this::manualHome));
+        a.section(homeCard, t("New mail", "新郵件"), controls);
+        if (rows.isEmpty()) {
+            String hint;
+            if (a.demo)
+                hint =
+                        t(
+                                "Open Mail or leave demo mode to connect your inbox.",
+                                "開啟信箱或離開範例模式以連結收件匣。");
+            else if (a.campus.provider() == 2)
+                hint = t("Exchange opens in Webmail.", "請使用網頁信箱查看 Exchange 郵件。");
+            else if (busy) hint = t("Checking mail…", "正在收信…");
+            else if (homeFailed)
+                hint = t("Couldn’t check mail. Tap refresh to retry.", "收信失敗，點選更新重試。");
+            else if (!serverOwner(connection))
+                hint = t("Sign in to Mail to see new messages.", "登入信箱即可顯示新郵件。");
+            else if (headlines == null) hint = t("Refresh to check for new mail.", "點選更新以檢查新郵件。");
+            else
+                hint =
+                        firstVisit
+                                ? t("No new mail in the last 24 hours.", "過去 24 小時沒有新郵件。")
+                                : t("No new mail since your last visit.", "自上次離開以來沒有新郵件。");
+            LinearLayout box = a.add(homeCard, a.round(a.pad(a.row(), 14, 13), WHITE, 15, LINE));
+            a.add(box, a.icon("Mail", TEAL), 18, 18);
+            a.space(box, 10);
+            a.fill(box, a.text(hint, 13, 540, MUTED));
+            a.hit(box, null, this::homeInbox);
+            a.space(homeCard, 14);
+            return;
+        }
+        if (homeFailed)
+            a.add(homeCard, a.note(t("Refresh failed. Showing the last check.", "更新失敗，顯示上次收信結果。")));
+        LinearLayout shell = a.add(homeCard, a.card());
+        LinearLayout list;
+        if (rows.size() > visibleRows) {
+            ScrollView inner =
+                    new ScrollView(a) {
+                        // Measure actual rows, including dividers and the current type size.
+                        @Override
+                        protected void onMeasure(int width, int height) {
+                            super.onMeasure(width, height);
+                            LinearLayout content = (LinearLayout) getChildAt(0);
+                            int cap = 0;
+                            for (int i = 0;
+                                    i < Math.min(content.getChildCount(), visibleRows * 2 - 1);
+                                    i++) cap += content.getChildAt(i).getMeasuredHeight();
+                            setMeasuredDimension(
+                                    getMeasuredWidth(), Math.min(getMeasuredHeight(), cap));
+                        }
+
+                        float y;
+
+                        @Override
+                        public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+                            int action = e.getActionMasked();
+                            if (action == android.view.MotionEvent.ACTION_DOWN) {
+                                y = e.getY();
+                                getParent().requestDisallowInterceptTouchEvent(true);
+                            } else if (action == android.view.MotionEvent.ACTION_MOVE) {
+                                float delta = y - e.getY();
+                                y = e.getY();
+                                if (Math.abs(delta) > 1 && !canScrollVertically(delta > 0 ? 1 : -1))
+                                    getParent().requestDisallowInterceptTouchEvent(false);
+                            } else if (action == android.view.MotionEvent.ACTION_UP
+                                    || action == android.view.MotionEvent.ACTION_CANCEL) {
+                                getParent().requestDisallowInterceptTouchEvent(false);
+                            }
+                            return super.dispatchTouchEvent(e);
+                        }
+                    };
+            inner.setContentDescription(t("New messages", "新郵件清單"));
+            inner.setSaveFromParentEnabled(false);
+            inner.setScrollbarFadingEnabled(false);
+            inner.setVerticalScrollBarEnabled(true);
+            a.add(shell, inner, MATCH, WRAP);
+            list = a.column();
+            inner.addView(list, new FrameLayout.LayoutParams(MATCH, WRAP));
+            inner.setOnScrollChangeListener((view, x, y, oldX, oldY) -> homeY = y);
+            if (homeY > 0) inner.post(() -> inner.scrollTo(0, homeY));
+        } else {
+            homeY = 0;
+            list = shell;
+        }
+        for (MailClient.Letter item : rows) {
+            if (list.getChildCount() != 0) a.rule(list);
+            LinearLayout row = a.add(list, a.pad(a.row(), 13, 11));
+            a.add(row, a.icon("Mail", TEAL), 18, 18);
+            a.space(row, 11);
+            LinearLayout body = a.fill(row, a.column());
+            LinearLayout top = a.add(body, a.row());
+            a.fill(top, a.truncate(a.text(from(item), 14, 700, INK), 1));
+            a.space(top, 6);
+            a.fit(top, a.text(stamp(item.received, false), 12, 550, MUTED));
+            a.space(body, 4);
+            a.add(body, a.truncate(a.text(subject(item), 13.5f, 520, MUTED), 1));
+            row.setSaveFromParentEnabled(false);
+            a.hit(
+                    row,
+                    from(item) + ", " + subject(item) + ", " + stamp(item.received, true),
+                    () -> openHeadline(item));
+        }
+        a.space(homeCard, 15);
+    }
+
+    private void homeInbox() {
+        if (homeVisible() && serverOwner(connection) && headlines != null) openHeadline(null);
+        else a.tab(MAIL);
+    }
+
+    private void manualHome() {
+        if (!homeVisible()) {
+            homeInbox();
+            return;
+        }
+        if (busy) return;
+        nextHomeCheck = 0;
+        homeFailed = false;
+        homeY = 0;
+        if (connection == null && !autoLogin()) {
+            homeInbox();
+            return;
+        }
+        // Retrying a rejected password requires the sign-in form.
+        if (connection == null && attempted) {
+            homeInbox();
+            return;
+        }
+        checkHome();
+        if (!busy && !signedIn) homeInbox();
+    }
+
+    private void openHeadline(MailClient.Letter item) {
+        if (!homeVisible()
+                || !serverOwner(connection)
+                || headlines == null
+                || item != null && !headlines.letters.contains(item)) return;
+        if (busy && !receiving) {
+            a.tab(MAIL);
+            return;
+        }
+        server.leave();
+        closeReader();
+        filter = message = "";
+        inboxY = 0;
+        if (box != Box.INBOX || !letters.containsAll(headlines.letters)) {
+            box = Box.INBOX;
+            applyBatch(connection, headlines, false);
+            abbreviated = true;
+        }
+        a.tab(MAIL);
+        if (item != null) read(item);
+    }
+
+    void checkHome() {
+        if (since <= 0
+                || !foreground
+                || !homeVisible()
+                || busy
+                || a.dialog != null
+                || a.homework != null
+                || SystemClock.elapsedRealtime() < nextHomeCheck) return;
+        if (connection == null) {
+            if (reconnect()) {
+                nextHomeCheck = SystemClock.elapsedRealtime() + 60000;
+                showHeadlines();
+            }
+        } else if (serverOwner(connection)) refreshHome();
+    }
+
+    private void refreshHome() {
+        long cutoff = since;
+        boolean first = !signedIn && headlines == null;
+        int request = attempt, provider = a.campus.provider();
+        String slot = sharedSlot;
+        nextHomeCheck = SystemClock.elapsedRealtime() + 60000;
+        perform(
+                t("Checking mail…", "正在收信…"),
+                true,
+                null,
+                false,
+                true,
+                c -> {
+                    // Give a cold sign-in the same early inbox slice as the Mail tab.
+                    // Only publish after the server has authenticated this exact account.
+                    Consumer<MailClient.Batch> initial =
+                            first
+                                    ? rows ->
+                                            a.runOnUiThread(
+                                                    () -> {
+                                                        if (!isCurrent(c, request, provider, slot)
+                                                                || !homeVisible()
+                                                                || !foreground
+                                                                || !busy
+                                                                || signedIn
+                                                                || since != cutoff
+                                                                || a.dialog != null
+                                                                || rows.since(
+                                                                                cutoff,
+                                                                                System
+                                                                                        .currentTimeMillis(),
+                                                                                c.owner)
+                                                                        .isEmpty()) return;
+                                                        publishHeadlines(c, rows);
+                                                        receiving = true;
+                                                        showHeadlines();
+                                                    })
+                                    : null;
+                    MailClient.Batch batch =
+                            c.homeHeaders(
+                                    cutoff,
+                                    initial,
+                                    () -> priority != null || !foreground || !(shown || homeOpen));
+                    return () -> {
+                        if (!foreground || since != cutoff || !(shown || homeOpen)) {
+                            if (!signedIn) {
+                                release();
+                                attempted = false;
+                            }
+                            nextHomeCheck = 0;
+                            return;
+                        }
+                        homeFailed = false;
+                        publishHeadlines(c, batch);
+                    };
+                });
+    }
+
+    // Keep a populated inbox and its cached bodies when the newest rows have not changed.
+    // If new mail arrived, the Mail tab can show it immediately while loading the rest.
+    private boolean sameHeadlines(MailClient.Batch batch) {
+        if (!signedIn
+                || box != Box.INBOX
+                || total != batch.total
+                || letters.size() < batch.letters.size()) return false;
+        if (batch.letters.isEmpty()) return letters.isEmpty();
+        for (int i = 0; i < batch.letters.size(); i++) {
+            MailClient.Letter row = letters.get(i), fresh = batch.letters.get(i);
+            if (row.number != fresh.number
+                    || !row.key.equals(fresh.key)
+                    || !row.owner.equals(fresh.owner)) return false;
+        }
+        return true;
+    }
+
+    private void publishHeadlines(MailClient c, MailClient.Batch batch) {
+        if (sameHeadlines(batch)) {
+            for (int i = 0; i < batch.letters.size(); i++) batch.letters.set(i, letters.get(i));
+        } else if (!signedIn
+                || box == Box.INBOX
+                        && current == null
+                        && !server.selected()
+                        && filter.isEmpty()
+                        && !draft()) {
+            applyBatch(c, batch, false);
+            abbreviated = true;
+        }
+        headlines = batch;
+    }
+
+    private void fullInbox() {
+        if (!foreground
+                || !visible()
+                || busy
+                || !abbreviated
+                || !signedIn
+                || server.selected()
+                || box != Box.INBOX
+                || current != null
+                || a.dialog != null) return;
+        abbreviated = false;
+        refresh(false, true);
+    }
+
+    private void toggleHome() {
+        a.closeSheet();
+        boolean enabled = !homeEnabled();
+        a.prefs.edit().putBoolean("mailHome", enabled).apply();
+        nextHomeCheck = 0;
+        headlines = null;
+        a.toast(
+                enabled
+                        ? t("New mail will appear on Home", "新郵件將顯示在首頁")
+                        : t("Mail hidden from Home", "已隱藏首頁郵件"));
+    }
+
     private boolean visible() {
         return MAIL.equals(a.page) && !a.isFinishing() && !a.isDestroyed();
     }
 
     boolean active() {
         return signedIn;
+    }
+
+    boolean canSwipe() {
+        return current == null
+                && !server.reading()
+                && !draft()
+                && (password == null || password.length() == 0);
     }
 
     boolean canRefresh() {
@@ -177,15 +531,15 @@ final class Mailbox {
 
     void privacy(boolean shown) {
         this.shown = shown;
-        if (shown) a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        else {
+        homeOpen = HOME.equals(a.page) && !a.demo && a.campus.provider() != 2 && homeEnabled();
+        homeCard = null;
+        if (!shown) {
             server.detach();
             preview.dismiss();
             if (!draftOwner.isEmpty()) clearDraft();
             if (signedIn && a.getCurrentFocus() instanceof EditText)
                 dismissKeyboard(a.getCurrentFocus());
             clearFields();
-            a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         }
     }
 
@@ -221,7 +575,11 @@ final class Mailbox {
         pausedAt = 0;
         foreground = true;
         server.resume();
-        if (reconnect()) update(false);
+        if (HOME.equals(a.page)) {
+            showHeadlines();
+            if (homeVisible()) checkHome();
+        } else if (reconnect()) update(false);
+        else if (visible()) fullInbox();
     }
 
     boolean result(int request, int result, Intent data) {
@@ -267,7 +625,7 @@ final class Mailbox {
         forget();
         release();
         attempted = false;
-        if (visible()) a.render(false);
+        if (visible() || HOME.equals(a.page)) a.render(true);
     }
 
     /** The caller already revoked Mail access. Leave the separate Mail vault alone. */
@@ -275,7 +633,7 @@ final class Mailbox {
         if (sharedSlot.isEmpty()) return;
         release();
         attempted = true;
-        if (visible()) a.render(false);
+        if (visible() || HOME.equals(a.page)) a.render(true);
     }
 
     private void release() {
@@ -300,7 +658,11 @@ final class Mailbox {
         if (connection != null) connection.close();
         connection = null;
         signedIn = false;
+        headlines = null;
+        homeY = 0;
+        abbreviated = false;
         busy = false;
+        if (homeCard != null && foreground && HOME.equals(a.page)) showHeadlines();
         receiving = false;
         priority = null;
         bodies.evictAll();
@@ -449,7 +811,7 @@ final class Mailbox {
                     list,
                     "LockKeyhole",
                     t("Turn on Mail auto-login", "開啟信箱自動登入"),
-                    t("Sign in when you open Mail", "開啟信箱時自動登入"),
+                    t("Sign in for Mail and new mail on Home", "開啟信箱與首頁新郵件時自動登入"),
                     () ->
                             a.confirm(
                                     t("Auto-login to Mail?", "要自動登入信箱嗎？"),
@@ -506,7 +868,7 @@ final class Mailbox {
     // Re-rendering (including on rotation) must never retry a rejected password.
     private boolean reconnect() {
         if (!foreground
-                || !visible()
+                || !(visible() || homeVisible())
                 || attempted
                 || connection != null
                 || busy
@@ -540,10 +902,11 @@ final class Mailbox {
                         update(false);
                         return;
                     }
-                    if (!foreground || !visible() || a.dialog != null) {
+                    if (!foreground || !(visible() || homeVisible()) || a.dialog != null) {
                         if (restored != null) restored.close();
                         release();
                         attempted = false;
+                        nextHomeCheck = 0;
                         if (visible()) a.render(false);
                         return;
                     }
@@ -561,7 +924,8 @@ final class Mailbox {
                         return;
                     }
                     connection = restored;
-                    refresh(false);
+                    if (homeVisible()) refreshHome();
+                    else refresh(false);
                 };
         if (slot.isEmpty()) saved.restore(provider, done);
         else a.sync.saved.restoreMail(provider, done);
@@ -585,7 +949,10 @@ final class Mailbox {
         if (!signedIn) welcome();
         else if (server.selected()) server.draw();
         else if (current != null) reader();
-        else inbox();
+        else {
+            inbox();
+            if (abbreviated) a.shell.post(this::fullInbox);
+        }
     }
 
     private void web() {
@@ -604,7 +971,7 @@ final class Mailbox {
                 a.tool("CircleHelp", t("Mail help", "信箱說明"), MUTED, 22, 48, this::help));
         LinearLayout panel = a.add(a.main, a.card());
         LinearLayout band = a.add(panel, a.pad(a.row(), 16, 8));
-        band.setBackgroundColor(MINT);
+        band.setBackgroundColor(a.bg(MINT));
         LinearLayout words = a.fill(band, a.column());
         a.add(words, a.text(t("Mailbox type", "信箱類型"), 12, 600, TEAL));
         a.space(words, 4);
@@ -964,6 +1331,16 @@ final class Mailbox {
             MailClient.Letter reading,
             boolean sending,
             Action task) {
+        perform(label, preserve, reading, sending, false, task);
+    }
+
+    private void perform(
+            String label,
+            boolean preserve,
+            MailClient.Letter reading,
+            boolean sending,
+            boolean checkingHome,
+            Action task) {
         if (connection == null || busy) return;
         server.interruptManual();
         final MailClient using = connection;
@@ -976,17 +1353,25 @@ final class Mailbox {
         busy = true;
         operation = label;
         message = "";
-        update(preserve);
+        if (!checkingHome) update(preserve);
+        else showHeadlines();
         io.execute(
                 () -> {
                     if (!authorized(request, provider, slot)
-                            || (unlocking && (!foreground || !shown))) {
+                            || ((unlocking || checkingHome)
+                                    && (!foreground || !(shown || checkingHome && homeOpen)))) {
                         a.runOnUiThread(
                                 () -> {
                                     if (!isCurrent(using, request, provider, slot)) return;
-                                    release();
-                                    attempted = false;
-                                    update(false);
+                                    if (checkingHome && signedIn) {
+                                        busy = false;
+                                        nextHomeCheck = 0;
+                                        update(true);
+                                    } else {
+                                        release();
+                                        attempted = false;
+                                        update(false);
+                                    }
                                 });
                         return;
                     }
@@ -1003,7 +1388,9 @@ final class Mailbox {
                                         return;
                                     }
                                     apply.run();
-                                    update(preserve);
+                                    if (checkingHome && homeVisible() && homeCard != null)
+                                        showHeadlines();
+                                    else update(preserve);
                                 });
                     } catch (Exception | LinkageError failure) {
                         a.runOnUiThread(
@@ -1011,6 +1398,7 @@ final class Mailbox {
                                     if (!isCurrent(using, request, provider, slot)) return;
                                     busy = false;
                                     finishReceiving();
+                                    if (checkingHome) homeFailed = true;
                                     boolean rejected =
                                             failure instanceof AuthenticationFailedException;
                                     if (rejected && !sending && !slot.isEmpty()) {
@@ -1027,7 +1415,10 @@ final class Mailbox {
                                         return;
                                     }
                                     if (rejected && !sending && autoLogin()) forget();
-                                    if (!signedIn) release();
+                                    if (!signedIn) {
+                                        release();
+                                        if (checkingHome && !rejected) attempted = false;
+                                    }
                                     message =
                                             rejected && sending
                                                     ? t(
@@ -1143,6 +1534,12 @@ final class Mailbox {
                             "Device folders are unavailable. Showing the server inbox.",
                             "此手機的資料夾無法使用，目前顯示伺服器收件匣。");
         if (!more) {
+            abbreviated = false;
+            if (box == Box.INBOX && homeEnabled()) {
+                homeFailed = false;
+                headlines = batch;
+                nextHomeCheck = SystemClock.elapsedRealtime() + 60000;
+            }
             letters.clear();
             bodies.evictAll();
         }
@@ -1167,8 +1564,12 @@ final class Mailbox {
     }
 
     private String stamp(MailClient.Letter item, boolean full) {
-        if (item.time == 0) return "";
-        ZonedDateTime when = Instant.ofEpochMilli(item.time).atZone(Board.TAIPEI);
+        return stamp(item.time, full);
+    }
+
+    private String stamp(long timestamp, boolean full) {
+        if (timestamp == 0) return "";
+        ZonedDateTime when = Instant.ofEpochMilli(timestamp).atZone(Board.TAIPEI);
         String format =
                 full
                         ? t("MMM d, uuuu · HH:mm", "uuuu年M月d日 HH:mm")
@@ -1353,8 +1754,8 @@ final class Mailbox {
         query.setTypeface(a.font(510));
         query.setMinHeight(a.dp(48));
         a.pad(query, 9, 8);
-        query.setTextColor(INK);
-        query.setHintTextColor(MUTED);
+        query.setTextColor(a.fg(INK));
+        query.setHintTextColor(a.fg(MUTED));
         query.setSingleLine(true);
         query.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         query.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
@@ -1527,6 +1928,16 @@ final class Mailbox {
                             ? t("Fetch only headers on the next inbox refresh", "下次收信時只讀取郵件標頭")
                             : t("Include up to two lines below each subject", "在主旨下方顯示最多兩行內文"),
                     this::togglePreviews);
+        a.menu(
+                list,
+                "House",
+                homeEnabled()
+                        ? t("Hide new mail on Home", "隱藏首頁新郵件")
+                        : t("Show new mail on Home", "在首頁顯示新郵件"),
+                t(
+                        "Sender and subject of new messages since your last visit",
+                        "顯示上次離開後收到的新郵件寄件人與主旨"),
+                this::toggleHome);
         server.readOption(list);
         a.menu(list, "Globe", t("Official Webmail", "校方網頁信箱"), this::web);
         a.menu(list, "CircleHelp", t("About mail", "關於信箱"), this::help);
@@ -1657,6 +2068,9 @@ final class Mailbox {
                                 return () -> {
                                     closeReader();
                                     letters.remove(item);
+                                    if (headlines != null)
+                                        headlines.letters.removeIf(row -> row.key.equals(item.key));
+                                    nextHomeCheck = 0;
                                     bodies.remove(item);
                                     if (box != Box.INBOX) total = Math.max(0, total - 1);
                                     if (!visible()) return;
@@ -2077,8 +2491,6 @@ final class Mailbox {
                                             which -> {
                                                 if (confirmation == dialog) confirmation = null;
                                             });
-                                    dialog.getWindow()
-                                            .addFlags(WindowManager.LayoutParams.FLAG_SECURE);
                                     dialog.show();
                                     dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                                             .setFilterTouchesWhenObscured(true);

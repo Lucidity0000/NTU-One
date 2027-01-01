@@ -287,7 +287,7 @@ final class WebmailInbox {
             return;
         }
         LinearLayout row = a.add(status, a.pad(a.row(), a.gutter(), 3));
-        row.setBackgroundColor(MINT);
+        row.setBackgroundColor(a.bg(MINT));
         a.add(row, new ProgressBar(a), 20, 20);
         a.space(row, 10);
         String label =
@@ -826,8 +826,8 @@ final class WebmailInbox {
         a.round(a.pad(search, 12, 9), WHITE, 12, LINE);
         search.setMinHeight(a.dp(46));
         search.setHint(t("Search this folder", "搜尋此資料夾"));
-        search.setHintTextColor(MUTED);
-        search.setTextColor(INK);
+        search.setHintTextColor(a.fg(MUTED));
+        search.setTextColor(a.fg(INK));
         search.setText(query);
         search.setSelection(query.length());
         mail.composeButton(controls);
