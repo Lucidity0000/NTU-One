@@ -4,7 +4,6 @@ import static app.ntucool.companion.Campus.*;
 import static app.ntucool.companion.Design.*;
 import static app.ntucool.companion.WebmailSnapshot.*;
 
-import android.app.Dialog;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
@@ -60,8 +59,8 @@ final class WebmailInbox {
     private Row request, opened;
     private boolean running, stayLocal;
     private WebmailConnection connection;
-    private Dialog progress;
-    private LinearLayout summary;
+    private LinearLayout status, summary;
+    private boolean manualIssue;
     private TextView count;
     private int problem, loginResult;
     private Runnable retry;
@@ -115,7 +114,12 @@ final class WebmailInbox {
 
     void leave() {
         if (running) cancel();
+        if (retry != null) {
+            warning = "";
+            problem = 0;
+        }
         retry = null;
+        manualIssue = false;
         selected = query = "";
         message = null;
         attachment = null;
@@ -129,7 +133,13 @@ final class WebmailInbox {
 
     void detach() {
         pause();
-        summary = null;
+        status = summary = null;
+    }
+
+    // A user action takes precedence over an explicit request. Automatic refresh can
+    // continue in the inbox while a local message is being read.
+    void interruptManual() {
+        if (blocking()) cancel();
     }
 
     private void cancel() {
@@ -140,8 +150,7 @@ final class WebmailInbox {
         running = false;
         if (connection != null) connection.close();
         connection = null;
-        if (progress != null && a.dialog == progress) a.closeSheet();
-        progress = null;
+        if (status != null) status.removeAllViews();
         count = null;
     }
 
@@ -174,6 +183,7 @@ final class WebmailInbox {
     }
 
     private void start(Row row, boolean stay, WebmailMessage.File file) {
+        if (file != null) interruptManual();
         MailClient client = mail.serverClient();
         if (client == null || authorizing || a.campus.provider() == 2) return;
         if (row != null && (!selected() || !folders.get(selected).rows.contains(row))) return;
@@ -199,8 +209,9 @@ final class WebmailInbox {
         problem = 0;
         retry = null;
         incoming.clear();
-        if (stay) refreshShortcut();
-        else showProgress();
+        manualIssue = false;
+        refreshStatus();
+        refreshShortcut();
         connection =
                 new WebmailConnection(
                         a,
@@ -211,7 +222,8 @@ final class WebmailInbox {
                                 reset();
                                 return;
                             }
-                            if (progress != null && !progress.isShowing()) {
+                            // A link review or another user action may now own the screen.
+                            if (code != ACCOUNT && !stayLocal && a.dialog != null) {
                                 cancel();
                                 return;
                             }
@@ -257,26 +269,38 @@ final class WebmailInbox {
         connection.start();
     }
 
-    private void showProgress() {
-        LinearLayout panel =
-                a.sheet(
-                        attachment != null
-                                ? t("Opening attachment", "正在開啟附件")
-                                : request == null
-                                        ? t("Syncing NTU folders", "正在同步臺大信件匣")
-                                        : t("Opening message", "正在開啟郵件"));
-        Dialog owner = progress = a.dialog;
-        owner.setOnDismissListener(
-                ignored -> {
-                    if (a.dialog == owner) a.dialog = null;
-                    if (progress == owner) cancel();
-                });
-        LinearLayout row = a.add(panel, a.row());
-        a.add(row, new ProgressBar(a), 24, 24);
-        a.space(row, 12);
-        count = a.fill(row, a.note(t("Checking your Webmail session…", "正在確認網頁信箱登入狀態…")));
-        a.space(panel, 12);
-        a.add(panel, a.linkButton(t("Cancel", "取消"), this::cancel));
+    // Keep progress in the existing window, above the scroll area. A slow request
+    // must not take focus, reset scroll, or depend on dismissing another window.
+    void progress(LinearLayout parent) {
+        // The previous inbox may now be detached, for example after opening a message.
+        summary = null;
+        status = a.add(parent, a.column());
+        refreshStatus();
+    }
+
+    private void refreshStatus() {
+        count = null;
+        if (status == null) return;
+        status.removeAllViews();
+        if (!blocking()) {
+            if (manualIssue && retry != null) notice(status);
+            return;
+        }
+        LinearLayout row = a.add(status, a.pad(a.row(), a.gutter(), 3));
+        row.setBackgroundColor(MINT);
+        a.add(row, new ProgressBar(a), 20, 20);
+        a.space(row, 10);
+        String label =
+                attachment != null
+                        ? t("Opening attachment…", "正在開啟附件…")
+                        : request != null
+                                ? t("Opening message…", "正在開啟郵件…")
+                                : incoming.isEmpty()
+                                        ? t("Syncing NTU folders…", "正在同步臺大信件匣…")
+                                        : t("Folders loaded · ", "已載入資料夾 · ") + incoming.size();
+        count = a.fill(row, a.text(label, 14, 640, TEAL));
+        count.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        a.fit(row, a.linkButton(t("Cancel", "取消"), this::cancel));
     }
 
     private static Bundle credentials(MailClient client) {
@@ -337,6 +361,7 @@ final class WebmailInbox {
                         || code == TIMEOUT
                         || code == DENIED
                         || code == ENGINE;
+        manualIssue = followUp && !background;
         if (followUp) {
             Row row = request;
             WebmailMessage.File part = attachment;
@@ -434,12 +459,8 @@ final class WebmailInbox {
         attachment = null;
         stayLocal = false;
         if (!StudentActivity.MAIL.equals(a.page) || a.isFinishing() || a.isDestroyed()) return;
-        if (background) refreshShortcut();
-        else if (code == CANCELLED) a.render(true);
-        else {
-            a.render(file && opened != null || followUp);
-            if (followUp && a.dialog == null) notice(a.sheet(t("NTU Webmail", "臺大網頁信箱")));
-        }
+        if (background || code == CANCELLED) refreshShortcut();
+        else a.render(file && opened != null || followUp);
     }
 
     private String label(WebmailSnapshot box) {
@@ -477,18 +498,34 @@ final class WebmailInbox {
     }
 
     private void notice(LinearLayout parent) {
-        if (warning.isEmpty()) return;
-        a.space(parent, 10);
+        if (warning.isEmpty() || (manualIssue && retry != null && parent != status)) return;
+        if (parent == status) {
+            parent = a.add(status, a.pad(a.column(), a.gutter(), 4));
+            parent.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        } else a.space(parent, 10);
         a.add(
                 parent,
                 a.round(a.pad(a.text(warning, 14, 560, 0xff87451a), 12, 10), 0xfffff1df, 12, 0));
         if (retry != null) {
             boolean signIn = problem == SIGN_IN;
-            a.add(
-                    parent,
+            LinearLayout actions = a.add(parent, a.row());
+            a.fill(
+                    actions,
                     a.linkButton(
                             signIn ? t("Sign in and retry", "登入後重試") : t("Retry", "重試"),
                             signIn ? () -> a.campus.serverFolder("signin") : retry));
+            if (manualIssue)
+                a.fit(
+                        actions,
+                        a.linkButton(
+                                t("Dismiss", "關閉"),
+                                () -> {
+                                    retry = null;
+                                    warning = "";
+                                    problem = 0;
+                                    refreshStatus();
+                                    refreshShortcut();
+                                }));
         } else if (problem == ACCOUNT) {
             a.add(
                     parent,
@@ -507,7 +544,9 @@ final class WebmailInbox {
         LinearLayout parent = summary;
         if (parent == null) return;
         parent.removeAllViews();
-        if (running && stayLocal) {
+        // The pinned status already offers Cancel or Retry for a manual sync.
+        if (blocking() || (manualIssue && retry != null)) return;
+        if (running) {
             LinearLayout line = a.add(parent, a.round(a.pad(a.row(), 12, 6), MINT, 12, 0));
             a.add(line, new ProgressBar(a), 20, 20);
             a.space(line, 10);
@@ -578,6 +617,10 @@ final class WebmailInbox {
     }
 
     boolean back() {
+        if (blocking()) {
+            cancel();
+            return true;
+        }
         if (!selected()) return false;
         if (opened != null) {
             opened = null;
@@ -604,6 +647,7 @@ final class WebmailInbox {
     }
 
     private void original(WebmailSnapshot folder) {
+        interruptManual();
         if (selected() && folder.id.equals(selected) && mail.serverReady())
             a.campus.serverFolder("selected");
     }
@@ -644,6 +688,7 @@ final class WebmailInbox {
     }
 
     private void select(WebmailSnapshot folder, Row row) {
+        interruptManual();
         if (mail.serverClient() == null
                 || running
                 || folders.get(selected) != folder

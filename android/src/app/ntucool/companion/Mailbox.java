@@ -121,6 +121,10 @@ final class Mailbox {
         else refresh(false, box == Box.INBOX);
     }
 
+    void progress(LinearLayout parent) {
+        server.progress(parent);
+    }
+
     boolean serverReady() {
         return visible() && signedIn && !busy && !server.blocking();
     }
@@ -961,6 +965,7 @@ final class Mailbox {
             boolean sending,
             Action task) {
         if (connection == null || busy) return;
+        server.interruptManual();
         final MailClient using = connection;
         final int request = attempt, provider = a.campus.provider();
         final String slot = sharedSlot;
@@ -1229,6 +1234,7 @@ final class Mailbox {
     }
 
     void folders() {
+        server.interruptManual();
         if (!serverReady() || connection == null) return;
         LinearLayout p = a.sheet(t("Mail folders", "郵件資料夾"));
         a.add(p, a.truncate(a.note(connection.address), 2));
@@ -1502,6 +1508,7 @@ final class Mailbox {
     }
 
     void options() {
+        server.interruptManual();
         LinearLayout p = a.sheet(t("Mail options", "信箱選單"));
         a.add(p, a.note(connection.address));
         a.space(p, 14);
@@ -1829,6 +1836,7 @@ final class Mailbox {
     }
 
     private void composeAddress(String address) {
+        server.interruptManual();
         if (!serverReady() || !MailClient.recipient(address)) return;
         if (draft()) {
             a.toast(t("Finish your current draft first.", "請先完成目前的草稿。"));
@@ -1895,6 +1903,7 @@ final class Mailbox {
     }
 
     private void compose(MailClient.Letter reply) {
+        server.interruptManual();
         if (busy || connection == null || !signedIn) return;
         if (reply != null && draft() && !replyKey.equals(reply.key)) {
             a.confirm(

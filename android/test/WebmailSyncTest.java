@@ -161,6 +161,11 @@ public final class WebmailSyncTest extends Instrumentation {
         return a.dialog == null ? null : find(a.dialog.getWindow().getDecorView(), text);
     }
 
+    private TextView status(String text) {
+        require(a.dialog == null);
+        return find(a.shell, text);
+    }
+
     private static void click(View view) {
         require(view != null);
         while (!view.isClickable()) view = (View) view.getParent();
@@ -263,10 +268,16 @@ public final class WebmailSyncTest extends Instrumentation {
                         a.closeSheet();
                         // An unread, uncached row must go straight to the reader with
                         // alerts disabled. Cancel before the service binds.
+                        View scroll = a.scroll;
                         click(find(a.main, "Office hours"));
-                        require(inbox.running() && dialog("Opening message") != null);
-                        click(dialog("Cancel"));
-                        require(!inbox.running() && !inbox.reading());
+                        require(inbox.running() && status("Opening message") != null);
+                        click(status("Cancel"));
+                        require(!inbox.running() && !inbox.reading() && scroll == a.scroll);
+                        inbox.sync();
+                        require(inbox.running() && status("Syncing NTU folders") != null);
+                        click(find(a.main, "Office hours"));
+                        require(inbox.running() && status("Opening message") != null);
+                        require(mail.back() && !inbox.running() && scroll == a.scroll);
                         a.zh = true;
                         mail.options();
                         CheckBox restore = (CheckBox) dialog("開啟未讀郵件前先詢問");
@@ -297,6 +308,12 @@ public final class WebmailSyncTest extends Instrumentation {
                         require(find(a.main, "Syncing NTU folders") != null);
                         click(find(a.main, "Cancel"));
                         require(!inbox.running() && mail.canRefresh() && a.scroll == scroll);
+                        require(find(a.main, "NTU server folders") != null);
+                        inbox.sync();
+                        require(status("Syncing NTU folders") != null);
+                        require(find(a.main, "NTU server folders") == null);
+                        click(status("Cancel"));
+                        require(a.scroll == scroll && find(a.main, "NTU server folders") != null);
                         seed();
                         return null;
                     });
@@ -306,7 +323,7 @@ public final class WebmailSyncTest extends Instrumentation {
             ui(
                     () -> {
                         inbox.sync();
-                        require(dialog("Syncing NTU folders") != null);
+                        require(status("Syncing NTU folders") != null);
                         return null;
                     });
             await(() -> !inbox.running());
@@ -317,10 +334,16 @@ public final class WebmailSyncTest extends Instrumentation {
                 require(
                         provider == null
                                 || Integer.parseInt(provider.versionName.split("[.]")[0]) < 96);
-                require(ui(() -> dialog("Update Android System WebView") != null));
+                ui(
+                        () -> {
+                            require(status("Update Android System WebView") != null);
+                            click(status("Dismiss"));
+                            require(status("Retry") == null && inbox.selected());
+                            return null;
+                        });
                 result.putString("sync", "PASS unsupported engine returned to Mail");
             } else {
-                require(code == SIGN_IN && ui(() -> dialog("Sign in and retry") != null));
+                require(code == SIGN_IN && ui(() -> status("Sign in and retry") != null));
                 result.putString("loginRequired", "PASS");
                 stage("sync");
                 mode(NORMAL);
@@ -373,7 +396,7 @@ public final class WebmailSyncTest extends Instrumentation {
                 await(() -> !inbox.running());
                 ui(
                         () -> {
-                            require(inbox.reading() && dialog("Sign in and retry") != null);
+                            require(inbox.reading() && status("Sign in and retry") != null);
                             a.closeSheet();
                             Intent intent = new Intent().putExtra("serverFolder", "signin");
                             require(mail.attachWebmail(intent));
@@ -381,7 +404,7 @@ public final class WebmailSyncTest extends Instrumentation {
                             mail.webmailResult(UNAVAILABLE);
                             inbox.resume();
                             require(inbox.reading() && !inbox.running());
-                            require(find(a.main, "Sign in and retry") != null);
+                            require(status("Sign in and retry") != null);
                             return null;
                         });
                 stage("verified attachment");
@@ -405,7 +428,7 @@ public final class WebmailSyncTest extends Instrumentation {
                             a.closeSheet();
                             require(inbox.back());
                             inbox.sync();
-                            click(dialog("Cancel"));
+                            click(status("Cancel"));
                             require(!inbox.running() && a.dialog == null);
                             inbox.sync();
                             return null;
@@ -417,7 +440,7 @@ public final class WebmailSyncTest extends Instrumentation {
                 mode(PROMPT);
                 ui(
                         () -> {
-                            click(dialog("Retry"));
+                            click(status("Retry"));
                             return null;
                         });
                 await(() -> !inbox.running());
@@ -427,7 +450,7 @@ public final class WebmailSyncTest extends Instrumentation {
                 mode(WRONG);
                 ui(
                         () -> {
-                            click(dialog("Retry"));
+                            click(status("Retry"));
                             return null;
                         });
                 await(() -> !inbox.running());
