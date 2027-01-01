@@ -1,7 +1,7 @@
 export type Language = 'en' | 'zh'
 export type Workspace = 'demo' | 'personal' | 'connected'
 export type Page =
-  'dashboard' | 'courses' | 'assignments' | 'calendar' | 'announcements' | 'grades' | 'settings' | 'course'
+  'dashboard' | 'courses' | 'assignments' | 'calendar' | 'announcements' | 'grades' | 'course'
 export const covers = ['code', 'math', 'economics', 'design', 'biology', 'literature'] as const
 export type Cover = (typeof covers)[number]
 export type Source = 'local' | 'calendar' | 'cool'
@@ -21,6 +21,7 @@ export interface Course extends Item {
   teacherZh?: string
   cover: Cover
   pinned: boolean
+  cardPosition?: number
   notes?: string
   notesZh?: string
 }
@@ -31,6 +32,7 @@ export interface Detail extends Item {
 }
 export interface Task extends Detail {
   due: string
+  sourceDue?: string
   done: boolean
   submitted?: boolean
   points?: number
@@ -63,10 +65,12 @@ export interface Board {
   announcements: Announcement[]
   grades: Grade[]
 }
+export type TaskFilter = 'todo' | 'past' | 'done' | 'all'
 export interface Profile {
   name: string
   language: Language
   workspace: Workspace
+  latestFirst?: Partial<Record<TaskFilter, boolean>>
 }
 export type ModalState =
   | { kind: 'task' | 'event' | 'news'; id: string; date?: string }
@@ -117,6 +121,33 @@ export function deleteCourse(board: Board, id: string): Board {
     grades: board.grades.filter(keepOthers),
   }
 }
+// An empty sourceDue means that the original task had no deadline.
+export function planDue(task: Task, due: string): Task {
+  const original = task.sourceDue ?? task.due
+  const edited = { ...task, due }
+  if (original === due) delete edited.sourceDue
+  else edited.sourceDue = original
+  return edited
+}
+export function refreshTask(task: Task, old?: Task): Task {
+  return old?.sourceDue === undefined ? task : planDue(task, old.due)
+}
+
+export function courseCards(courses: Course[]) {
+  return [...courses].sort(
+    (a, b) => (a.cardPosition ?? Number.MAX_SAFE_INTEGER) - (b.cardPosition ?? Number.MAX_SAFE_INTEGER),
+  )
+}
+export function moveCourse(courses: Course[], id: string, target: string) {
+  const order = courseCards(courses)
+  const from = order.findIndex((c) => c.id === id)
+  const to = order.findIndex((c) => c.id === target)
+  if (from < 0 || to < 0 || from === to) return courses
+  order.splice(to, 0, ...order.splice(from, 1))
+  const slots = new Map(order.map((c, i) => [c.id, i]))
+  return courses.map((c) => ({ ...c, cardPosition: slots.get(c.id) }))
+}
+
 export function mergeLive(local: Board, live: Board, partial = false): Board {
   const withLocal = <T extends Item>(before: T[], after: T[]) => {
     const ids = new Set(after.map((item) => item.id))
@@ -129,7 +160,9 @@ export function mergeLive(local: Board, live: Board, partial = false): Board {
       local.courses,
       live.courses.map((c) => {
         const old = local.courses.find((x) => x.id === c.id)
-        return old ? { ...c, pinned: old.pinned, cover: old.cover, notes: old.notes } : c
+        return old
+          ? { ...c, pinned: old.pinned, cover: old.cover, notes: old.notes, cardPosition: old.cardPosition }
+          : c
       }),
     ),
     events: withLocal(local.events, live.events),
@@ -138,7 +171,7 @@ export function mergeLive(local: Board, live: Board, partial = false): Board {
       live.tasks.map((t) => {
         const old = existingTasks.get(t.id)
         return {
-          ...t,
+          ...refreshTask(t, old),
           done: t.submitted || (old?.submitted ? false : old?.done) || t.done,
           memo: old?.memo,
         }

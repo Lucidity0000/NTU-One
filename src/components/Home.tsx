@@ -10,6 +10,7 @@ import {
   Plus,
 } from 'lucide-react'
 import { useApp } from '../state'
+import { courseCards } from '../lib/model'
 import { CourseCard, Empty, EventRow, IconButton, NewsRow, SectionTitle, TaskRow } from './Common'
 import { dayOf, eventsOn, formatDay, moveDay, taskSort, week } from '../lib/time'
 
@@ -190,8 +191,7 @@ function TodaySchedule() {
 
 export function Home() {
   const { t, board, navigate, open } = useApp()
-  const courses = board.courses
-    .slice()
+  const courses = courseCards(board.courses)
     .sort((a, b) => Number(b.pinned) - Number(a.pinned))
     .slice(0, 3)
   const tasks = board.tasks.filter((task) => !task.done).sort(taskSort)

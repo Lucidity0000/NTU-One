@@ -14,7 +14,6 @@ import {
   Megaphone,
   Menu,
   Search,
-  Settings,
   X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -111,14 +110,6 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
           <ArrowUpRight size={20} />
           {t('NTU COOL portal', 'NTU COOL 平臺')}
         </a>
-        <button
-          className="nav-item"
-          aria-current={active === 'settings' ? 'page' : undefined}
-          onClick={() => navigate('settings')}
-        >
-          <Settings size={20} />
-          {pageTitle('settings')}
-        </button>
         <button className="nav-item" onClick={() => open({ kind: 'help' })}>
           <BadgeHelp size={20} />
           {t('Help & support', '說明與支援')}

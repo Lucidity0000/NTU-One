@@ -54,8 +54,8 @@ export function ImportCalendar() {
         if (!data || (!data.events.length && !data.tasks.length)) {
           setError(
             t(
-              'No supported events or deadlines were found. Try a different .ics file.',
-              '找不到可匯入的行程或截止日期，請選擇其他 .ics 檔案。',
+              'No supported events or tasks were found. Try a different .ics file.',
+              '找不到可匯入的行程或待辦事項，請選擇其他 .ics 檔案。',
             ),
           )
           return
@@ -148,7 +148,11 @@ export function ImportCalendar() {
               {examples.map((item) => (
                 <li key={item.id}>
                   <span className="ellip">{item.title}</span>
-                  <span>{formatDay(dayOf('due' in item ? item.due : item.start), lang)}</span>
+                  <span>
+                    {'due' in item && !item.due
+                      ? t('No due date', '無截止日期')
+                      : formatDay(dayOf('due' in item ? item.due : item.start), lang)}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -168,8 +172,8 @@ export function ImportCalendar() {
             )}
             <p>
               {t(
-                'Importing opens your personal planner and updates matching entries. Your completion status and private notes are preserved.',
-                '匯入後將開啟個人計畫並更新相同項目，保留完成狀態與私人筆記。',
+                'Importing opens your personal planner and updates matching entries. Your personal dates, completion status and private notes are preserved.',
+                '匯入後將開啟個人計畫並更新相同項目，保留自訂期限、完成狀態與私人筆記。',
               )}
             </p>
           </>

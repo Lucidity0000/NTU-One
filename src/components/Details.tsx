@@ -37,14 +37,16 @@ export function TaskDetails({ id }: { id: string }) {
   return (
     <>
       <DialogHeader heading={t('Task details', '待辦事項詳細資料')}>
-        {task.source !== 'cool' && (
-          <IconButton
-            icon={Pencil}
-            size={18}
-            label={t('Edit task', '編輯待辦事項')}
-            onClick={() => open({ kind: 'edit-task', id })}
-          />
-        )}
+        <IconButton
+          icon={Pencil}
+          size={18}
+          label={
+            task.source === 'cool'
+              ? t('Edit planner deadline', '編輯計畫截止時間')
+              : t('Edit task', '編輯待辦事項')
+          }
+          onClick={() => open({ kind: 'edit-task', id })}
+        />
       </DialogHeader>
       <div className="dialog-body detail-view">
         <CourseJump id={task.courseId} />
@@ -70,6 +72,18 @@ export function TaskDetails({ id }: { id: string }) {
             </span>
           )}
         </div>
+        {task.sourceDue !== undefined && (
+          <div className="notice warning">
+            <div>
+              <strong>{t('Personal deadline', '自訂截止日期')}</strong>
+              <br />
+              {task.source === 'cool'
+                ? t('COOL deadline', 'COOL 期限')
+                : t('Original date', '原始日期')} ·{' '}
+              {task.sourceDue ? task.sourceDue.replace('T', ' ') : t('No due date', '無截止日期')}
+            </div>
+          </div>
+        )}
         {body(task) && <p className="rich-text">{body(task)}</p>}
         <div className="note-editor">
           <label className="field">

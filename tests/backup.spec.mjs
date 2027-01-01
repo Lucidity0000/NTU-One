@@ -23,7 +23,7 @@ test('personal backups work across devices, require confirmation, and leave the 
   await page.getByLabel('My notes').fill('Redo question 7')
   await button(page, 'Save note').click()
   await button(page, 'Close').click()
-  await button(page, 'Settings').click()
+  await page.getByRole('button', { name: /Account menu/ }).click()
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     button(page, 'Download backup').click(),
@@ -35,8 +35,7 @@ test('personal backups work across devices, require confirmation, and leave the 
   try {
     await openPersonal(mobile)
     await add(mobile, 'Existing task')
-    await button(mobile, 'More').click()
-    await button(mobile.getByRole('dialog'), 'Settings').click()
+    await mobile.getByRole('button', { name: /Account menu/ }).click()
     await button(mobile, 'Restore backup').click()
     const select = mobile.locator('dialog input[type=file]')
     await select.setInputFiles({
@@ -49,10 +48,10 @@ test('personal backups work across devices, require confirmation, and leave the 
     await select.setInputFiles(file)
     await expect(mobile.getByRole('dialog')).toContainText('replace your current personal planner')
     await button(mobile, 'Cancel').click()
-    await button(mobile, 'Home').click()
+    await expect(button(mobile, 'Restore backup')).toBeVisible()
+    await button(mobile, 'Close').click()
     await expect(row(mobile)).toContainText('Existing task')
-    await button(mobile, 'More').click()
-    await button(mobile.getByRole('dialog'), 'Settings').click()
+    await mobile.getByRole('button', { name: /Account menu/ }).click()
     await button(mobile, 'Restore backup').click()
     await select.setInputFiles(file)
     await mobile.evaluate(() => {

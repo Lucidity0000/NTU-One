@@ -66,10 +66,13 @@ export function readBackup(text: string) {
     check(!/[/?#\s]/.test(c.id) && someText(c.code) && typeof c.teacher === 'string')
     check(optionalText(c.teacherZh) && optionalText(c.notes) && optionalText(c.notesZh))
     check(covers.includes(c.cover) && typeof c.pinned === 'boolean')
+    if (c.cardPosition !== undefined)
+      check(Number.isInteger(c.cardPosition) && c.cardPosition >= 0 && c.cardPosition < 25000)
   }
   for (const task of tasks) {
     detail(task)
     check(task.due === '' || moment(task.due))
+    if (task.sourceDue !== undefined) check(task.sourceDue === '' || moment(task.sourceDue))
     check(typeof task.done === 'boolean' && optionalText(task.memo))
     check(task.submitted === undefined && task.points === undefined)
   }

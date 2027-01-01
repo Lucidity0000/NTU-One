@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  byDeadline,
   dayOf,
   eventsOn,
   monthDays,
@@ -11,7 +12,15 @@ import {
   taskSort,
   week,
 } from '../src/lib/time.ts'
-import { deleteCourse, emptyBoard, mergeLive, safeLink } from '../src/lib/model.ts'
+import {
+  courseCards,
+  deleteCourse,
+  emptyBoard,
+  mergeLive,
+  moveCourse,
+  planDue,
+  safeLink,
+} from '../src/lib/model.ts'
 import { sampleBoard } from '../src/lib/sample.ts'
 import { makeCalendar, mergeCalendar } from '../src/lib/calendar.ts'
 import { parseCalendar } from '../src/lib/import.ts'
@@ -225,4 +234,91 @@ test('partial live reads retain earlier entries until the next full sync', () =>
   const stored = { ...emptyBoard(), tasks: [retained] }
   assert.equal(mergeLive(stored, emptyBoard(), true).tasks.length, 1)
   assert.equal(mergeLive(stored, emptyBoard()).tasks.length, 0)
+})
+
+test('personal dates keep the latest source deadline and stay sortable', () => {
+  const before = sampleBoard(now)
+  const live = sampleBoard(now)
+  before.tasks.forEach((task) => {
+    task.source = 'cool'
+  })
+  const due = '2026-12-31T11:50'
+  before.tasks[0] = planDue({ ...before.tasks[0], due: '' }, due)
+  assert.equal(before.tasks[0].sourceDue, '')
+  live.tasks[0].due = '2026-12-30T17:01'
+  const refreshed = mergeLive(before, live)
+  const planned = refreshed.tasks[0]
+  assert.equal(planned.due, due)
+  assert.equal(planned.sourceDue, live.tasks[0].due)
+  assert.equal(planDue(planned, planned.sourceDue).sourceDue, undefined)
+  const dates = [planned, { ...planned, due: '' }, { ...planned, due: '2026-12-31T11:49', done: true }]
+  assert.deepEqual(
+    dates.sort(byDeadline(true)).map((t) => t.due),
+    [due, '2026-12-31T11:49', ''],
+  )
+  assert.deepEqual(
+    dates.sort(byDeadline(false)).map((t) => t.due),
+    ['2026-12-31T11:49', due, ''],
+  )
+})
+
+test('course order is independent of favorites, shared through refresh and extended by new courses', () => {
+  const board = sampleBoard(now)
+  board.courses.forEach((c) => {
+    c.source = 'cool'
+  })
+  const first = board.courses[0]
+  board.courses = moveCourse(board.courses, 'ux', first.id)
+  assert.equal(courseCards(board.courses)[0].id, 'ux')
+  assert.equal(courseCards(board.courses)[0].pinned, false)
+  assert.equal(board.courses[0].id, first.id)
+  const refreshed = mergeLive(board, sampleBoard(now))
+  assert.equal(courseCards(refreshed.courses)[0].id, 'ux')
+  assert.equal(courseCards([{ ...first, id: 'new' }, ...refreshed.courses]).at(-1)?.id, 'new')
+})
+
+test('an undated calendar task can be planned before the next calendar supplies its deadline', () => {
+  const source = `BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VTODO
+UID:reading-1
+SUMMARY:Read chapter 3 [Design]
+END:VTODO
+BEGIN:VEVENT
+UID:event-2
+SUMMARY:Invalid meeting
+END:VEVENT
+BEGIN:VTODO
+UID:repeat
+SUMMARY:Invalid recurrence
+RRULE:FREQ=DAILY
+END:VTODO
+BEGIN:VTODO
+UID:forced
+SUMMARY:Missing time
+X-COOL-KIND:EVENT
+END:VTODO
+BEGIN:VTODO
+UID:cancelled
+SUMMARY:Ignore
+STATUS:CANCELLED
+END:VTODO
+END:VCALENDAR`
+  const imported = parseCalendar(source, today)
+  assert.equal(imported.tasks.length, 1)
+  assert.equal(imported.skipped, 4)
+  assert.equal(imported.events.length, 0)
+  const before = mergeCalendar(emptyBoard(), imported)
+  assert.equal(before.tasks[0].due, '')
+  assert.equal(makeCalendar(before, 'en').includes('Read chapter 3'), false)
+  before.tasks[0] = planDue(before.tasks[0], '2027-01-04T18:30')
+  const later = parseCalendar(
+    source.replace('END:VTODO', 'DUE;TZID=America/New_York:20270103T110000\nEND:VTODO'),
+    today,
+  )
+  const after = mergeCalendar(before, later)
+  assert.equal(after.tasks[0].due, '2027-01-04T18:30')
+  assert.equal(after.tasks[0].sourceDue, '2027-01-04T00:00')
+  after.tasks[0] = planDue(after.tasks[0], after.tasks[0].sourceDue)
+  assert.equal(mergeCalendar(after, imported).tasks[0].due, '')
 })

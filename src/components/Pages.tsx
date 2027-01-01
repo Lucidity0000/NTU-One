@@ -2,7 +2,9 @@ import { coverArt } from '../lib/assets'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   ArrowUpRight,
   Bookmark,
   CalendarDays,
@@ -18,10 +20,9 @@ import {
 } from 'lucide-react'
 import { useApp } from '../state'
 import { courseRoot, portal } from '../lib/model'
-import type { Course, Grade } from '../lib/model'
-import { formatDay, nextEvent, taskSort } from '../lib/time'
+import type { Course, Grade, TaskFilter } from '../lib/model'
+import { byDeadline, formatDay, nextEvent, taskSort } from '../lib/time'
 import {
-  CourseCard,
   CourseFilter,
   Empty,
   EventRow,
@@ -33,7 +34,7 @@ import {
   TaskRow,
 } from './Common'
 import { CalendarPage } from './Calendar'
-import { SettingsPage } from './Settings'
+import { CourseGrid } from './CourseGrid'
 
 function CourseList() {
   const { board, title, teacher, t, open } = useApp()
@@ -77,11 +78,7 @@ function CourseList() {
         </div>
       </div>
       {items.length ? (
-        <div className="course-grid big-grid">
-          {items.map((c) => (
-            <CourseCard key={c.id} course={c} />
-          ))}
-        </div>
+        <CourseGrid items={items} enabled={!query.trim() && filter === 'all'} />
       ) : (
         <div className="panel">
           <Empty
@@ -113,35 +110,68 @@ function CourseList() {
   )
 }
 
-type Status = 'todo' | 'done' | 'all'
 function Assignments({ course }: { course?: Course }) {
-  const { board, t, open, now } = useApp()
+  const { board, t, open, now, profile, setProfile } = useApp()
   const [filter, setFilter] = useState(course?.id || '')
-  const [status, setStatus] = useState<Status>('todo')
-  const tasks = board.tasks.filter((it) => !filter || it.courseId === filter).sort(taskSort)
+  const [status, setStatus] = useState<TaskFilter>('todo')
+  const latest = profile.latestFirst?.[status] ?? (status === 'past' || status === 'done')
+  const tasks = board.tasks.filter((it) => !filter || it.courseId === filter).sort(byDeadline(latest))
   const todo = tasks.filter((it) => !it.done)
   const complete = tasks.filter((it) => it.done)
-  const groups = [
-    { key: 'late', title: t('Overdue', '已逾期'), tasks: todo.filter((it) => it.due && it.due < now) },
-    { key: 'due', title: t('Upcoming', '即將到期'), tasks: todo.filter((it) => it.due >= now) },
-    { key: 'undated', title: t('No due date', '未設定截止日期'), tasks: todo.filter((it) => !it.due) },
-    { key: 'done', title: t('Completed', '已完成'), tasks: complete },
-  ].filter((g) => g.tasks.length && (status === 'all' || (status === 'done') === (g.key === 'done')))
+  const active = status === 'todo' ? todo : tasks
+  const past = {
+    key: 'past',
+    title: status === 'todo' ? t('Overdue', '已逾期') : t('Past deadlines', '已截止'),
+    tasks: active.filter((it) => it.due && it.due < now),
+  }
+  const upcoming = {
+    key: 'due',
+    title: t('Upcoming', '即將到期'),
+    tasks: active.filter((it) => it.due >= now),
+  }
+  const groups = (
+    status === 'done'
+      ? [{ key: 'done', title: t('Completed', '已完成'), tasks: complete }]
+      : status === 'past'
+        ? [past]
+        : [
+            ...(latest ? [upcoming, past] : [past, upcoming]),
+            {
+              key: 'undated',
+              title: t('No due date', '未設定截止日期'),
+              tasks: active.filter((it) => !it.due),
+            },
+          ]
+  ).filter((g) => g.tasks.length)
   return (
     <>
       <div className="toolbar">
-        <FilterTabs<Status>
+        <FilterTabs<TaskFilter>
           label={t('Assignment status', '作業狀態')}
           tabs={[
             ['todo', t('To do', '待辦'), todo.length],
+            ['past', t('Past', '已截止')],
             ['done', t('Completed', '已完成'), complete.length],
             ['all', t('All', '全部')],
           ]}
           value={status}
           set={setStatus}
         />
-        <div className="tool-actions">
+        <div className="tool-actions task-actions">
           {!course && <CourseFilter value={filter} onChange={setFilter} />}
+          <button
+            className="btn secondary"
+            title={t('Sort by due time', '依截止時間排序')}
+            onClick={() =>
+              setProfile((p) => ({
+                ...p,
+                latestFirst: { ...p.latestFirst, [status]: !latest },
+              }))
+            }
+          >
+            {latest ? <ArrowDown size={17} /> : <ArrowUp size={17} />}
+            {latest ? t('Latest first', '由晚到早') : t('Earliest first', '由早到晚')}
+          </button>
           <button
             className="btn primary"
             onClick={() => {
@@ -171,15 +201,22 @@ function Assignments({ course }: { course?: Course }) {
           <Empty
             icon={CircleCheck}
             heading={
-              status === 'done'
-                ? t('No completed tasks', '尚未完成任何事項')
-                : t('No open tasks', '沒有待辦事項')
+              status === 'past'
+                ? t('No past deadlines', '沒有已截止的待辦')
+                : status === 'done'
+                  ? t('No completed tasks', '尚未完成任何事項')
+                  : t('No open tasks', '沒有待辦事項')
             }
           >
             <p>
-              {status === 'todo'
-                ? t('New deadlines will appear here.', '新的截止日期將顯示於此。')
-                : t('Tasks you finish will appear here.', '已完成的事項將顯示於此。')}
+              {status === 'past'
+                ? t(
+                    'Includes open and completed tasks with past deadlines.',
+                    '包含已截止的待辦與已完成事項。',
+                  )
+                : status === 'todo'
+                  ? t('New deadlines will appear here.', '新的截止日期將顯示於此。')
+                  : t('Tasks you finish will appear here.', '已完成的事項將顯示於此。')}
             </p>
           </Empty>
         </div>
@@ -541,7 +578,6 @@ export function Pages() {
     announcements: <Announcements />,
     grades: <Grades />,
     calendar: <CalendarPage />,
-    settings: <SettingsPage />,
   }
   return (
     <div className={'inner-page page-' + route.page}>

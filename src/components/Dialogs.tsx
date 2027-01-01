@@ -53,7 +53,7 @@ export function Dialogs() {
     if (!dialog) return
     dialog.showModal()
     const target = dialog.querySelector<HTMLElement>('input:not([type=checkbox]),textarea')
-    if (target && window.matchMedia('(pointer:fine)').matches) target.focus()
+    if (target && kind !== 'profile' && window.matchMedia('(pointer:fine)').matches) target.focus()
     return () => dialog.close()
   }, [kind])
   const isMenu = kind === 'menu'

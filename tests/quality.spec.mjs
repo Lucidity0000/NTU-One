@@ -1,16 +1,7 @@
 import { test, expect } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 
-const routes = [
-  'dashboard',
-  'courses',
-  'course/ds',
-  'assignments',
-  'calendar',
-  'announcements',
-  'grades',
-  'settings',
-]
+const routes = ['dashboard', 'courses', 'course/ds', 'assignments', 'calendar', 'announcements', 'grades']
 const titles = [
   'Dashboard',
   'My courses',
@@ -19,7 +10,6 @@ const titles = [
   'Calendar',
   'Announcements',
   'Grades',
-  'Settings',
 ]
 test('key pages have accessible structure, labels and colors', async ({ page }) => {
   test.setTimeout(120000)
@@ -57,9 +47,10 @@ for (const lang of ['en', 'zh']) {
     )
     await page.goto('/')
     await expect(page.locator('.welcome')).toBeVisible()
-    for (const route of routes) {
+    for (const route of [...routes, 'settings']) {
       await page.goto('/#/' + route)
-      if (route !== 'dashboard') await page.waitForSelector('.page-' + route.split('/')[0])
+      if (route === 'settings') await expect(page.locator('.dialog-profile')).toBeVisible()
+      else if (route !== 'dashboard') await page.waitForSelector('.page-' + route.split('/')[0])
       for (const width of [320, 360, 390, 560, 665, 768, 910, 937, 1024, 1100, 1152, 1280, 1536, 1920]) {
         await page.setViewportSize({ width, height: 830 })
         const result = await page.evaluate(async () => {
@@ -68,7 +59,7 @@ for (const lang of ['en', 'zh']) {
           const total = document.documentElement.scrollWidth
           const clipped = [
             ...document.querySelectorAll(
-              '.task-main,.course-info,.section-title,.overview-grid .panel,.tool-actions,.month-top,.month-grid,.nav-item,.grade-top,.welcome-text',
+              '.account-options,.account-head,.task-main,.course-info,.section-title,.overview-grid .panel,.tool-actions,.month-top,.month-grid,.nav-item,.grade-top,.welcome-text',
             ),
           ]
             .filter((el) => el.clientWidth && el.scrollWidth - el.clientWidth > 2)

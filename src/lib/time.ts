@@ -87,12 +87,15 @@ export function timeAgo(posted: string, now: string, lang: Language) {
   }
   return relativeDay(posted, dayOf(now), lang)
 }
-export function taskSort(a: Task, b: Task) {
-  return (
-    Number(a.done) - Number(b.done) ||
-    (a.due || '9999').localeCompare(b.due || '9999') ||
+export function byDeadline(latestFirst: boolean) {
+  return (a: Task, b: Task) =>
+    Number(!a.due) - Number(!b.due) ||
+    (latestFirst ? b.due.localeCompare(a.due) : a.due.localeCompare(b.due)) ||
     a.title.localeCompare(b.title)
-  )
+}
+const earliest = byDeadline(false)
+export function taskSort(a: Task, b: Task) {
+  return Number(a.done) - Number(b.done) || earliest(a, b)
 }
 export function eventsOn(events: EventItem[], day: string) {
   const list: EventItem[] = []

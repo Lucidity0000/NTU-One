@@ -75,20 +75,21 @@ export function parseCalendar(content: string, today = dayOf(taipeiTime())): Cal
     entries.push(comp)
     exceptions.set(uid, entries)
   }
-  function add(comp: Component, start: Time, end: Time, sourceUid: string) {
+  function add(comp: Component, start: Time | null, end: Time | null, sourceUid: string) {
     if (text(comp, 'status').toUpperCase() === 'CANCELLED') {
       skipped++
       return
     }
     const summary = text(comp, 'summary').slice(0, 500)
-    if (!summary || !start) {
+    const kind = text(comp, 'x-cool-kind')
+    if (!summary || (!start && (comp.name !== 'vtodo' || kind === 'EVENT'))) {
       skipped++
       return
     }
-    const when = localTime(start, comp, 'dtstart')
-    const finish = localTime(end, comp, 'dtend')
+    const dateField = comp.name === 'vtodo' && comp.hasProperty('due') ? 'due' : 'dtstart'
+    const when = start ? localTime(start, comp, dateField) : ''
+    const finish = end ? localTime(end, comp, 'dtend') : ''
     const link = safeLink(text(comp, 'url'))
-    const kind = text(comp, 'x-cool-kind')
     const uid = sourceUid || [summary, when, link].join('-')
     const id = 'ics:' + uid
     const isTask =
@@ -125,7 +126,7 @@ export function parseCalendar(content: string, today = dayOf(taipeiTime())): Cal
       url: link,
     }
     if (isTask) {
-      const due = start.isDate ? dayOf(when) + 'T23:59' : when
+      const due = start?.isDate ? dayOf(when) + 'T23:59' : when
       tasks.set(id, {
         ...metadata,
         due,
@@ -137,7 +138,7 @@ export function parseCalendar(content: string, today = dayOf(taipeiTime())): Cal
         ...metadata,
         start: when,
         end: until,
-        allDay: start.isDate,
+        allDay: !!start?.isDate,
         room: text(comp, 'location').slice(0, 500),
       })
     }
@@ -157,6 +158,9 @@ export function parseCalendar(content: string, today = dayOf(taipeiTime())): Cal
       if (comp.name === 'vtodo') {
         const due = comp.getFirstPropertyValue('due') || comp.getFirstPropertyValue('dtstart')
         if (due instanceof ICAL.Time) add(comp, due, due, uid)
+        // A plain VTODO can have no date. Never invent a time for invalid or repeating entries.
+        else if (!['due', 'dtstart', 'duration', 'rrule', 'rdate'].some((p) => comp.hasProperty(p)))
+          add(comp, null, null, uid)
         else skipped++
         continue
       }

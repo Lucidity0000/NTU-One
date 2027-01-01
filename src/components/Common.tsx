@@ -151,10 +151,10 @@ export function CourseCard({ course }: { course: Course }) {
     ? t('Remove from favorites', '從最愛移除')
     : t('Add to favorites', '加入最愛')
   return (
-    <article className={'course-card panel ' + course.cover}>
+    <article className={'course-card panel ' + course.cover} data-course-id={course.id}>
       <button className="course-content" onClick={() => navigate('course', course.id)}>
         <div className="cover">
-          <img src={coverArt(course.cover)} alt="" />
+          <img src={coverArt(course.cover)} alt="" draggable={false} />
         </div>
         <div className="course-info">
           <div className="course-code ellip">{course.code}</div>
@@ -239,6 +239,9 @@ export function TaskRow({ task, compact = false }: { task: Task; compact?: boole
       <button className="task-content" onClick={() => open({ kind: 'task', id: task.id })}>
         <span className="task-main">
           <strong>{title(task)}</strong>
+          {task.sourceDue !== undefined && (
+            <span className="personal-date">{t('Personal deadline', '自訂截止日期')}</span>
+          )}
           <CourseTag plain course={courseById(task.courseId)} />
         </span>
         <span className="task-meta">

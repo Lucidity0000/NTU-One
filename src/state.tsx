@@ -25,7 +25,6 @@ const pages: Page[] = [
   'calendar',
   'announcements',
   'grades',
-  'settings',
 ]
 const titles: Record<Page, [string, string]> = {
   dashboard: ['Dashboard', '首頁'],
@@ -35,7 +34,6 @@ const titles: Record<Page, [string, string]> = {
   calendar: ['Calendar', '行事曆'],
   announcements: ['Announcements', '公告'],
   grades: ['Grades', '成績'],
-  settings: ['Settings', '設定'],
 }
 type Msg = { text: string; undo?: () => void }
 interface Route {
@@ -139,12 +137,22 @@ export function useStudentApp() {
     },
     [dismiss],
   )
+  // Bookmarks and university sign-in callbacks may still use the old Settings URL.
+  const openProfile = useCallback(() => {
+    history.replaceState(null, '', '#/dashboard')
+    setRoute(parseRoute())
+    setDialogs([{ kind: 'profile' }])
+  }, [])
   useEffect(() => {
     const change = () => {
-      setRoute(parseRoute())
-      dismiss()
+      if (location.hash === '#/settings') openProfile()
+      else {
+        setRoute(parseRoute())
+        dismiss()
+      }
       window.scrollTo(0, 0)
     }
+    if (location.hash === '#/settings') openProfile()
     const update = () => {
       setNow(taipeiTime())
       setOnline(navigator.onLine)
@@ -184,7 +192,7 @@ export function useStudentApp() {
       window.removeEventListener('beforeinstallprompt', keepPrompt)
       window.removeEventListener('appinstalled', onInstall)
     }
-  }, [dismiss])
+  }, [dismiss, openProfile])
   useEffect(() => {
     document.documentElement.lang = lang === 'zh' ? 'zh-Hant' : 'en'
     document.title = pageTitle(route.page) + ' · NTU COOL'
@@ -286,8 +294,7 @@ export function useStudentApp() {
           setSyncIssue('')
           setBoard(loadData('personal'))
           setProfile((p) => ({ ...p, workspace: 'personal' }))
-          dismiss()
-          navigate('settings')
+          openProfile()
           notify(t('Your session expired. Sign in to NTU COOL again.', '連線已逾時，請重新登入 NTU COOL。'))
           return
         }
@@ -320,7 +327,7 @@ export function useStudentApp() {
         if (generation === syncGeneration.current) setSyncing(false)
       }
     },
-    [notify, t, dismiss, navigate],
+    [notify, t, openProfile],
   )
   const startup = useRef({ sync, t })
   useEffect(() => {

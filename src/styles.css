@@ -1771,6 +1771,41 @@ textarea::placeholder {
   pointer-events: none;
   color: var(--muted);
 }
+.course-order {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  margin: -10px 0 12px;
+  color: var(--muted);
+  font-size: 0.87rem;
+}
+.course-order .link {
+  flex-shrink: 0;
+}
+.course-shortcut {
+  white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .course-shortcut {
+    display: none;
+  }
+}
+.arrange .course-content {
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.arrange .lifted {
+  z-index: 3;
+  pointer-events: none;
+  transition: none;
+  opacity: 0.86;
+  box-shadow: 0 14px 36px #1b325438;
+}
+.arrange .destination {
+  outline: 3px solid var(--blue);
+}
 .big-grid {
   gap: var(--gap);
 }
@@ -1791,6 +1826,17 @@ textarea::placeholder {
   height: 32px;
   top: 14px;
   right: 14px;
+}
+.tool-actions.task-actions {
+  flex-wrap: wrap;
+}
+.task-actions .select-wrap {
+  max-width: min(100%, 250px);
+}
+.personal-date {
+  color: #924400;
+  font-size: 0.8rem;
+  font-weight: 620;
 }
 .task-section + .task-section {
   margin-top: 24px;
@@ -2630,10 +2676,9 @@ html:has(dialog[open]) {
 .account-rows > *,
 .account-lang,
 .help-content h3,
-.settings-block h2,
+.account-info h3,
 .profile-form,
-.settings-block .btns,
-.workspace-options button,
+.account-info .btns,
 .search-results [role='option'] {
   display: flex;
   align-items: center;
@@ -2915,11 +2960,22 @@ html:has(dialog[open]) {
 .dialog-notifications {
   width: 435px;
 }
-.dialog-profile .dialog-content {
+.dialog-profile {
+  width: 384px;
+}
+.account-options {
   overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.account-head .icon-btn {
+  margin-left: auto;
+  margin-right: -6px;
+  flex-shrink: 0;
 }
 .account-head {
-  padding: 22px var(--pad);
+  flex-shrink: 0;
+  padding: 17px var(--pad);
   gap: 13px;
   border-bottom: 1px solid var(--line);
 }
@@ -2959,8 +3015,7 @@ html:has(dialog[open]) {
   margin-left: auto;
 }
 .account-lang {
-  padding: 13px var(--pad);
-  border-top: 1px solid var(--line);
+  padding: 14px var(--pad) 7px;
   justify-content: center;
 }
 .account-lang .tabs,
@@ -3004,7 +3059,6 @@ html:has(dialog[open]) {
   letter-spacing: -0.017em;
 }
 .help-content p,
-.settings-block p,
 .import-body p {
   line-height: 1.62;
   font-size: 0.94rem;
@@ -3049,76 +3103,48 @@ html:has(dialog[open]) {
 .dialog .toast {
   bottom: 16px;
 }
-/* Preferences */
-.settings-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
-  gap: var(--gap);
-}
-.settings-block {
+.account-info {
   display: flex;
   flex-direction: column;
+  gap: 9px;
+  padding: 14px var(--pad);
+  border-top: 1px solid var(--line);
   align-items: flex-start;
-  gap: 17px;
-  padding: 25px;
 }
-.settings-block h2 {
-  gap: 10px;
-  font-size: 1.2rem;
+.account-info p {
+  font-size: 0.842rem;
+  line-height: 1.5;
+  color: var(--muted);
 }
-.settings-block h2 svg {
+.account-info h3 {
+  gap: 9px;
+  font-size: 1rem;
+}
+.account-info h3 svg {
   color: var(--blue);
 }
-.settings-block .tabs button {
-  min-width: 95px;
-}
-.settings-block .btns {
+.account-info .btns {
   flex-wrap: wrap;
 }
-.settings-block .danger-link {
-  font-size: 0.88rem;
-}
-.workspace-options {
-  display: grid;
-  gap: 10px;
-  width: 100%;
-}
-.workspace-options button {
-  width: 100%;
-  padding: 14px 16px;
-  color: var(--blue);
-  border: 1px solid var(--line);
-  text-align: left;
-  border-radius: 11px;
-  justify-content: space-between;
-  gap: 12px;
-}
-.workspace-options button[aria-pressed='true'] {
-  border-color: #7aa9f5;
-  background: #f3f8ff;
-}
-.workspace-options button:hover {
-  border-color: var(--blue);
-}
-.workspace-options small {
-  display: block;
-  margin-top: 3px;
-  line-height: 1.46;
-  color: var(--muted);
+.account-info .btns .btn,
+.account-info .danger-link {
   font-size: 0.875rem;
 }
+.account-info .btns .btn {
+  padding-inline: 11px;
+}
+.profile-form .field {
+  flex: 1;
+  min-width: 0;
+}
 .profile-form {
+  padding: 7px var(--pad) 8px;
   width: 100%;
   align-items: flex-end;
   gap: 10px;
 }
 .profile-form .btn {
   min-height: 43px;
-}
-@media (max-width: 900px) {
-  .settings-layout {
-    grid-template-columns: 1fr;
-  }
 }
 @media (max-width: 740px) {
   .dialog {
@@ -3140,9 +3166,6 @@ html:has(dialog[open]) {
   }
   .toast {
     bottom: calc(84px + env(safe-area-inset-bottom));
-  }
-  .settings-block {
-    padding: 20px;
   }
   .notifications .news-text {
     padding-bottom: 16px;
@@ -3210,12 +3233,6 @@ html:has(dialog[open]) {
   }
   .notifications {
     padding-block: 10px;
-  }
-  .settings-block .tabs {
-    width: 100%;
-  }
-  .settings-block .tabs button {
-    flex: 1;
   }
   .dialog-profile,
   .dialog-notifications {

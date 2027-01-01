@@ -1,6 +1,6 @@
 import { downloadFile } from './download.ts'
 import type { CalendarData } from './import.ts'
-import { covers, courseRoot, itemName, safeLink } from './model.ts'
+import { covers, courseRoot, itemName, refreshTask, safeLink } from './model.ts'
 import type { Board, EventItem, Language, Task } from './model.ts'
 import { dayOf, moveDay } from './time.ts'
 
@@ -127,7 +127,7 @@ export function mergeCalendar(before: Board, incoming: CalendarData): Board {
   for (const incomingTask of incoming.tasks) {
     const task = associate(incomingTask)
     const old = tasks.get(task.id)
-    tasks.set(task.id, old ? { ...task, done: old.done, memo: old.memo } : task)
+    tasks.set(task.id, old ? { ...refreshTask(task, old), done: old.done, memo: old.memo } : task)
     events.delete(task.id)
   }
   return {

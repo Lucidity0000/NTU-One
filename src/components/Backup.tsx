@@ -27,15 +27,15 @@ function DownloadBackup() {
 export function BackupControls() {
   const { t, open } = useApp()
   return (
-    <section className="panel settings-block">
-      <h2>
+    <section className="account-info">
+      <h3>
         <Archive size={20} />
         {t('Planner backup', '計畫備份')}
-      </h2>
+      </h3>
       <p>
         {t(
-          'Move your personal planner to another device. Keep the file private as it includes your notes and grades.',
-          '將個人計畫移至其他裝置。備份包含筆記與成績，請妥善保管檔案。',
+          'Back up before clearing your data or changing devices. Keep the file private. It includes notes and grades.',
+          '更換裝置或清除資料前請先備份。備份包含筆記與成績，請妥善保管。',
         )}
       </p>
       <div className="btns">

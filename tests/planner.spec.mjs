@@ -66,6 +66,13 @@ test('task lifecycle updates the course, calendar and dashboard across reloads',
   await expect(row(page, 'Graph exercise 2')).toBeVisible()
   await row(page, 'Graph exercise 2').getByRole('button').click()
   await btn(page, 'Edit task').click()
+  await field(page, 'Due date').fill('2027-01-02')
+  await btn(page, 'Save').click()
+  await expect(page).toHaveURL(/calendar\/2027-01-02$/)
+  await expect(page.locator('.agenda')).toContainText('Graph exercise 2')
+  await expect(row(page, 'Graph exercise 2')).toContainText('Personal deadline')
+  await row(page, 'Graph exercise 2').getByRole('button').click()
+  await btn(page, 'Edit task').click()
   await btn(page, 'Delete').click()
   await btn(page, 'Delete permanently').click()
   await expect(row(page, 'Graph exercise 2')).toHaveCount(0)
@@ -252,4 +259,160 @@ test('offline restart serves the app shell and only caches public static files',
   await btn(page, 'Save').click()
   await page.reload()
   await expect(row(page, 'Offline task')).toBeVisible()
+})
+
+test('Past starts newest first and remembers its own sort direction', async ({ page }) => {
+  await btn(page, 'View all tasks').click()
+  await btn(page, 'Past').click()
+  await expect(page.locator('.task-row').first()).toContainText('HW 2')
+  await btn(page, 'Latest first').click()
+  await expect(page.locator('.task-row').first()).toContainText('Problem Set 3')
+  await page.getByRole('button', { name: /^Completed/ }).click()
+  await expect(page.locator('.task-row').first()).toContainText('HW 2')
+  await page.reload()
+  await btn(page, 'Past').click()
+  await expect(page.locator('.task-row').first()).toContainText('Problem Set 3')
+  await field(page, 'Filter by course').selectOption('ds')
+  await expect(page.locator('.task-row')).toHaveCount(1)
+})
+
+test('course cards support a held drag, keyboard moves and reset without pin changes', async ({ page }) => {
+  await page.goto('/#/courses')
+  const cards = page.locator('.big-grid .course-card')
+  const original = cards.first()
+  await expect(original).toContainText('Data Structures')
+  const from = await cards.nth(3).boundingBox()
+  const to = await original.boundingBox()
+  await page.mouse.move(from.x + 40, from.y + 35)
+  await page.mouse.down()
+  await expect(cards.nth(3)).toHaveClass(/lifted/)
+  await page.mouse.move(to.x + 50, to.y + 30, { steps: 6 })
+  await expect(original).toHaveClass(/destination/)
+  await page.mouse.up()
+  await expect(original).toContainText('Interaction Design')
+  await expect(original.locator('.favorite')).toHaveAttribute('aria-pressed', 'false')
+  await page.reload()
+  await expect(original).toContainText('Interaction Design')
+  await original.locator('.course-content').press('Alt+ArrowDown')
+  await expect(original).toContainText('Data Structures')
+  await btn(page, 'Reset order').click()
+  await expect(cards.nth(3)).toContainText('Interaction Design')
+  await original.locator('.course-content').click()
+  await expect(page).toHaveURL(/course\/ds$/)
+})
+
+test('undated tasks accept a marked planner date and can be restored', async ({ page }) => {
+  await btn(page, 'Add task').click()
+  await field(page, 'Task name').fill('Reading without a deadline')
+  await field(page, 'Set a deadline').uncheck()
+  await btn(page, 'Save').click()
+  await btn(page, 'View all tasks').click()
+  const item = row(page, 'Reading without a deadline')
+  await item.getByRole('button').click()
+  await btn(page, 'Edit task').click()
+  await field(page, 'Set a deadline').check()
+  await field(page, 'Due date').fill('2026-12-31')
+  await field(page, 'Time (Taipei)').fill('11:02')
+  await btn(page, 'Save').click()
+  await expect(dialog(page)).toContainText('Original date · No due date')
+  await expect(item).toContainText('Personal deadline')
+  await btn(page, 'Edit task').click()
+  await btn(page, 'Restore original date').click()
+  await btn(page, 'Save').click()
+  await expect(dialog(page)).not.toContainText('Personal deadline')
+  await expect(item).toContainText('No due date')
+})
+
+test('old settings links open the one account menu with planner and backup controls', async ({ page }) => {
+  await page.goto('/?auth=failed#/settings')
+  await expect(dialog(page)).toContainText('Sign-in was cancelled')
+  await expect(page).toHaveURL(/#\/dashboard$/)
+  await expect(btn(page, 'Settings')).toHaveCount(0)
+  await btn(page, 'Use personal planner').click()
+  await openMenu(page)
+  await field(page, 'Display name').fill('Student B')
+  await btn(dialog(page), 'Save').click()
+  await expect(dialog(page).getByRole('heading', { name: 'Student B' })).toBeVisible()
+  await btn(page, 'Restore backup').click()
+  await expect(dialog(page).locator('input[type=file]')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(field(page, 'Display name')).toHaveValue('Student B')
+  await btn(page, 'Close').click()
+  await page.reload()
+  await expect(page.locator('.profile-copy')).toContainText('Student B')
+})
+
+test.describe('Touch course grid', () => {
+  test.use({ hasTouch: true, viewport: { width: 375, height: 740 } })
+  test('a deliberate hold moves a card while a swipe still scrolls', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'The multi-step touch gesture uses Chromium input events.')
+    await page.goto('/#/courses')
+    const cards = page.locator('.big-grid .course-card')
+    await expect(cards.first()).toContainText('Data Structures')
+    await page.evaluate(() => document.fonts.ready)
+    const session = await page.context().newCDPSession(page)
+    const touch = (type, x, y) =>
+      session.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: x === undefined ? [] : [{ x, y, id: 0 }],
+      })
+    const from = await cards.nth(1).boundingBox()
+    const to = await cards.first().boundingBox()
+    await touch('touchStart', from.x + 45, from.y + 55)
+    await expect(cards.nth(1)).toHaveClass(/lifted/)
+    await touch('touchMove', to.x + 45, to.y + 55)
+    await expect(cards.first()).toHaveClass(/destination/)
+    await touch('touchEnd')
+    await expect(cards.first()).toContainText('Linear Algebra')
+    await btn(page, 'Reset order').tap()
+    await expect(cards.first()).toContainText('Data Structures')
+    await touch('touchStart', from.x + 45, from.y + 55)
+    for (let i = 1; i <= 6; i++) await touch('touchMove', from.x + 45, from.y + 55 - i * 22)
+    await touch('touchEnd')
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+    await expect(cards.first()).toContainText('Data Structures')
+  })
+})
+
+test('imported to-dos without dates keep personal deadlines when the calendar is refreshed', async ({
+  page,
+}) => {
+  async function addCalendar(due = '') {
+    await openMenu(page)
+    await btn(page, 'Import calendar').click()
+    const lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VTODO',
+      'UID:chapter',
+      'SUMMARY:Read chapter 2 [History]',
+      due,
+      'END:VTODO',
+      'END:VCALENDAR',
+    ]
+    await page.locator('dialog input[type=file]').setInputFiles({
+      name: 'reading.ics',
+      mimeType: 'text/calendar',
+      buffer: Buffer.from(lines.filter(Boolean).join('\r\n') + '\r\n'),
+    })
+    await expect(page.locator('.preview-summary')).toContainText('1 task')
+    if (!due) await expect(page.locator('.preview-list')).toContainText('No due date')
+    await btn(dialog(page), 'Import calendar').click()
+    await expect(dialog(page)).toHaveCount(0)
+  }
+  await addCalendar()
+  const reading = row(page, 'Read chapter 2')
+  await expect(reading).toContainText('No due date')
+  await reading.getByRole('button').click()
+  await btn(page, 'Edit task').click()
+  await field(page, 'Set a deadline').check()
+  await field(page, 'Time (Taipei)').fill('19:25')
+  await btn(page, 'Save').click()
+  await btn(page, 'Close').click()
+  await addCalendar('DUE:20270103T080000Z')
+  await expect(reading).toHaveCount(1)
+  await expect(reading).toContainText('19:25')
+  await expect(reading).toContainText('Personal deadline')
+  await reading.getByRole('button').click()
+  await expect(dialog(page)).toContainText('Original date · 2027-01-03 16:00')
 })

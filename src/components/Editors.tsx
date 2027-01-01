@@ -3,7 +3,7 @@ import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Check } from 'lucide-react'
 import { useApp } from '../state'
-import { covers, deleteCourse, newId, safeLink, upsert } from '../lib/model'
+import { covers, deleteCourse, newId, planDue, safeLink, upsert } from '../lib/model'
 import type { Course, Cover, EventItem, Grade, ModalState, Task } from '../lib/model'
 import { dayOf, moveDay, timeOf } from '../lib/time'
 import { ConfirmAction, DialogHeader } from './Common'
@@ -251,29 +251,47 @@ export function CourseEditor({ action }: { action: EditAction }) {
 }
 
 export function TaskEditor({ action }: { action: EditAction }) {
-  const { board, update, t, title, body, today, lang } = useApp()
+  const { board, update, t, title, body, today, lang, route, navigate } = useApp()
   const task = board.tasks.find((it) => it.id === action.id)
+  const cool = task?.source === 'cool'
+  const original = task?.sourceDue ?? task?.due ?? ''
   const [due, setDue] = useState(!task || !!task.due)
+  const [date, setDate] = useState(task?.due ? dayOf(task.due) : action.date || today)
+  const [time, setTime] = useState(task?.due ? timeOf(task.due) : '23:59')
   const { error, value, saved, removed, titleError } = useForm()
+  const finishTask = () => {
+    saved()
+    if (route.page === 'calendar' && due && date !== (route.param || today)) navigate('calendar', date)
+  }
   const save: Save = (e) => {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
+    const deadline = due ? date + 'T' + time : ''
+    if (cool) {
+      // Live content is read-only. A refresh may have replaced the rest of this row.
+      update((b) => ({
+        ...b,
+        tasks: b.tasks.map((item) => (item.id === task.id ? planDue(item, deadline) : item)),
+      }))
+      finishTask()
+      return
+    }
     const name = value(form, 'title')
     if (!name) return titleError()
     const zh = lang === 'zh' && task?.titleZh
     const next: Task = {
-      ...task,
+      ...(task ? planDue(task, deadline) : {}),
       id: task?.id || newId(),
       courseId: value(form, 'course'),
       title: zh ? task.title : name,
       titleZh: zh ? name : task?.titleZh,
-      due: due ? value(form, 'date') + 'T' + value(form, 'time') : '',
+      due: deadline,
       body: zh ? task.body : value(form, 'body'),
       bodyZh: zh ? value(form, 'body') : task?.bodyZh,
       done: task?.done || false,
     }
     update((b) => ({ ...b, tasks: upsert(b.tasks, next) }))
-    saved()
+    finishTask()
   }
   const del = () => {
     update((b) => ({ ...b, tasks: b.tasks.filter((k) => k.id !== task?.id) }))
@@ -281,23 +299,69 @@ export function TaskEditor({ action }: { action: EditAction }) {
   }
   return (
     <EditorForm
-      heading={task ? t('Edit task', '編輯待辦事項') : t('Add task', '新增待辦事項')}
+      heading={
+        cool
+          ? t('Planner deadline', '計畫截止時間')
+          : task
+            ? t('Edit task', '編輯待辦事項')
+            : t('Add task', '新增待辦事項')
+      }
       onSave={save}
-      onDelete={!!task && del}
+      onDelete={!cool && !!task && del}
       error={error}
     >
-      <label className="field">
-        {t('Task name', '待辦事項名稱')}
-        <input
-          autoFocus
-          required
-          name="title"
-          maxLength={250}
-          defaultValue={task ? title(task) : ''}
-          placeholder={t('What do you need to do?', '你需要完成什麼？')}
-        />
-      </label>
-      <ClassSelect current={task?.courseId || action.courseId || ''} />
+      {cool ? (
+        <h3>{title(task)}</h3>
+      ) : (
+        <>
+          <label className="field">
+            {t('Task name', '待辦事項名稱')}
+            <input
+              autoFocus
+              required
+              name="title"
+              maxLength={250}
+              defaultValue={task ? title(task) : ''}
+              placeholder={t('What do you need to do?', '你需要完成什麼？')}
+            />
+          </label>
+          <ClassSelect current={task?.courseId || action.courseId || ''} />
+        </>
+      )}
+      {task && (
+        <div className="notice warning">
+          <div>
+            <strong>
+              {cool ? t('COOL deadline', 'COOL 期限') : t('Original date', '原始日期')} ·{' '}
+              {original ? original.replace('T', ' ') : t('No due date', '無截止日期')}
+            </strong>
+            <div>
+              {cool
+                ? t(
+                    'Only your planner changes. COOL still uses the official deadline.',
+                    '變更只會套用於個人計畫，實際繳交仍以 COOL 公告的期限為準。',
+                  )
+                : t(
+                    'Changed dates are marked as personal in your planner.',
+                    '變更日期後會在計畫中標示為自訂。',
+                  )}
+            </div>
+            {task.sourceDue !== undefined && (
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  setDue(!!original)
+                  setDate(original ? dayOf(original) : today)
+                  setTime(original ? timeOf(original) : '23:59')
+                }}
+              >
+                {t('Restore original date', '還原原始日期')}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       <label className="tick">
         <input type="checkbox" checked={due} onChange={(e) => setDue(e.target.checked)} />
         {t('Set a deadline', '設定截止日期')}
@@ -312,7 +376,8 @@ export function TaskEditor({ action }: { action: EditAction }) {
             max="2200-12-31"
             required={due}
             disabled={!due}
-            defaultValue={task?.due ? dayOf(task.due) : action.date || today}
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
           />
         </label>
         <label className="field">
@@ -322,20 +387,23 @@ export function TaskEditor({ action }: { action: EditAction }) {
             name="time"
             required={due}
             disabled={!due}
-            defaultValue={task?.due ? timeOf(task.due) : '23:59'}
+            value={time}
+            onChange={(e) => setTime(e.target.value)}
           />
         </label>
       </div>
-      <label className="field">
-        {t('Description', '說明')}
-        <textarea
-          rows={5}
-          name="body"
-          maxLength={12000}
-          defaultValue={task ? body(task) : ''}
-          placeholder={t('Instructions or links (optional)', '說明或連結（選填）')}
-        />
-      </label>
+      {!cool && (
+        <label className="field">
+          {t('Description', '說明')}
+          <textarea
+            rows={5}
+            name="body"
+            maxLength={12000}
+            defaultValue={task ? body(task) : ''}
+            placeholder={t('Instructions or links (optional)', '說明或連結（選填）')}
+          />
+        </label>
+      )}
     </EditorForm>
   )
 }

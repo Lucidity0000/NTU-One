@@ -47,6 +47,8 @@ END:VCALENDAR`),
 
 test('portable backup preserves personal notes, grades, undated tasks, calendar IDs and class times', () => {
   const board = planner()
+  board.courses[0].cardPosition = 0
+  board.tasks[0].sourceDue = ''
   const saved = makeBackup(board, now)
   assert.equal(JSON.parse(saved).saved, '2026-12-30T02:11')
   assert.deepEqual(readBackup(saved).board, board)
@@ -65,6 +67,15 @@ test('restore rejects incomplete, malformed, foreign or unsafe data', () => {
     },
     (b: any) => {
       b.tasks[0].due = '2026-02-05T25:00'
+    },
+    (b: any) => {
+      b.tasks[0].sourceDue = '2027-03-34T13:00'
+    },
+    (b: any) => {
+      b.courses[0].cardPosition = -1
+    },
+    (b: any) => {
+      b.courses[0].cardPosition = 0.5
     },
     (b: any) => {
       b.tasks[0].source = 'cool'

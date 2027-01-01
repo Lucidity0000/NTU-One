@@ -67,8 +67,8 @@ try {
     const button = (name) => page.getByRole('button', { name, exact: true })
     const modal = () => page.getByRole('dialog')
     if (locale === 'zh-TW') {
-      await button('更多').tap()
-      await modal().getByRole('button', { name: '設定', exact: true }).tap()
+      await page.locator('.profile').tap()
+      await expect(button('設定')).toHaveCount(0)
       await expect(page.getByText('Android 版 · 僅儲存於此裝置')).toBeVisible()
       await expect(button('安裝應用程式')).toHaveCount(0)
     } else {
@@ -105,8 +105,8 @@ try {
       expect(ics).toMatch(/^NTU-COOL\.ics\nBEGIN:VCALENDAR/)
       expect(ics).toContain('Field report')
       expect(ics).not.toContain('Private field notes')
-      await button('More').tap()
-      await modal().getByRole('button', { name: 'Settings', exact: true }).tap()
+      await page.locator('.profile').tap()
+      await expect(button('Settings')).toHaveCount(0)
       await button('Download backup').tap()
       await page.waitForFunction(() => window.exportsFromApp.length === 2)
       const backup = await page.evaluate(() => window.exportsFromApp[1])
