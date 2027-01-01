@@ -2,17 +2,25 @@
 
 An independent Android app for National Taiwan University students. See your courses, grades, mail, and myNTU services in English or Traditional Chinese. NTU One is a student project and has no official affiliation with the university.
 
-**[Download NTU One 2.0.2 for Android](https://raw.githubusercontent.com/Lucidity0000/NTU-One/f9ff31aeaa2c67a1ec5806267210de46063c127e/v2.0.2/NTU-One-2.0.2.apk)** · [SHA-256 checksum](https://raw.githubusercontent.com/Lucidity0000/NTU-One/f9ff31aeaa2c67a1ec5806267210de46063c127e/v2.0.2/NTU-One-2.0.2.apk.sha256) · [All downloads](https://github.com/Lucidity0000/NTU-One/releases/latest)
+**[Download NTU One 3.0 for Android](https://raw.githubusercontent.com/Lucidity0000/NTU-One/73f402206bb342bacb03dc02f9d2456476305094/v3.0/NTU-One-3.0.apk)** · [SHA-256 checksum](https://raw.githubusercontent.com/Lucidity0000/NTU-One/73f402206bb342bacb03dc02f9d2456476305094/v3.0/NTU-One-3.0.apk.sha256) · [Release notes](https://github.com/Lucidity0000/NTU-One/releases/tag/v3.0)
 
-The [downloads branch](https://github.com/Lucidity0000/NTU-One/tree/downloads/v2.0.2) contains the verified APK, both web packages and their checksums. GitHub source archives contain the code and tests.
+**Updating from Preview 13**  Open the signed APK and choose **Update**. This keeps your planner, settings and sign-in storage.
+
+**Moving from GitHub 2.0.2 or earlier**  Keep the old app installed. In 2.0.2, choose **Profile → Settings → Planner backup → Download backup**. Android installs 3.0 alongside it because the signing identity changed. In 3.0, choose **Profile → Planner backup → Restore backup** before adding new data. Sign in again for live services. Verify your data before removing the old copy. Login details, device settings and mail stay with the old installation.
 
 ## Android
 
-1. Open the APK on Android 8.0 or later. If you have NTU COOL Companion from this project, choose **Update** to keep your data.
+1. Install the APK on Android 8.0 or later. Follow the upgrade steps above if you already use NTU One.
 2. Select **Try demo** to explore with fictional data, or sign in to connect your NTU account. Saving your login is optional.
 3. Open a course to read materials, check deadlines, or plan grades. Tap the avatar for **Profile**. Choose **Bottom bar & start page** to customize the tabs and starting page.
 
-In Android builds from the current source, tap a connected assignment to go straight to your submission. Use the pencil beside the task for notes and grades. Review files, text or a link before submitting, then check the receipt and earlier attempts. Tap the download icon beside a course file or a submitted file to save a copy. See [Homework](android/README.md#homework) for supported assignments and a practice exercise. These features came after the 2.0.2 download above.
+Tap a connected assignment to expand its submission and attempts in place. Use the pencil beside the task for notes and grades. Review files, text or a link before submitting, then check the receipt and earlier attempts. Tap the download icon beside a course file or a submitted file to save a copy. See [Homework](android/README.md#homework) for supported assignments and a practice exercise.
+
+The default Android tabs are **Home, Courses, Tasks, Grades** and **Mail**. Choose **Profile → Customize Home** to drag sections into place, hide them, or add up to three shortcuts to app actions and myNTU services. The shortcuts start empty. The new mail section stays visible when there are no messages and includes a refresh button. Set the visible limits for **New mail** and **To-do list** separately. Short lists shrink to fit. Swipe between your chosen tabs or between sections in an open course. Dark mode is the default for the app and both widgets.
+
+Open **Courses → a course → Dates** to see class times, deadlines and calendar events. Look up a missing section with **Find in NTU Course**. **Import class dates** lets you check the teaching range and exact meetings before adding anything. Choose **myNTU → Campus map** for building search, or tap a classroom in the timetable.
+
+Open **Tasks** for the two-week calendar and task list. Tap the month to expand, a date for its tasks and events, or **All dates** to include undated tasks. **Profile → Calendar view** changes the default. **Profile → Home screen widget** offers a to-do list and a calendar with one-week, two-week and month views. The native **Academic calendar** checks NTU’s public revision date. **Profile → Google Calendar** optionally displays a selected Google calendar and publishes the NTU dates you choose through Android’s calendar service.
 
 In **Courses**, hold and drag a card to rearrange the grid. In **Tasks**, use the calendar beside an assignment to add or change a personal deadline. COOL’s official deadline still applies. Tap the sort control to switch directions. **Past** includes all elapsed deadlines and starts with the most recent.
 
@@ -20,14 +28,14 @@ When a saved login is available, myNTU and **Mail → Sign in and retry** show n
 
 Read the [Android guide](android/README.md) for mail setup, account privacy, grade calculations, backups, and [build instructions](android/README.md#build-and-verify). The Android source, assets and tests are in [android/](android/).
 
-**繁體中文**　NTU One 是非官方臺大校園應用程式，整合 NTU COOL、臺大信箱與 myNTU。請使用 Android 8.0 以上版本。已安裝本專案舊版的使用者，請直接更新以保留資料。目前的原始碼版本可在待辦中繳交作業、查看歷次繳交紀錄及下載檔案。詳見 [Android 使用說明](android/README.md)。
+**繁體中文**　NTU One 是非官方臺大校園應用程式，整合 NTU COOL、臺大信箱與 myNTU。請使用 Android 8.0 以上版本。使用 Preview 13 的同學可直接更新至 3.0。使用 GitHub 2.0.2 或更早版本的同學請保留舊版，先下載計畫備份，再安裝新版、還原備份並重新登入，確認資料完整後再移除舊版。開啟「課程 → 行程」可查看課表與截止日期，確認後才會匯入上課日期。另可從 myNTU 開啟校園地圖，或在主畫面加入行事曆小工具。詳見 [Android 使用說明](android/README.md)。
 
 ## Web planner · NTU COOL Companion
 
 The separate web edition supports planning on phones and computers. Both editions use Taipei time (UTC+8). For a local planner, use **Save link as** on [the standalone HTML file](https://raw.githubusercontent.com/Lucidity0000/NTU-One/f9ff31aeaa2c67a1ec5806267210de46063c127e/v2.0.2/NTU-COOL.html). For a hosted installation, download [the prebuilt web server](https://raw.githubusercontent.com/Lucidity0000/NTU-One/f9ff31aeaa2c67a1ec5806267210de46063c127e/v2.0.2/NTU-COOL.zip).
 
 1. Open the web app. **Demo student** shows fictional courses, grades and announcements. Try the calendar, star a course, or search with **Ctrl+K** or **⌘K**.
-2. Open the avatar menu and choose **Use personal planner**. Add your courses, class times, tasks, notes and points. Set your display name in the avatar menu.
+2. Open the avatar menu and choose **Exit demo**. Add your courses, class times, tasks, notes and points. Set your display name in the avatar menu.
 3. To bring in existing deadlines, choose **Import calendar** from the avatar menu. You can also start this directly from the demo. Review the preview before you import.
 4. Use the avatar menu to switch between **English** and **繁體中文**.
 
@@ -43,7 +51,7 @@ Use [NTU COOL](https://cool.ntu.edu.tw/) for submissions, course materials and o
 
 這是非官方學習助手。勾選作業只會更新個人進度，仍須至 [NTU COOL](https://cool.ntu.edu.tw/) 繳交作業並查詢正式成績。即時連線需要校方核准的開發者金鑰。
 
-In builds from this branch, the web planner also supports dragging course cards, changing the sort direction in Assignments and setting a personal deadline. On the web, open a task and use the edit button. The avatar menu brings together account, language, sync and backup controls. Older Settings links open the same menu. The hosted connection stays read-only.
+In builds from this branch, the web planner also supports dragging course cards, changing the sort direction in Tasks and setting a personal deadline. On the web, open a task and use the edit button. The avatar menu brings together account, language, sync and backup controls. Older Settings links open the same menu. The hosted connection stays read-only.
 
 目前原始碼中的網頁版可長按拖曳課程、調整作業排序，並在待辦編輯畫面設定或還原自訂期限。自訂期限只會變更個人計畫，仍須依 COOL 的正式期限繳交。帳號、語言、同步與備份功能已整合到頭像選單。
 
@@ -52,7 +60,7 @@ In builds from this branch, the web planner also supports dragging course cards,
 - If **Calendar Feed** is available in your [NTU COOL calendar](https://cool.ntu.edu.tw/calendar), save the iCalendar file locally. Keep its private feed URL to yourself. The app reads the saved file on your device.
 - Files can contain up to 2 MB and 2,000 imported items. Recurring events expand from 365 days ago through 730 days ahead. The preview flags skipped items and partial imports. The planner recognizes Canvas assignment links and common task labels. Check the result against your course.
 - Import a fresh copy to refresh deadlines. To-do entries without a start or due date appear in Tasks with no date. Matching calendar IDs update existing items and preserve task completion, personal deadlines and notes. Items absent from the new file remain in the planner until you remove them.
-- **Calendar → Export calendar** saves dated tasks and calendar events, including descriptions and locations. It omits private task notes, course notes, grades and undated tasks.
+- **Tasks → Export calendar** saves dated tasks and calendar events, including descriptions and locations. It omits private task notes, course notes, grades and undated tasks.
 - **Avatar → Planner backup** in the personal planner saves a plain JSON file with all your personal courses, tasks, events, grades and notes. Use **Restore backup** on the new device, review the counts, then confirm. Restoring replaces the current personal planner. Keep backups private.
 - Demo and personal data are stored separately in your browser for each site or file. Clearing site data, losing the device or closing a private browsing session can erase that copy. A private preview and a new hosted address have separate storage.
 
