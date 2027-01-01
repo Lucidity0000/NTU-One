@@ -151,6 +151,7 @@ final class WebmailSync {
                     new JSONObject()
                             .put("provider", provider)
                             .put("identify", identify)
+                            .put("signIn", signIn)
                             .put("folder", identify ? "" : folder)
                             .put("uid", identify ? "" : uid)
                             .put("part", identify || part == null ? "" : part)
@@ -172,6 +173,7 @@ final class WebmailSync {
                             }
                             if ("login".equals(status)) {
                                 if (service != null) finish(SIGN_IN);
+                                else if (signIn) a.webmailForm(v, url);
                                 return;
                             }
                             if ("identity".equals(status) || "wait".equals(status)) {

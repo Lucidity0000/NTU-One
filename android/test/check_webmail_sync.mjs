@@ -264,6 +264,20 @@ try {
   )
   assert.equal((await run(list + '<input type="password">')).status, 'login')
   assert.equal((await run(list + '<div id="captcha"></div>')).status, 'login')
+  const signIn = { identify: true, signIn: true }
+  const loginForm = '<form id="login-form"><input type="password"></form>'
+  const loginPage = origin + '/rc/index.php'
+  const loginEnv = { task: 'login' }
+  for (const url of [loginPage, origin + '/rc/', origin + '/rc/?_task=login'])
+    assert.equal((await run(loginForm, signIn, url, loginEnv)).status, 'login')
+  for (const url of [messageUrl, folderUrl('INBOX'), loginPage + '?_task=login&_uid=19'])
+    assert.equal((await run(loginForm, signIn, url, loginEnv)).status, 'unsupported')
+  assert.equal((await run(loginForm, signIn, loginPage)).status, 'unsupported')
+  assert.equal((await run(list + loginForm, signIn, loginPage, loginEnv)).status, 'unsupported')
+  const staffSignIn = { ...signIn, provider: 1 }
+  const form = '<form id="imp_login"><input type="password"></form>'
+  assert.equal((await run(form, staffSignIn, origin + '/imp/login.php')).status, 'login')
+  assert.equal((await run(form, staffSignIn, origin + '/imp/message.php')).status, 'unsupported')
   assert.equal((await run(list, {}, 'https://example.invalid/rc/')).status, 'unsupported')
   assert.equal((await run(list, {}, 'https://wmail1.cc.ntu.edu.tw.invalid/rc/')).status, 'unsupported')
   assert.equal((await run(list, {}, origin + '/other/')).status, 'unsupported')

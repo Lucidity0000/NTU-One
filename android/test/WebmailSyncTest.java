@@ -31,7 +31,8 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 
 /**
- * Offline, two-process integration test. No Internet permission or browser activity is installed.
+ * Offline, two-process integration test. No Internet permission. A monitor guards against opening a
+ * website.
  */
 public final class WebmailSyncTest extends Instrumentation {
     private StudentActivity a;
@@ -233,6 +234,7 @@ public final class WebmailSyncTest extends Instrumentation {
         Bundle result = new Bundle();
         try {
             offline(getTargetContext());
+            ActivityMonitor browser = addMonitor(CampusActivity.class.getName(), null, true);
             a =
                     (StudentActivity)
                             startActivitySync(
@@ -472,6 +474,8 @@ public final class WebmailSyncTest extends Instrumentation {
                         require(!inbox.running() && !inbox.selected() && !inbox.reading());
                         return null;
                     });
+            require(browser.getHits() == 0);
+            removeMonitor(browser);
             finish(Activity.RESULT_OK, result);
         } catch (Throwable t) {
             android.util.Log.e("WebmailSyncTest", stage, t);

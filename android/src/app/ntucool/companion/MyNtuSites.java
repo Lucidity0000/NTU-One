@@ -15,6 +15,22 @@ final class MyNtuSites {
         return (LOGIN_ORIGIN + "/p/s/login2/p1.php").equals(url);
     }
 
+    // Presentation only. The separate destination and credential allowlists remain authoritative.
+    static boolean signingIn(String url) {
+        String host = PortalRoute.authority(url);
+        if (host.isEmpty()) return false;
+        String path = URI.create(url).getRawPath().toLowerCase(Locale.ROOT);
+        return "login".equals(route(host, path))
+                || "adfs.ntu.edu.tw".equals(host)
+                || "course.ntu.edu.tw".equals(host)
+                        && ("/login".equals(path) || path.startsWith("/login/"))
+                || ("nol.ntu.edu.tw".equals(host) || "nol2.aca.ntu.edu.tw".equals(host))
+                        && "/nol/auth.php".equals(path)
+                || "my.ntu.edu.tw".equals(host) && "/stuleavemanagement/login.aspx".equals(path)
+                || "if190.aca.ntu.edu.tw".equals(host)
+                        && "/stuinfo/studentinfo/ntulogin".equals(path);
+    }
+
     static final class Site {
         final String id, icon, en, zh, url;
 

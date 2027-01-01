@@ -313,7 +313,7 @@ final class WebmailInbox {
         return data;
     }
 
-    // Only explicit sign-in or "Open original" may launch a website.
+    // Sign-in returns a verified result. Only "Open original" requests a mailbox page.
     boolean attach(Intent intent, MailClient client) {
         Bundle data = credentials(client);
         if (data == null) return false;

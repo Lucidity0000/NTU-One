@@ -13,7 +13,6 @@ import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.SslErrorHandler;
-import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -112,7 +111,7 @@ final class AcademicReader {
             settings.setLoadWithOverviewMode(true);
             CookieManager.getInstance().setAcceptThirdPartyCookies(v, false);
             v.setWebChromeClient(
-                    new WebChromeClient() {
+                    a.new SignInChrome() {
                         @Override
                         public boolean onConsoleMessage(ConsoleMessage m) {
                             return true;

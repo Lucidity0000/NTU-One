@@ -31,7 +31,7 @@ final class CoolSignIn {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final SignInHost a;
     private final String slot;
-    private final Runnable timeout = this::stop;
+    private final Runnable timeout = this::unavailable;
     private WebMessagePort port;
     private String waitingForFocus;
     private boolean attempted, stopped, opening, sent, navigated, failed;
@@ -80,6 +80,20 @@ final class CoolSignIn {
 
     boolean failed() {
         return failed;
+    }
+
+    boolean pending(String page) {
+        return !stopped && accepts(page);
+    }
+
+    boolean submittedHere() {
+        return sent && !navigated;
+    }
+
+    private void unavailable() {
+        if (stopped) return;
+        stop();
+        a.signInUnavailable();
     }
 
     void stop() {
@@ -141,6 +155,7 @@ final class CoolSignIn {
                                     && a.active(view)
                                     && page.equals(view.getUrl())) {
                                 failed = true;
+                                a.signInUnavailable();
                                 a.toast(
                                         a.t(
                                                 "Auto-login paused for this service. Check your NTU"
@@ -186,7 +201,7 @@ final class CoolSignIn {
                         String source = Board.text(in, 20000);
                         ui.post(() -> install(view, page, source));
                     } catch (Exception unavailable) {
-                        ui.post(this::stop);
+                        ui.post(this::unavailable);
                     }
                 });
     }
@@ -199,7 +214,7 @@ final class CoolSignIn {
                     "(" + source + "\n)('" + nonce + "')",
                     result -> {
                         if (!active(view, page) || !"true".equals(result)) {
-                            stop();
+                            unavailable();
                             return;
                         }
                         try {
@@ -215,7 +230,7 @@ final class CoolSignIn {
                                             if (stopped || port != pair[0]) return;
                                             if ("skip".equals(message.getData())) {
                                                 failed = sent;
-                                                stop();
+                                                unavailable();
                                             } else if (!opening
                                                     && "ready".equals(message.getData())
                                                     && active(view, page)) {
@@ -227,11 +242,11 @@ final class CoolSignIn {
                             view.postWebMessage(
                                     new WebMessage(nonce, new WebMessagePort[] {pair[1]}), origin);
                         } catch (RuntimeException unsupported) {
-                            stop();
+                            unavailable();
                         }
                     });
         } catch (RuntimeException unsupported) {
-            stop();
+            unavailable();
         }
     }
 
@@ -246,7 +261,7 @@ final class CoolSignIn {
                                 () -> {
                                     if (stopped) return;
                                     failed = true;
-                                    stop();
+                                    unavailable();
                                     a.toast(
                                             a.t(
                                                     "Couldn’t unlock the saved login. Please sign"
@@ -265,7 +280,7 @@ final class CoolSignIn {
             port.postMessage(new WebMessage(data));
         } catch (RuntimeException unsupported) {
             failed = true;
-            stop();
+            unavailable();
         }
     }
 }
