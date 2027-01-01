@@ -191,8 +191,10 @@ public final class StudentActivity extends Design {
         String target = MyNtu.ACTION.equals(intent.getAction()) ? MYNTU : NextWidget.screen(intent);
         if (target.isEmpty() || homework != null) return;
         if (dialog != null) {
-            // The launcher can leave Profile open after pinning. Protect forms and drafts.
-            if (dialog.findViewById(R.id.profile_menu) == null) return;
+            // Pinning leaves the widget chooser above Profile. Skip both read-only menus,
+            // but never let a launcher tap discard a form or an unfinished draft.
+            if (!sections.inProfile() && dialog.findViewById(R.id.widget_menu) == null) return;
+            sections.forgetProfile();
             closeSheet();
         }
         if (CALENDAR.equals(target)) {

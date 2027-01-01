@@ -156,6 +156,7 @@ public final class PlannerUiTest extends NativeUiTest<Design> {
     private void widget() throws Exception {
         widgetAppearance();
         click("Profile");
+        click("Home screen widget");
         stage("first widget tap after pinning from Profile");
         PendingIntent next = NextWidget.summary(student, student.boardKey(), "", "hw3");
         NextWidget.template(student, 17, student.boardKey(), "")

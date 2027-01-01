@@ -143,7 +143,10 @@ public final class StableUiTest extends NativeUiTest<StudentActivity> {
     }
 
     private void widget() throws Exception {
-        stage("inflate calendar week, fortnight and six-week month");
+        click("Profile");
+        click("Home screen widget");
+        await(() -> find("Add calendar widget") != null);
+        stage("first calendar tap after pinning with widget setup still open");
         LocalDate date = LocalDate.of(2027, 5, 3);
         ui(
                 () -> {
@@ -185,7 +188,8 @@ public final class StableUiTest extends NativeUiTest<StudentActivity> {
                 () ->
                         a.page.equals(StudentActivity.TASKS)
                                 && a.selected.equals(date.plusDays(1))
-                                && a.sections.daySelected);
+                                && a.sections.daySelected
+                                && a.dialog == null);
     }
 
     @Override

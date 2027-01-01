@@ -16,7 +16,7 @@ for value in ("package: name='app.ntucool.preview'", "sdkVersion:'26'",
 assert "application-debuggable" not in badging
 for locale in ("", "-zh"):
     assert f"application-label{locale}:'NTU One'" in badging
-assert "versionCode='31'" in badging and "versionName='3.0'" in badging
+assert "versionCode='32'" in badging and "versionName='3.0'" in badging
 assert re.findall(r"uses-permission: name='([^']+)'", info("permissions")) == ["android.permission.INTERNET", "android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"]
 manifest = subprocess.check_output([aapt, "dump", "xmltree", apk, "AndroidManifest.xml"], text=True)
 assert re.search(r"android:usesCleartextTraffic\(.*?\)=\(type 0x12\)0x0\b", manifest)

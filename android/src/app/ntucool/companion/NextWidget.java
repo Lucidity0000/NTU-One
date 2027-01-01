@@ -79,6 +79,7 @@ public final class NextWidget extends AppWidgetProvider {
                         : manager.getAppWidgetIds(new ComponentName(a, NextWidget.class));
 
         LinearLayout root = a.sheet(a.t("Home screen widgets", "主畫面小工具"));
+        root.setId(R.id.widget_menu);
         LinearLayout list = a.add(root, a.card());
         for (int i = 0; i < ids.length; i++) {
             int id = ids[i];
@@ -121,6 +122,7 @@ public final class NextWidget extends AppWidgetProvider {
             /* Some launchers support the widget picker only. */
         }
         android.widget.LinearLayout help = a.sheet(a.t("Add a widget", "新增小工具"));
+        help.setId(R.id.widget_menu);
         a.add(
                 help,
                 a.note(
