@@ -2,7 +2,7 @@
 
 An independent Android app for National Taiwan University students. See your courses, grades, mail, and myNTU services in English or Traditional Chinese. NTU One is a student project and has no official affiliation with the university.
 
-**[Download NTU One 3.0 for Android](https://raw.githubusercontent.com/Lucidity0000/NTU-One/73f402206bb342bacb03dc02f9d2456476305094/v3.0/NTU-One-3.0.apk)** · [SHA-256 checksum](https://raw.githubusercontent.com/Lucidity0000/NTU-One/73f402206bb342bacb03dc02f9d2456476305094/v3.0/NTU-One-3.0.apk.sha256) · [Release notes](https://github.com/Lucidity0000/NTU-One/releases/tag/v3.0)
+**[Download NTU One 3.0 for Android](https://raw.githubusercontent.com/Lucidity0000/NTU-One/3e5c8dfc4bc1bed78aa056ea500b908ef836a87b/v3.0/NTU-One-3.0.apk)** · [SHA-256 checksum](https://raw.githubusercontent.com/Lucidity0000/NTU-One/3e5c8dfc4bc1bed78aa056ea500b908ef836a87b/v3.0/NTU-One-3.0.apk.sha256) · [Release notes](https://github.com/Lucidity0000/NTU-One/releases/tag/v3.0)
 
 **Updating from Preview 13**  Open the signed APK and choose **Update**. This keeps your planner, settings and sign-in storage.
 
