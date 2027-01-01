@@ -113,7 +113,9 @@ final class Sections {
             return;
         }
         // A temporary menu must leave the current tab, scroll position and Mail draft intact.
-        profileContent(a.sheet(a.navigation.name(PROFILE)));
+        LinearLayout menu = a.sheet(a.navigation.name(PROFILE));
+        menu.setId(R.id.profile_menu);
+        profileContent(menu);
     }
 
     void profileContent(LinearLayout root) {

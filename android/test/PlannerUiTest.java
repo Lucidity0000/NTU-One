@@ -31,7 +31,8 @@ public final class PlannerUiTest extends NativeUiTest<Design> {
     }
 
     private void widget() throws Exception {
-        stage("widget opens the displayed task");
+        click("Profile");
+        stage("first widget tap after pinning from Profile");
         PendingIntent next = NextWidget.summary(student, student.boardKey(), "", "hw3");
         ActivityMonitor opened = addMonitor(CourseActivity.class.getName(), null, false);
         next.send();
@@ -253,10 +254,18 @@ public final class PlannerUiTest extends NativeUiTest<Design> {
                         .putExtra("task", "local"));
         await(() -> StudentActivity.TASKS.equals(student.page) && student.hasWindowFocus());
         require(student.dialog == null);
+        click("Personal task");
+        ui(
+                () -> {
+                    View notes = find("My notes");
+                    student.onNewIntent(new Intent(NextWidget.CALENDAR));
+                    require(notes != null && find("My notes") == notes);
+                    student.closeSheet();
+                    return null;
+                });
         stage("widget opens an unlinked task locally");
         NextWidget.summary(student, CoolSync.SCHOOL, "9", "local").send();
         await(() -> student.dialog != null && find("My notes") != null);
-        require(ui(() -> find("My notes") != null));
         ui(
                 () -> {
                     student.closeSheet();

@@ -161,15 +161,15 @@ public final class StudentActivity extends Design {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (MyNtu.ACTION.equals(intent.getAction()) && dialog == null) {
-            go(MYNTU);
-            return;
+        String target = MyNtu.ACTION.equals(intent.getAction()) ? MYNTU : NextWidget.screen(intent);
+        if (target.isEmpty()) return;
+        if (dialog != null) {
+            // The launcher can leave Profile open after pinning. Protect forms and drafts.
+            if (dialog.findViewById(R.id.profile_menu) == null) return;
+            closeSheet();
         }
-        String target = NextWidget.screen(intent);
-        if (!target.isEmpty() && dialog == null) {
-            if (!target.equals(page)) go(target);
-            NextWidget.openTask(this, intent);
-        }
+        if (!target.equals(page) || MYNTU.equals(target)) go(target);
+        NextWidget.openTask(this, intent);
     }
 
     @Override
